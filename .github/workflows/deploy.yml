@@ -2,7 +2,8 @@ name: Deploy Vite App to GitHub Pages
 
 on:
   push:
-    branches: ['main'] # أو master حسب اسم الفرع لديك
+    branches: ['main', 'master']
+  workflow_dispatch:
 
 permissions:
   contents: read
