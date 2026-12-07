@@ -1110,6 +1110,13 @@
   "deletedIssueIds": [],
   "notifications": [
     {
+      "id": "notif-test-1796676797707",
+      "title": "اختبار حركة",
+      "desc": "تفاصيل الحركة",
+      "type": "info",
+      "ticketId": "INC-1001"
+    },
+    {
       "id": "alert-test-http-1796670819728",
       "title": "تنبيه عبر HTTP احتياطي",
       "desc": "تجربة قناة البث الاحتياطية",

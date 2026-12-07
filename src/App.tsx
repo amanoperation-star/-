@@ -292,17 +292,71 @@ export default function App() {
     }
   };
 
+  const lastToastDedupRef = useRef<{ key: string; ts: number }>({ key: '', ts: 0 });
+
+  const showActionToast = (
+    id: string,
+    title: string,
+    desc: string,
+    ticketId?: string,
+    type: 'danger' | 'warning' | 'info' | 'success' = 'info',
+    actor?: string,
+    location?: string
+  ) => {
+    const now = Date.now();
+    const dedupKey = `${title}::${ticketId || ''}`;
+    if (lastToastDedupRef.current.key === dedupKey && now - lastToastDedupRef.current.ts < 2000) {
+      return;
+    }
+    lastToastDedupRef.current = { key: dedupKey, ts: now };
+
+    const resolvedActor = actor || currentUserRef.current.name;
+    const resolvedLocation = location || currentUserRef.current.department || 'الفرع المتصل';
+
+    triggerArrivalPulse();
+    setLiveToast({
+      id: `toast-${id}`,
+      title,
+      desc,
+      ticketId: ticketId || undefined,
+      author: resolvedActor,
+      location: resolvedLocation,
+    });
+    setRecentLivePackets((prev) => {
+      const pktId = `pkt-${id}`;
+      if (prev.some((p) => p.id === pktId)) return prev;
+      return [
+        {
+          id: pktId,
+          type: ticketId ? 'ticket:action' : type,
+          title,
+          desc,
+          actor: resolvedActor,
+          timestamp: now,
+        },
+        ...prev.slice(0, 24),
+      ];
+    });
+  };
+
   // Comprehensive Notification Helper - Bound to all live system and team actions
   const addNotification = (
     title: string,
     desc: string,
     ticketId?: string,
     type: 'danger' | 'warning' | 'info' | 'success' = 'info',
-    broadcast = true
+    broadcast = true,
+    showToast = true,
+    actorName?: string,
+    locationName?: string
   ) => {
-    const timeStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const now = Date.now();
+    const timeStr = new Date(now).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const notifId = `notif-${now}-${Math.random().toString(36).substring(2, 6)}`;
+    const actor = actorName || currentUserRef.current.name;
+    const location = locationName || currentUserRef.current.department || 'الفرع المتصل';
     const newNotif: NotificationItem = {
-      id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      id: notifId,
       title,
       desc,
       time: timeStr || 'الآن',
@@ -316,8 +370,16 @@ export default function App() {
       } catch {}
       return next;
     });
+
+    if (showToast) {
+      showActionToast(notifId, title, desc, ticketId, type, actor, location);
+    }
+
     if (broadcast) {
-      realtimeSync.broadcastAddNotification(newNotif, currentUser.name);
+      realtimeSync.broadcastAddNotification(
+        { ...newNotif, author: actor, location, timestamp: now },
+        actor
+      );
     }
   };
 
@@ -407,17 +469,33 @@ export default function App() {
   }, [savedPresentations]);
 
   const handleSavePresentation = (record: SavedPresentationRecord) => {
+    const exists = savedPresentations.some((p) => p.id === record.id);
     setSavedPresentations((prev) => {
-      const exists = prev.some((p) => p.id === record.id);
-      if (exists) {
+      const already = prev.some((p) => p.id === record.id);
+      if (already) {
         return prev.map((p) => (p.id === record.id ? record : p));
       }
       return [record, ...prev];
     });
+    addAuditLog(exists ? 'تحديث عرض تقديمي' : 'إنشاء عرض تقديمي', `حفظ العرض "${record.title}" في مركز العروض التقديمية`);
+    addNotification(
+      exists ? 'تحديث العرض التقديمي 📊' : 'إنشاء وحفظ عرض تقديمي 📊',
+      `تم حفظ العرض "${record.title}" في مركز العروض بنجاح`,
+      undefined,
+      'success'
+    );
   };
 
   const handleDeletePresentation = (id: string) => {
+    const target = savedPresentations.find((p) => p.id === id);
     setSavedPresentations((prev) => prev.filter((p) => p.id !== id));
+    addAuditLog('حذف عرض تقديمي', `تم حذف العرض "${target?.title || id}" من مركز العروض`);
+    addNotification(
+      'حذف عرض تقديمي 🗑️',
+      `تم حذف العرض "${target?.title || id}" من السجل`,
+      undefined,
+      'warning'
+    );
   };
   const [adminSubTab, setAdminSubTab] = useState<'general' | 'backup' | 'users' | 'login_history' | 'tags' | 'audio' | 'reports' | 'categories' | 'canned' | 'supabase' | 'csat' | 'audit'>('general');
   const [initialFilterStatus, setInitialFilterStatus] = useState<string>('Open');
@@ -442,10 +520,24 @@ export default function App() {
 
   const handleAddManagedIssue = (issue: ManagedIssue) => {
     setManagedIssues(prev => [issue, ...prev]);
+    addAuditLog('إضافة بند إدارة مشاكل', `إضافة "${issue.serviceName}" في سجل إدارة المشاكل`);
+    addNotification(
+      'إضافة بند في إدارة المشاكل 📋',
+      `تم تسجيل "${issue.serviceName}" في إدارة المشاكل بنجاح`,
+      undefined,
+      'success'
+    );
   };
 
   const handleUpdateManagedIssue = (updated: ManagedIssue) => {
     setManagedIssues(prev => prev.map(i => i.id === updated.id ? updated : i));
+    addAuditLog('تحديث بند إدارة مشاكل', `تحديث "${updated.serviceName}" (${updated.status})`);
+    addNotification(
+      'تحديث إدارة المشاكل 🔄',
+      `تم تحديث "${updated.serviceName}" إلى الحالة (${updated.status})`,
+      undefined,
+      'info'
+    );
   };
 
   const handleImportManagedExcel = (imported: Partial<ManagedIssue>[]) => {
@@ -471,14 +563,36 @@ export default function App() {
       });
       return copy;
     });
+    addAuditLog('استيراد شيت إدارة المشاكل', `تم استيراد ${imported.length} سجل إلى إدارة المشاكل`);
+    addNotification(
+      'استيراد شيت إدارة المشاكل 📊',
+      `تم استيراد وتحديث ${imported.length} سجل بنجاح`,
+      undefined,
+      'success'
+    );
   };
 
   const handleClearAllManaged = () => {
     setManagedIssues([]);
+    addAuditLog('تفريغ إدارة المشاكل', 'تم مسح كافة سجلات إدارة المشاكل');
+    addNotification(
+      'تفريغ سجل إدارة المشاكل 🗑️',
+      'تم مسح قائمة إدارة المشاكل بالكامل',
+      undefined,
+      'warning'
+    );
   };
 
   const handleDeleteManagedIssue = (id: string) => {
+    const target = managedIssues.find((i) => i.id === id);
     setManagedIssues(prev => prev.filter(i => i.id !== id));
+    addAuditLog('حذف بند إدارة مشاكل', `تم حذف "${target?.serviceName || id}"`);
+    addNotification(
+      'حذف سجل إدارة المشاكل 🗑️',
+      `تم حذف البند "${target?.serviceName || id}" بنجاح`,
+      undefined,
+      'warning'
+    );
   };
   const [isGlobalCloudImportModalOpen, setIsGlobalCloudImportModalOpen] = useState(false);
 
@@ -1479,7 +1593,11 @@ export default function App() {
               `تذكرة جديدة [${issue.id}] 📢`,
               `تم استلام بلاغ جديد بواسطة ${payload.senderName} (${location || 'فرع متصل'}) للعميل ${issue.client}`,
               issue.id,
-              'info'
+              'info',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق',
+              location || 'الفرع المتصل'
             );
 
             if (!soundSettingsRef.current.muted) {
@@ -1502,7 +1620,10 @@ export default function App() {
               `تحديث في التذكرة [${issue.id}] 🔄`,
               `قام ${payload.senderName} بالتحديث: ${details || changeType || issue.status}`,
               issue.id,
-              'info'
+              'info',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق'
             );
           }
           break;
@@ -1518,7 +1639,15 @@ export default function App() {
               setShowDetailsModal(false);
               setDetailIssue(null);
             }
-            addNotification('حذف تذكرة 🗑️', `قام ${payload.senderName} بحذف التذكرة ${issueId}`, undefined, 'warning');
+            addNotification(
+              'حذف تذكرة 🗑️',
+              `قام ${payload.senderName} بحذف التذكرة ${issueId}`,
+              undefined,
+              'warning',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق'
+            );
           }
           break;
         }
@@ -1533,7 +1662,15 @@ export default function App() {
               setShowDetailsModal(false);
               setDetailIssue(null);
             }
-            addNotification('حذف جماعي 🗑️', `قام ${payload.senderName} بحذف ${issueIds.length} تذكرة`, undefined, 'warning');
+            addNotification(
+              'حذف جماعي 🗑️',
+              `قام ${payload.senderName} بحذف ${issueIds.length} تذكرة`,
+              undefined,
+              'warning',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق'
+            );
           }
           break;
         }
@@ -1560,7 +1697,10 @@ export default function App() {
               `رد جديد في [${issueId}] 💬`,
               `أضاف ${payload.senderName}: ${comment.text ? comment.text.substring(0, 50) : 'ملاحظة'}`,
               issueId,
-              'info'
+              'info',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق'
             );
           }
           break;
@@ -1573,7 +1713,15 @@ export default function App() {
               if (prev.some((a) => a.id === activity.id)) return prev;
               return [activity, ...prev];
             });
-            addNotification('نشاط CAB جديد 📋', `قام ${payload.senderName} بإضافة نشاط التغيير ${activity.id} (${activity.activityName})`, undefined, 'info');
+            addNotification(
+              'نشاط CAB جديد 📋',
+              `قام ${payload.senderName} بإضافة نشاط التغيير ${activity.id} (${activity.activityName})`,
+              undefined,
+              'info',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق'
+            );
           }
           break;
         }
@@ -1584,7 +1732,15 @@ export default function App() {
             setCabActivities((prev) =>
               prev.map((a) => (a.id === activity.id ? { ...a, ...activity } : a))
             );
-            addNotification('تحديث نشاط CAB 🔄', `قام ${payload.senderName} بتحديث نشاط ${activity.id}: ${details || activity.status}`, undefined, 'info');
+            addNotification(
+              'تحديث نشاط CAB 🔄',
+              `قام ${payload.senderName} بتحديث نشاط ${activity.id}: ${details || activity.status}`,
+              undefined,
+              'info',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق'
+            );
           }
           break;
         }
@@ -1593,7 +1749,15 @@ export default function App() {
           const { activityId } = payload.data || {};
           if (activityId) {
             setCabActivities((prev) => prev.filter((a) => a.id !== activityId));
-            addNotification('حذف نشاط CAB 🗑️', `قام ${payload.senderName} بحذف نشاط التغيير ${activityId}`, undefined, 'warning');
+            addNotification(
+              'حذف نشاط CAB 🗑️',
+              `قام ${payload.senderName} بحذف نشاط التغيير ${activityId}`,
+              undefined,
+              'warning',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق'
+            );
           }
           break;
         }
@@ -1636,7 +1800,15 @@ export default function App() {
             localStorage.setItem(STORAGE_KEY + '_DELETED_ISSUE_IDS', '[]');
           } catch {}
           if (payload.senderName !== currentUserRef.current.name) {
-            addNotification('تهيئة الإنتاج الفعلي 🚀', `قام ${payload.senderName} بتهيئة المنظومة للإنتاج ومسح بيانات الاختبار`, undefined, 'info');
+            addNotification(
+              'تهيئة الإنتاج الفعلي 🚀',
+              `قام ${payload.senderName} بتهيئة المنظومة للإنتاج ومسح بيانات الاختبار`,
+              undefined,
+              'info',
+              false,
+              true,
+              payload.senderName || 'عضو في الفريق'
+            );
           }
           break;
         }
@@ -1663,21 +1835,15 @@ export default function App() {
             return [newIssue, ...prev];
           });
 
-          // Trigger live visual alert and audio chime
-          setLiveToast({
-            id: `toast-${Date.now()}`,
-            title: `تذكرة جديدة واردة الآن [${newIssue.id}] 🚀`,
-            desc: `للعميل: ${newIssue.client || 'عميل'} • الأولوية: ${newIssue.priority}`,
-            ticketId: newIssue.id,
-            author,
-            location: location || 'الفرع الإقليمي',
-          });
-
           addNotification(
             `تذكرة جديدة [${newIssue.id}] 📢`,
             `تم تسجيل بلاغ جديد بواسطة ${author} (${location || 'فرع متصل'}) للعميل ${newIssue.client}`,
             newIssue.id,
-            'info'
+            'info',
+            false,
+            true,
+            author,
+            location || 'الفرع الإقليمي'
           );
 
           if (!soundSettingsRef.current.muted) {
@@ -1699,7 +1865,10 @@ export default function App() {
               `تحديث في التذكرة [${updatedIssue.id}] 🔄`,
               `قام ${actor} بالتحديث: ${details || updatedIssue.status}`,
               updatedIssue.id,
-              'info'
+              'info',
+              false,
+              true,
+              actor
             );
           }
         },
@@ -1730,7 +1899,10 @@ export default function App() {
               `رد جديد في [${issueId}] 💬`,
               `أضاف ${actor}: ${comment.text ? comment.text.substring(0, 50) : 'ملاحظة'}`,
               issueId,
-              'info'
+              'info',
+              false,
+              true,
+              actor
             );
           }
         },
@@ -1750,7 +1922,7 @@ export default function App() {
             setDetailIssue(null);
           }
           if (actor !== currentUserRef.current.name) {
-            addNotification('حذف تذكرة 🗑️', `قام ${actor} بحذف التذكرة ${issueId}`, undefined, 'warning');
+            addNotification('حذف تذكرة 🗑️', `قام ${actor} بحذف التذكرة ${issueId}`, undefined, 'warning', false, true, actor);
           }
         },
 
@@ -1769,7 +1941,7 @@ export default function App() {
             setDetailIssue(null);
           }
           if (actor !== currentUserRef.current.name) {
-            addNotification('حذف جماعي 🗑️', `قام ${actor} بحذف ${issueIds.length} تذكرة`, undefined, 'warning');
+            addNotification('حذف جماعي 🗑️', `قام ${actor} بحذف ${issueIds.length} تذكرة`, undefined, 'warning', false, true, actor);
           }
         },
 
@@ -1785,7 +1957,7 @@ export default function App() {
           setShowDetailsModal(false);
           setDetailIssue(null);
           if (actor !== currentUserRef.current.name) {
-            addNotification('تفريغ التذاكر 🗑️', `قام ${actor} بتفريغ كافة التذاكر من المنظومة`, undefined, 'warning');
+            addNotification('تفريغ التذاكر 🗑️', `قام ${actor} بتفريغ كافة التذاكر من المنظومة`, undefined, 'warning', false, true, actor);
           }
         },
 
@@ -1797,17 +1969,31 @@ export default function App() {
           handleClearSingleNotification(id, false);
         },
 
-        onNotificationAdded: (newNotif: NotificationItem) => {
+        onNotificationAdded: (newNotif: any, actor?: string) => {
+          let added = false;
           setNotifications((prev) => {
             if (prev.some((n) => n.id === newNotif.id)) return prev;
+            added = true;
             const next = [newNotif, ...prev].slice(0, 50);
             try {
               localStorage.setItem(STORAGE_KEY + '_NOTIFICATIONS', JSON.stringify(next));
             } catch {}
             return next;
           });
-          if (!soundSettingsRef.current.muted) {
-            playNotificationChime(soundSettingsRef.current.volume || 0.8, soundSettingsRef.current.customNotificationUrl);
+          const sender = actor || newNotif.author || 'عضو في الفريق';
+          if (added && sender !== currentUserRef.current.name) {
+            showActionToast(
+              newNotif.id,
+              newNotif.title,
+              newNotif.desc,
+              newNotif.ticketId,
+              newNotif.type || 'info',
+              sender,
+              newNotif.location
+            );
+            if (!soundSettingsRef.current.muted) {
+              playNotificationChime(soundSettingsRef.current.volume || 0.8, soundSettingsRef.current.customNotificationUrl);
+            }
           }
         },
 
@@ -1827,7 +2013,7 @@ export default function App() {
             localStorage.setItem(STORAGE_KEY + '_DELETED_ISSUE_IDS', '[]');
           } catch {}
           if (actor !== currentUserRef.current.name) {
-            addNotification('تهيئة الإنتاج الفعلي 🚀', `قام ${actor} بتهيئة المنظومة لبيانات المصنع ومسح تذاكر الاختبار`, undefined, 'info');
+            addNotification('تهيئة الإنتاج الفعلي 🚀', `قام ${actor} بتهيئة المنظومة لبيانات المصنع ومسح تذاكر الاختبار`, undefined, 'info', false, true, actor);
           }
         },
 
@@ -1837,7 +2023,7 @@ export default function App() {
             return [activity, ...prev];
           });
           if (author !== currentUserRef.current.name) {
-            addNotification('نشاط CAB جديد 📋', `قام ${author} بإضافة نشاط التغيير ${activity.id} (${activity.activityName})`, undefined, 'info');
+            addNotification('نشاط CAB جديد 📋', `قام ${author} بإضافة نشاط التغيير ${activity.id} (${activity.activityName})`, undefined, 'info', false, true, author);
           }
         },
 
@@ -1846,14 +2032,14 @@ export default function App() {
             prev.map((a) => (a.id === activity.id ? { ...a, ...activity } : a))
           );
           if (author !== currentUserRef.current.name) {
-            addNotification('تحديث نشاط CAB 🔄', `قام ${author} بتحديث نشاط ${activity.id}: ${details || activity.status}`, undefined, 'info');
+            addNotification('تحديث نشاط CAB 🔄', `قام ${author} بتحديث نشاط ${activity.id}: ${details || activity.status}`, undefined, 'info', false, true, author);
           }
         },
 
         onCabDeleted: (activityId: string, author: string) => {
           setCabActivities((prev) => prev.filter((a) => a.id !== activityId));
           if (author !== currentUserRef.current.name) {
-            addNotification('حذف نشاط CAB 🗑️', `قام ${author} بحذف نشاط التغيير ${activityId}`, undefined, 'warning');
+            addNotification('حذف نشاط CAB 🗑️', `قام ${author} بحذف نشاط التغيير ${activityId}`, undefined, 'warning', false, true, author);
           }
         },
 
@@ -2713,20 +2899,10 @@ export default function App() {
             currentUser.name
           );
 
-          // Trigger live toast notification from the attached image!
-          setLiveToast({
-            id: `toast-${Date.now()}`,
-            title: `تذكرة جديدة واردة الآن [${savedIssue.id}] 🚀`,
-            desc: `للعميل: ${savedIssue.client || 'عميل'} • الأولوية: ${savedIssue.priority}`,
-            ticketId: savedIssue.id,
-            author: currentUser.name,
-            location: currentUser.department || 'الفرع الرئيسي',
-          });
-
           addAuditLog('إنشاء تذكرة', `تم تسجيل بلاغ جديد برقم ${savedIssue.id} للعميل ${savedIssue.client} وبدء عداد العمل فوراً`);
           addNotification(
-            `تذكرة جديدة [${savedIssue.id}] 🚀`,
-            `تم استلام بلاغ ${savedIssue.id} للعميل ${savedIssue.client || 'عميل جديد'} وبدء العداد فوراً. انقر لفتح التذكرة`,
+            `تذكرة جديدة واردة الآن [${savedIssue.id}] 🚀`,
+            `للعميل: ${savedIssue.client || 'عميل جديد'} • الأولوية: ${savedIssue.priority}`,
             savedIssue.id,
             'success'
           );
@@ -2750,17 +2926,9 @@ export default function App() {
           // Fallback: Ensure ticket is never lost even if network drops
           setIssues((prev) => [newIssue, ...prev]);
           realtimeHub.broadcast('ticket:created', { issue: newIssue, location: currentUser.department || 'الفرع الرئيسي' }, currentUser.name);
-          setLiveToast({
-            id: `toast-${Date.now()}`,
-            title: `تذكرة جديدة واردة الآن [${newIssue.id}] 🚀`,
-            desc: `للعميل: ${newIssue.client || 'عميل'} • الأولوية: ${newIssue.priority}`,
-            ticketId: newIssue.id,
-            author: currentUser.name,
-            location: currentUser.department || 'الفرع الرئيسي',
-          });
           addNotification(
-            `تذكرة جديدة [${newIssue.id}] 🚀`,
-            `تم تسجيل التذكرة محلياً ${newIssue.id} للعميل (${newIssue.client})`,
+            `تذكرة جديدة واردة الآن [${newIssue.id}] 🚀`,
+            `للعميل: ${newIssue.client || 'عميل'} • الأولوية: ${newIssue.priority}`,
             newIssue.id,
             'success'
           );
@@ -3400,6 +3568,13 @@ export default function App() {
     if (updatedIssueToPersist) {
       upsertSingleIssueToSupabase(updatedIssueToPersist);
     }
+    addAuditLog('تقييم رضا العميل', `تم تسجيل تقييم الخدمة للتذكرة ${issueId} (${rating} من 5)`);
+    addNotification(
+      `تقييم رضا العميل [${issueId}] ⭐`,
+      `تم تسجيل تقييم الخدمة (${rating} من 5) للتذكرة ${issueId}`,
+      issueId,
+      'success'
+    );
   };
 
   // Add Comment to Issue
@@ -3476,6 +3651,16 @@ export default function App() {
       console.error(e);
     }
     addAuditLog('تسجيل دخول', `قام الموظف ${user.name} (${user.role}) بتسجيل الدخول إلى المنظومة.`);
+    addNotification(
+      `تم تسجيل الدخول 🔐`,
+      `أهلاً بك ${user.name} (${user.role}) — تم ربط الجلسة بالرادار السحابي`,
+      undefined,
+      'success',
+      false,
+      true,
+      user.name,
+      user.department
+    );
   };
 
   const handleLogout = () => {
@@ -3524,6 +3709,7 @@ export default function App() {
     }
     const u = users.find((item) => item.id === userId);
     addAuditLog('تغيير كلمة المرور', `تم تحديث كلمة المرور للموظف (${u?.name || userId}) بنجاح.`);
+    addNotification('تغيير كلمة المرور 🔐', `تم تحديث كلمة المرور للموظف (${u?.name || userId}) بنجاح`, undefined, 'info');
   };
 
   const handleAddUser = (userData: Omit<AppUser, 'id'>) => {
@@ -3559,6 +3745,7 @@ export default function App() {
     }
     const u = users.find((item) => item.id === userId);
     addAuditLog('تعديل صلاحيات موظف', `تم تحديث صلاحيات الموظف (${u?.name || userId}) بنجاح.`);
+    addNotification('تعديل صلاحيات موظف 🛡️', `تم تحديث صلاحيات الموظف (${u?.name || userId}) بنجاح`, undefined, 'info');
   };
 
   const handleDeleteUser = (userId: string) => {
@@ -3579,11 +3766,13 @@ export default function App() {
     }
     setTags((prev) => [...prev, newTag]);
     addAuditLog('إضافة وسم', `تمت إضافة الوسم ${newTag}`);
+    addNotification('إضافة وسم جديد 🏷️', `تمت إضافة الوسم (${newTag}) بنجاح`, undefined, 'success');
   };
 
   const handleDeleteTag = (tagToRemove: string) => {
     setTags((prev) => prev.filter((t) => t !== tagToRemove));
     addAuditLog('حذف وسم', `تم حذف الوسم ${tagToRemove}`);
+    addNotification('حذف وسم 🗑️', `تم حذف الوسم (${tagToRemove})`, undefined, 'warning');
   };
 
   // Category Management
@@ -3618,6 +3807,7 @@ export default function App() {
   const handleBulkDeleteCategories = (catIds: string[]) => {
     setCategories((prev) => prev.filter((c) => !catIds.includes(c.id)));
     addAuditLog('حذف جماعي للأقسام', `تم حذف ${catIds.length} من الأقسام وقواعد التوجيه.`);
+    addNotification('حذف جماعي للأقسام 🗑️', `تم حذف ${catIds.length} قسم وقواعد توجيهها`, undefined, 'warning');
   };
 
   const handleToggleCategoryActive = (catId: string, active: boolean) => {
@@ -3626,6 +3816,12 @@ export default function App() {
     );
     const target = categories.find((c) => c.id === catId);
     addAuditLog('تغيير حالة قسم', `${active ? 'تفعيل' : 'تعطيل'} قسم ${target?.name || catId}`);
+    addNotification(
+      'تغيير حالة قسم 🔄',
+      `تم ${active ? 'تفعيل' : 'تعطيل'} قسم "${target?.name || catId}"`,
+      undefined,
+      active ? 'success' : 'warning'
+    );
   };
 
   const handleBulkToggleCategoriesActive = (catIds: string[], active: boolean) => {
@@ -3633,6 +3829,7 @@ export default function App() {
       prev.map((c) => (catIds.includes(c.id) ? { ...c, active } : c))
     );
     addAuditLog('تعديل حالة جماعي', `${active ? 'تفعيل' : 'تعطيل'} ${catIds.length} من الأقسام.`);
+    addNotification('تحديث حالة الأقسام 🔄', `تم ${active ? 'تفعيل' : 'تعطيل'} ${catIds.length} قسم بنجاح`, undefined, 'info');
   };
 
   const handleUpdateSlaRules = (catId: string, rules: Record<Priority, number>) => {
@@ -3641,16 +3838,20 @@ export default function App() {
     );
     const target = categories.find((c) => c.id === catId);
     addAuditLog('تعديل قواعد SLA', `تم تعديل ساعات اتفاقية مستوى الخدمة للقسم "${target?.name || catId}"`);
+    addNotification('تعديل قواعد SLA ⏱️', `تم تحديث ساعات SLA للقسم "${target?.name || catId}"`, undefined, 'info');
   };
 
   // Canned Responses
   const handleAddCanned = (text: string) => {
     setCannedResponses((prev) => [...prev, text]);
     addAuditLog('إضافة رد سريع', text.substring(0, 30));
+    addNotification('إضافة رد سريع 💬', `تم حفظ الرد الجاهز: ${text.substring(0, 45)}`, undefined, 'success');
   };
 
   const handleDeleteCanned = (index: number) => {
     setCannedResponses((prev) => prev.filter((_, i) => i !== index));
+    addAuditLog('حذف رد سريع', `تم حذف رد جاهز من القائمة`);
+    addNotification('حذف رد سريع 🗑️', 'تم حذف الرد الجاهز من القائمة', undefined, 'warning');
   };
 
   // Supabase save
@@ -4095,15 +4296,19 @@ export default function App() {
 
   // Toggle cloud live state (simulates or activates/deactivates connection)
   const handleToggleSupabaseConnected = () => {
-    setSupabaseConfig((prev) => {
-      const nextConnected = !prev.connected;
-      return {
-        ...prev,
-        connected: nextConnected,
-        lastSync: nextConnected ? new Date().toLocaleTimeString('ar-EG') : prev.lastSync,
-      };
-    });
-    addAuditLog('تبديل حالة السحابة', !supabaseConfig.connected ? 'تشغيل السحابة وتوهج الزر بالأخضر 🟢' : 'إيقاف السحابة ⚪');
+    const nextConnected = !supabaseConfig.connected;
+    setSupabaseConfig((prev) => ({
+      ...prev,
+      connected: nextConnected,
+      lastSync: nextConnected ? new Date().toLocaleTimeString('ar-EG') : prev.lastSync,
+    }));
+    addAuditLog('تبديل حالة السحابة', nextConnected ? 'تشغيل السحابة وتوهج الزر بالأخضر 🟢' : 'إيقاف السحابة ⚪');
+    addNotification(
+      nextConnected ? 'تفعيل المزامنة السحابية ☁️' : 'إيقاف المزامنة السحابية ⚪',
+      nextConnected ? 'تم تفعيل الاتصال السحابي المباشر بنجاح' : 'تم إيقاف المزامنة السحابية مؤقتاً',
+      undefined,
+      nextConnected ? 'success' : 'warning'
+    );
   };
 
   // Quick jump directly to Supabase settings in Admin view (Admin only)
@@ -4991,7 +5196,10 @@ export default function App() {
             onAddCannedResponse={handleAddCanned}
             onDeleteCannedResponse={handleDeleteCanned}
             soundSettings={soundSettings}
-            onUpdateSoundSettings={setSoundSettings}
+            onUpdateSoundSettings={(nextSound) => {
+              setSoundSettings(nextSound);
+              addNotification('تحديث إعدادات الصوت 🔊', 'تم حفظ إعدادات الصوت والتنبيهات بنجاح', undefined, 'info');
+            }}
             supabaseConfig={supabaseConfig}
             onSaveSupabaseConfig={handleSaveSupabase}
             onSyncSupabaseNow={handleSyncSupabaseNow}
@@ -4999,10 +5207,16 @@ export default function App() {
             onImportCloudData={handleImportCloudData}
             onTestSupabaseConnection={handleTestSupabaseConnection}
             auditLogs={auditLogs}
-            onClearAuditLogs={() => setAuditLogs([])}
+            onClearAuditLogs={() => {
+              setAuditLogs([]);
+              addNotification('مسح سجل التدقيق 🗑️', 'تم تفريغ سجل حركات التدقيق بنجاح', undefined, 'warning');
+            }}
             issues={issues}
             generalSettings={generalSettings}
-            onUpdateGeneralSettings={setGeneralSettings}
+            onUpdateGeneralSettings={(nextGeneral) => {
+              setGeneralSettings(nextGeneral);
+              addNotification('تحديث الإعدادات العامة ⚙️', 'تم حفظ وتطبيق الإعدادات العامة للمنظومة', undefined, 'success');
+            }}
             onRestoreBackup={handleRestoreBackup}
             onResetSystemToDefault={handleResetSystemToDefault}
             realtimeStatus={realtimeStatus}

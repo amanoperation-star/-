@@ -902,17 +902,35 @@ app.get('/api/notifications', (_req, res) => {
   res.json({ status: 'ok', notifications: state.notifications || [] });
 });
 
-app.post('/api/notifications', (req, res) => {
-  const { notification, actor } = req.body;
-  if (notification && notification.id) {
-    state.notifications = [notification, ...(state.notifications || []).filter((n: any) => n.id !== notification.id)].slice(0, 50);
-    saveDatabase();
-    broadcast({
+const seenNotificationIds = new Map<string, number>();
+
+const processAndBroadcastNotification = (notification: any, actor?: string, excludeWs?: WebSocket) => {
+  if (!notification || !notification.id) return;
+  const now = Date.now();
+  for (const [k, ts] of seenNotificationIds.entries()) {
+    if (now - ts > 5 * 60 * 1000) seenNotificationIds.delete(k);
+  }
+  if (seenNotificationIds.has(notification.id)) return;
+  seenNotificationIds.set(notification.id, now);
+
+  state.notifications = [
+    notification,
+    ...(state.notifications || []).filter((n: any) => n.id !== notification.id),
+  ].slice(0, 50);
+  saveDatabase();
+  broadcast(
+    {
       type: 'notification:created',
       notification,
-      actor: actor || 'عضو في الفريق',
-    });
-  }
+      actor: actor || notification.author || 'عضو في الفريق',
+    },
+    excludeWs
+  );
+};
+
+app.post('/api/notifications', (req, res) => {
+  const { notification, actor } = req.body;
+  processAndBroadcastNotification(notification, actor);
   res.json({ status: 'ok', count: state.notifications?.length || 0 });
 });
 
@@ -2028,18 +2046,7 @@ wss.on('connection', (ws, request) => {
 
         case 'notification:add': {
           const { notification, actor } = data;
-          if (notification && notification.id) {
-            state.notifications = [notification, ...(state.notifications || []).filter((n: any) => n.id !== notification.id)].slice(0, 50);
-            saveDatabase();
-            broadcast(
-              {
-                type: 'notification:created',
-                notification,
-                actor: actor || clientInfo.name || 'عضو في الفريق',
-              },
-              ws
-            );
-          }
+          processAndBroadcastNotification(notification, actor || clientInfo.name || 'عضو في الفريق', ws);
           break;
         }
 

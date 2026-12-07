@@ -23,7 +23,7 @@ export interface RealtimeEventHandlers {
   onCabDeleted?: (activityId: string, author: string) => void;
   onNotificationsCleared?: (actor: string) => void;
   onNotificationClearedSingle?: (id: string, actor: string) => void;
-  onNotificationAdded?: (notification: any) => void;
+  onNotificationAdded?: (notification: any, actor?: string) => void;
   onTeamAlertReceived?: (alert: any, actor: string) => void;
   onLatencyUpdated?: (latencyMs: number) => void;
   onLiveEventPacket?: (packet: { type: string; title: string; desc: string; actor: string; timestamp: number }) => void;
@@ -412,7 +412,7 @@ class RealtimeSyncManager {
 
       case 'notification:created':
         if (data.notification) {
-          this.handlers?.onNotificationAdded?.(data.notification);
+          this.handlers?.onNotificationAdded?.(data.notification, data.actor);
         }
         break;
 
@@ -634,11 +634,14 @@ class RealtimeSyncManager {
   }
 
   public async broadcastAddNotification(notification: any, actor: string) {
-    this.send({
-      type: 'notification:add',
-      notification,
-      actor,
-    });
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.send({
+        type: 'notification:add',
+        notification,
+        actor,
+      });
+      return;
+    }
     try {
       await fetch('/api/notifications', {
         method: 'POST',
