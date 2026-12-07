@@ -273,6 +273,40 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
             </div>
           </div>
 
+          {/* LIVE CONNECTED TEAM MEMBERS */}
+          <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
+              <span className="flex items-center gap-1.5">
+                <i className="fa-solid fa-users text-emerald-400"></i>
+                <span>الفريق المتصل بالرادار ({onlineUsers.length})</span>
+              </span>
+              <span className="text-[10px] text-emerald-400 font-bold">
+                {onlineUsers.length > 0 ? 'متاح للاستقبال' : 'في انتظار الدخول'}
+              </span>
+            </div>
+            {onlineUsers.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto custom-scrollbar">
+                {onlineUsers.map((u, idx) => (
+                  <div
+                    key={`${u.name}-${idx}`}
+                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[10px] text-emerald-200 font-bold"
+                    title={`${u.name} • ${u.role} • ${u.department}`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                    <span className="truncate max-w-[110px]">{u.name}</span>
+                    {u.department && (
+                      <span className="text-[9px] text-slate-400 truncate max-w-[70px]">({u.department})</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-[10px] text-slate-500">
+                جاري تسجيل حضور الجلسة النشطة على الخادم...
+              </div>
+            )}
+          </div>
+
           {/* QUICK BROADCAST ACTION BOX */}
           <div className="bg-gradient-to-br from-indigo-950/40 via-slate-900 to-slate-950 border border-indigo-500/30 rounded-xl p-3 space-y-2.5">
             <div className="flex items-center justify-between">

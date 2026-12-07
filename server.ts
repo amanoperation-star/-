@@ -1,9 +1,24 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { fileURLToPath } from 'url';
+import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+
+const getGeminiClient = () => {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -737,7 +752,7 @@ const getCollisionsMap = (): Record<string, ActiveTicketView[]> => {
 
 const broadcastCollisions = () => {
   broadcast({
-    type: 'ticket:collisions_update',
+    type: 'collisions:updated',
     collisions: getCollisionsMap(),
   });
 };
@@ -749,6 +764,7 @@ const getActiveUsersList = () => {
     if (client.name && !seen.has(client.name)) {
       seen.add(client.name);
       users.push({
+        id: client.id,
         name: client.name,
         role: client.role || 'Member',
         department: client.department || 'الدعم الفني',
@@ -777,10 +793,69 @@ const broadcast = (data: any, excludeWs?: WebSocket) => {
 const broadcastPresence = () => {
   const activeUsers = getActiveUsersList();
   broadcast({
-    type: 'presence:update',
+    type: 'presence:updated',
     activeUsers,
     totalConnections: connectedClients.size,
   });
+};
+
+// Deduplicate instant team alerts across WS & HTTP fallback
+const seenTeamAlertIds = new Map<string, number>();
+
+const processAndBroadcastTeamAlert = (
+  alert: any,
+  actor?: string,
+  excludeWs?: WebSocket,
+  clientInfo?: ConnectedClient
+) => {
+  const now = Date.now();
+  for (const [key, ts] of seenTeamAlertIds.entries()) {
+    if (now - ts > 5 * 60 * 1000) {
+      seenTeamAlertIds.delete(key);
+    }
+  }
+
+  const alertId =
+    alert?.id || `alert-${now}-${Math.random().toString(36).substring(2, 6)}`;
+
+  if (seenTeamAlertIds.has(alertId)) {
+    const existing = (state.notifications || []).find((n: any) => n.id === alertId);
+    return existing || { id: alertId, deduplicated: true };
+  }
+  seenTeamAlertIds.set(alertId, now);
+
+  const authorName = actor || alert?.author || clientInfo?.name || 'فريق العمل';
+  const alertPayload = {
+    id: alertId,
+    title: alert?.title || 'تنبيه سحابي فوري ⚡',
+    desc: alert?.desc || 'إشعار فوري من خادم المنظومة السحابي',
+    ticketId: alert?.ticketId || undefined,
+    type: alert?.type || 'info',
+    time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+    author: authorName,
+    location: alert?.location || clientInfo?.location || undefined,
+    senderId: alert?.senderId || undefined,
+    timestamp: alert?.timestamp || now,
+  };
+
+  if (!state.notifications) state.notifications = [];
+  state.notifications = [
+    alertPayload,
+    ...state.notifications.filter((n: any) => n.id !== alertPayload.id),
+  ].slice(0, 50);
+  saveDatabase();
+
+  broadcast(
+    {
+      type: 'team:alert_received',
+      alert: alertPayload,
+      actor: authorName,
+      timestamp: now,
+    },
+    excludeWs
+  );
+
+  return alertPayload;
 };
 
 // API: Health check
@@ -870,28 +945,7 @@ app.delete('/api/notifications/:id', (req, res) => {
 // API: Broadcast Instant Cloud Alert to all connected devices & team members
 app.post('/api/team-alert', (req, res) => {
   const { alert, actor } = req.body || {};
-  const alertPayload = {
-    id: alert?.id || `alert-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-    title: alert?.title || 'تنبيه سحابي فوري ⚡',
-    desc: alert?.desc || 'إشعار فوري من خادم المنظومة السحابي',
-    ticketId: alert?.ticketId,
-    type: alert?.type || 'info',
-    time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
-    author: actor || 'فريق العمل',
-    timestamp: Date.now(),
-  };
-
-  if (!state.notifications) state.notifications = [];
-  state.notifications = [alertPayload, ...state.notifications.filter((n: any) => n.id !== alertPayload.id)].slice(0, 50);
-  saveDatabase();
-
-  broadcast({
-    type: 'team:alert_received',
-    alert: alertPayload,
-    actor: actor || 'عضو في الفريق',
-    timestamp: Date.now(),
-  });
-
+  const alertPayload = processAndBroadcastTeamAlert(alert, actor);
   res.json({ status: 'ok', alert: alertPayload });
 });
 
@@ -1539,6 +1593,190 @@ app.delete('/api/cab-activities/:id', (req, res) => {
   res.json({ status: 'ok', message: 'CAB activity deleted', cabActivities: state.cabActivities });
 });
 
+// API: Extract CAB Business Activity from uploaded screenshot/image using Gemini Vision
+app.post('/api/cab-activities/extract-from-image', async (req, res) => {
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { imageBase64, mimeType } = req.body || {};
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      res.status(400).json({ error: 'يرجى إرفاق صورة صالحة للاستخراج (imageBase64 مطلوب).' });
+      return;
+    }
+
+    let resolvedMime = typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/png';
+    let cleanBase64 = imageBase64.trim();
+    const dataUrlMatch = cleanBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+    if (dataUrlMatch) {
+      resolvedMime = dataUrlMatch[1];
+      cleanBase64 = dataUrlMatch[2];
+    }
+
+    if (!cleanBase64 || cleanBase64.length < 32) {
+      res.status(400).json({ error: 'بيانات الصورة غير صالحة أو فارغة.' });
+      return;
+    }
+
+    const systemInstruction = `You are an IT Change Management (CAB) specialist. Extract structured Business Activity Change (CAB) records from the provided screenshot (WhatsApp notice, email, ticket, or table in English or Arabic).
+
+Extraction rules:
+- Extract EVERY Business Activity Change notice visible in the image into the "activities" array (usually 1, or more if a table/list).
+- "activityName": Title/name of the Business Activity Change (e.g. from 'Business Activity Change: "..."' -> MF - Super App - Integration).
+- "scope": Full change scope and bullet points combined clearly (e.g. 'Planned Maintenance - Upgrade on the Public Nginx server.').
+- "downtimeRequired": Strictly "Yes" if downtime/disturbance/outage/interruption is mentioned as Yes or expected; otherwise "No".
+- "serviceImpact": Brief description of expected disturbance/impact (e.g. 'Disturbance on Integration Services - SuperAPP - MF').
+- "impactedServices": Comma-separated list of impacted services/apps (e.g. 'Integration Services, SuperAPP, MF').
+- "stopServiceTargetSystem": Specific server/node/component being upgraded or stopped (e.g. 'Public Nginx server').
+- "stoppedSystemName": Systems experiencing disturbance or downtime (e.g. 'Integration Services - SuperAPP - MF').
+- "date": Date as written or normalized clearly with weekday if present (e.g. 'Friday, 04/12/2026').
+- "startTime": Maintenance start time (e.g. '12:00 AM').
+- "endTime": Maintenance end time (e.g. '01:00 AM').
+- "maintenanceWindow": Window summary (e.g. '12:00 AM - 01:00 AM (1 Hour)' or '12:00 AM - 01:00 AM').
+- "requestor": Name of Requestor (e.g. 'Bola Wissa').
+- "tpm": Technical Project Manager / implementer if explicitly shown, otherwise empty string "".
+- "changeManagement": Change Management team / signature (e.g. 'IT Change Management').
+- "riskLevel": Strictly one of "Low", "Medium", "High", "Critical". If downtimeRequired is "Yes", choose at least "Medium" (or "High" if critical production/core integration outage is indicated); if "No", choose "Low".
+- "status": Strictly one of "Pending Approval", "Approved", "Draft", "Completed", "Rolled Back", "Rejected". Default to "Pending Approval" unless the notice explicitly states Approved or Completed.
+- "rollbackPlan": Rollback steps if mentioned, otherwise empty string "".
+Do not invent people or dates not present in the image.`;
+
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        activities: {
+          type: Type.ARRAY,
+          description: 'Extracted CAB Business Activity records from the screenshot.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              activityName: { type: Type.STRING },
+              scope: { type: Type.STRING },
+              impactedServices: { type: Type.STRING },
+              serviceImpact: { type: Type.STRING },
+              stopServiceTargetSystem: { type: Type.STRING },
+              stoppedSystemName: { type: Type.STRING },
+              downtimeRequired: { type: Type.STRING, enum: ['Yes', 'No'] },
+              date: { type: Type.STRING },
+              startTime: { type: Type.STRING },
+              endTime: { type: Type.STRING },
+              maintenanceWindow: { type: Type.STRING },
+              requestor: { type: Type.STRING },
+              tpm: { type: Type.STRING },
+              changeManagement: { type: Type.STRING },
+              riskLevel: { type: Type.STRING, enum: ['Low', 'Medium', 'High', 'Critical'] },
+              status: {
+                type: Type.STRING,
+                enum: ['Pending Approval', 'Approved', 'Draft', 'Completed', 'Rolled Back', 'Rejected'],
+              },
+              rollbackPlan: { type: Type.STRING },
+            },
+            required: ['activityName', 'scope', 'downtimeRequired', 'date', 'requestor'],
+          },
+        },
+      },
+      required: ['activities'],
+    };
+
+    const callGeminiWithRetry = async () => {
+      const delays = [0, 800, 1800];
+      let lastErr: any = null;
+      for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (delays[attempt] > 0) {
+          await new Promise((r) => setTimeout(r, delays[attempt]));
+        }
+        try {
+          return await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: resolvedMime,
+                    data: cleanBase64,
+                  },
+                },
+                {
+                  text: 'Extract all CAB Business Activity Change details from this screenshot into structured JSON.',
+                },
+              ],
+            },
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema,
+            },
+          });
+        } catch (err: any) {
+          lastErr = err;
+          const status = err?.status || err?.code;
+          if (status && Number(status) < 500 && Number(status) !== 429) {
+            throw err;
+          }
+        }
+      }
+      throw lastErr;
+    };
+
+    const response = await callGeminiWithRetry();
+    const rawText = (response.text || '{}').trim();
+    const parsed = JSON.parse(rawText);
+    const extractedList = Array.isArray(parsed?.activities) ? parsed.activities : [];
+
+    if (extractedList.length === 0) {
+      res.status(422).json({
+        error: 'لم يتم العثور على بيانات نشاط CAB واضحة داخل الصورة. تأكد من وضوح النص في الصورة.',
+      });
+      return;
+    }
+
+    const normalized = extractedList.map((item: any) => {
+      const startTime = (item.startTime || '').trim();
+      const endTime = (item.endTime || '').trim();
+      const fallbackWindow = startTime && endTime ? `${startTime} - ${endTime}` : (startTime || endTime || '');
+      return {
+        activityName: (item.activityName || 'Business Activity Change').trim(),
+        scope: (item.scope || '').trim(),
+        impactedServices: (item.impactedServices || '').trim(),
+        serviceImpact: (item.serviceImpact || '').trim(),
+        stopServiceTargetSystem: (item.stopServiceTargetSystem || '').trim(),
+        stoppedSystemName: (item.stoppedSystemName || '').trim(),
+        downtimeRequired: item.downtimeRequired === 'Yes' ? 'Yes' : 'No',
+        date: (item.date || '').trim(),
+        startTime,
+        endTime,
+        maintenanceWindow: (item.maintenanceWindow || fallbackWindow).trim(),
+        requestor: (item.requestor || '').trim(),
+        tpm: (item.tpm || '').trim(),
+        changeManagement: (item.changeManagement || 'IT Change Management').trim(),
+        riskLevel: ['Low', 'Medium', 'High', 'Critical'].includes(item.riskLevel)
+          ? item.riskLevel
+          : item.downtimeRequired === 'Yes'
+          ? 'Medium'
+          : 'Low',
+        status: ['Pending Approval', 'Approved', 'Draft', 'Completed', 'Rolled Back', 'Rejected'].includes(item.status)
+          ? item.status
+          : 'Pending Approval',
+        rollbackPlan: (item.rollbackPlan || '').trim(),
+      };
+    });
+
+    res.json({ status: 'ok', activities: normalized });
+  } catch (err: any) {
+    console.error('[CAB-Image-Extract] Error:', err?.message || err);
+    const statusCode = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+    res.status(statusCode).json({
+      error: err?.message || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات الـ CAB.',
+    });
+  }
+});
+
 // API: Supabase Configuration CRUD & Multi-browser Persistence
 app.get('/api/supabase-config', (_req, res) => {
   res.json({ status: 'ok', supabaseConfig: state.supabaseConfig || null });
@@ -1633,6 +1871,14 @@ wss.on('connection', (ws, request) => {
           clientInfo.role = data.user?.role;
           clientInfo.department = data.user?.department;
           clientInfo.location = data.user?.location || 'فرع متصل';
+          broadcastPresence();
+          break;
+        }
+
+        case 'presence:leave': {
+          clientInfo.name = undefined;
+          clientInfo.role = undefined;
+          clientInfo.department = undefined;
           broadcastPresence();
           break;
         }
@@ -1911,27 +2157,7 @@ wss.on('connection', (ws, request) => {
 
         case 'team:alert': {
           const { alert, actor } = data;
-          const alertPayload = {
-            id: alert?.id || `alert-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-            title: alert?.title || 'تنبيه سحابي فوري ⚡',
-            desc: alert?.desc || 'إشعار فوري من أحد أعضاء الفريق',
-            ticketId: alert?.ticketId,
-            type: alert?.type || 'info',
-            time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
-            author: actor || clientInfo.name || 'عضو في الفريق',
-            timestamp: Date.now(),
-          };
-
-          if (!state.notifications) state.notifications = [];
-          state.notifications = [alertPayload, ...state.notifications.filter((n: any) => n.id !== alertPayload.id)].slice(0, 50);
-          saveDatabase();
-
-          broadcast({
-            type: 'team:alert_received',
-            alert: alertPayload,
-            actor: actor || clientInfo.name || 'عضو في الفريق',
-            timestamp: Date.now(),
-          });
+          processAndBroadcastTeamAlert(alert, actor, ws, clientInfo);
           break;
         }
 

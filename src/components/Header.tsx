@@ -424,10 +424,10 @@ export const Header: React.FC<HeaderProps> = ({
     <>
       {/* ==================== NEXT-GEN FLOATING DOCK HEADER ==================== */}
       <header className="w-full max-w-[1700px] mx-auto p-1.5 sm:p-2.5 sticky top-0 z-40 select-none">
-        <div className="floating-nav rounded-2xl px-3 py-2 flex items-center justify-between gap-2 flex-nowrap relative overflow-visible">
+        <div className="floating-nav rounded-2xl px-2.5 sm:px-3 py-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-2 relative overflow-visible w-full max-w-full">
 
           {/* RIGHT SIDE: BRAND & PRIMARY ACTIONS */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
             {/* Mobile Sidebar Hamburger Trigger */}
             {onOpenMobileSidebar && (
               <button
@@ -523,7 +523,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             {/* Top Navigation Tabs: الرئيسية & سجل المشاكل & تقارير الأداء (Recharts) */}
-            <div className="flex items-center gap-0.5 bg-slate-900/80 border border-slate-800 p-0.5 rounded-xl">
+            <div className="flex flex-wrap items-center gap-0.5 bg-slate-900/80 border border-slate-800 p-0.5 rounded-xl max-w-full">
               <button
                 type="button"
                 onClick={() => setCurrentTab('home')}
@@ -623,7 +623,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* CENTER: SMART COMMAND / SEARCH BAR */}
-          <div className="flex-1 min-w-[200px] max-w-xl mx-1">
+          <div className="flex-1 min-w-[160px] max-w-xl mx-0.5">
             <div
               onClick={() => setIsSearchOpen(true)}
               className="command-search rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-slate-400 text-xs cursor-pointer w-full whitespace-nowrap"
@@ -637,7 +637,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* LEFT SIDE: CONTROLS & USER PROFILE */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full ms-auto">
             {/* Language Switcher: Flag + Language Name */}
             <div className={`relative ${showLangDropdown ? 'z-50' : 'z-20'}`} ref={langMenuRef}>
               <div className="bg-slate-900/80 border border-slate-800 hover:border-slate-700 rounded-xl p-0.5 flex items-center transition shadow-sm">

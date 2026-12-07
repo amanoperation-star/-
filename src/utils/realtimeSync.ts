@@ -51,7 +51,7 @@ class RealtimeSyncManager {
   private lastPingSentTime = Date.now();
   private latencyMs = 14;
 
-  public init(handlers: RealtimeEventHandlers, currentUser: AppUser) {
+  public init(handlers: RealtimeEventHandlers, currentUser: AppUser | null) {
     this.handlers = handlers;
     this.currentUser = currentUser;
     this.isDestroyed = false;
@@ -66,19 +66,27 @@ class RealtimeSyncManager {
     this.connect();
   }
 
-  public updateCurrentUser(user: AppUser) {
+  public isSocketOpen(): boolean {
+    return Boolean(this.socket && this.socket.readyState === WebSocket.OPEN);
+  }
+
+  public updateCurrentUser(user: AppUser | null) {
     this.currentUser = user;
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      this.send({
-        type: 'presence:join',
-        user: {
-          id: user.id,
-          name: user.name,
-          role: user.role,
-          department: user.department,
-          location: user.department || 'الفرع الرئيسي',
-        },
-      });
+      if (user) {
+        this.send({
+          type: 'presence:join',
+          user: {
+            id: user.id,
+            name: user.name,
+            role: user.role,
+            department: user.department,
+            location: user.department || 'الفرع الرئيسي',
+          },
+        });
+      } else {
+        this.send({ type: 'presence:leave' });
+      }
     }
   }
 
@@ -220,12 +228,14 @@ class RealtimeSyncManager {
         }
         break;
 
+      case 'presence:update':
       case 'presence:updated':
         if (Array.isArray(data.activeUsers)) {
           this.handlers?.onPresenceUpdated(data.activeUsers, data.totalConnections || 1);
         }
         break;
 
+      case 'ticket:collisions_update':
       case 'collisions:updated':
         if (data.collisions) {
           this.handlers?.onCollisionsUpdated?.(data.collisions);
@@ -234,14 +244,7 @@ class RealtimeSyncManager {
 
       case 'team:alert_received':
         if (data.alert) {
-          this.handlers?.onTeamAlertReceived?.(data.alert, data.actor || 'عضو في الفريق');
-          this.handlers?.onLiveEventPacket?.({
-            type: 'alert',
-            title: data.alert.title || 'تنبيه سحابي فوري ⚡',
-            desc: data.alert.desc || '',
-            actor: data.actor || 'عضو في الفريق',
-            timestamp: Date.now(),
-          });
+          this.handlers?.onTeamAlertReceived?.(data.alert, data.actor || data.alert.author || 'عضو في الفريق');
         }
         break;
 
@@ -645,17 +648,41 @@ class RealtimeSyncManager {
     } catch {}
   }
 
-  public async broadcastTeamAlert(alert: { title: string; desc: string; type?: string; ticketId?: string }, actor: string) {
-    this.send({
-      type: 'team:alert',
-      alert,
-      actor,
-    });
+  public async broadcastTeamAlert(
+    alert: {
+      id?: string;
+      title: string;
+      desc: string;
+      type?: string;
+      ticketId?: string;
+      senderId?: string;
+      author?: string;
+      location?: string;
+      timestamp?: number;
+    },
+    actor: string
+  ) {
+    const alertPayload = {
+      ...alert,
+      id: alert.id || `alert-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      timestamp: alert.timestamp || Date.now(),
+    };
+
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.send({
+        type: 'team:alert',
+        alert: alertPayload,
+        actor,
+      });
+      return;
+    }
+
+    // Fallback to HTTP POST when WebSocket is not open so the alert still persists & reaches all connected team sockets
     try {
       await fetch('/api/team-alert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ alert, actor }),
+        body: JSON.stringify({ alert: alertPayload, actor }),
       });
     } catch {}
   }
@@ -710,7 +737,7 @@ class RealtimeSyncManager {
 
   public async seedInitialServerData(data: any) {
     try {
-      await fetch('/api/seed', {
+      await fetch('/api/init-seed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),

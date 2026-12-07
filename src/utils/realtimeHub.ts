@@ -39,6 +39,10 @@ class TeamRealtimeHub {
     this.initCrossTabChannel();
   }
 
+  public getClientInstanceId(): string {
+    return this.clientInstanceId;
+  }
+
   private initCrossTabChannel() {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       try {

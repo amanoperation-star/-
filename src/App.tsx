@@ -131,7 +131,9 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState<AppUser>(() => {
     try {
-      const savedUserId = localStorage.getItem(STORAGE_KEY + '_CURRENT_USER_ID');
+      const savedUserId =
+        sessionStorage.getItem(STORAGE_KEY + '_CURRENT_USER_ID') ||
+        localStorage.getItem(STORAGE_KEY + '_CURRENT_USER_ID');
       if (savedUserId) {
         const savedUsers = localStorage.getItem(STORAGE_KEY + '_USERS');
         const list: AppUser[] = savedUsers ? JSON.parse(savedUsers) : INITIAL_USERS;
@@ -601,7 +603,7 @@ export default function App() {
     id: string;
     title: string;
     desc: string;
-    ticketId: string;
+    ticketId?: string;
     author: string;
     location?: string;
   } | null>(null);
@@ -617,6 +619,7 @@ export default function App() {
   }>>([]);
   const [hasRecentArrival, setHasRecentArrival] = useState(false);
   const recentArrivalTimerRef = useRef<any>(null);
+  const seenTeamAlertIdsRef = useRef<Set<string>>(new Set());
 
   const triggerArrivalPulse = () => {
     setHasRecentArrival(true);
@@ -626,27 +629,129 @@ export default function App() {
     }, 2500);
   };
 
-  const handleSendTeamAlert = (alert: { title: string; desc: string; type?: 'info' | 'warning' | 'danger' | 'success'; ticketId?: string }) => {
-    realtimeSync.broadcastTeamAlert(alert, currentUser.name);
-    realtimeHub.broadcast('team:alert', { alert }, currentUser.name);
-    addNotification(alert.title, alert.desc, alert.ticketId, alert.type || 'info', false);
+  const processIncomingTeamAlert = (alertData: any, actorName: string) => {
+    if (!alertData) return;
+    const alertId: string | undefined = alertData.id;
+    if (alertId) {
+      if (seenTeamAlertIdsRef.current.has(alertId)) return;
+      seenTeamAlertIdsRef.current.add(alertId);
+      if (seenTeamAlertIdsRef.current.size > 300) {
+        const first = seenTeamAlertIdsRef.current.values().next().value;
+        if (first) seenTeamAlertIdsRef.current.delete(first);
+      }
+    }
+    if (alertData.senderId && alertData.senderId === realtimeHub.getClientInstanceId()) {
+      return;
+    }
+
+    const title = alertData.title || 'تنبيه سحابي فوري ⚡';
+    const desc = alertData.desc || '';
+    const author = actorName || alertData.author || 'عضو في الفريق';
+    const notifId = alertId || `notif-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const timeStr = alertData.time || new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+
+    triggerArrivalPulse();
     setLiveToast({
-      id: `toast-${Date.now()}`,
+      id: `toast-${notifId}`,
+      title,
+      desc,
+      ticketId: alertData.ticketId || undefined,
+      author,
+      location: alertData.location || undefined,
+    });
+
+    setNotifications((prev) => {
+      if (prev.some((n) => n.id === notifId)) return prev;
+      const newNotif: NotificationItem = {
+        id: notifId,
+        title,
+        desc,
+        time: timeStr,
+        type: alertData.type || 'info',
+        ticketId: alertData.ticketId || undefined,
+      };
+      const next = [newNotif, ...prev].slice(0, 50);
+      try {
+        localStorage.setItem(STORAGE_KEY + '_NOTIFICATIONS', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    setRecentLivePackets((prev) => {
+      const pktId = `pkt-${notifId}`;
+      if (prev.some((p) => p.id === pktId)) return prev;
+      return [
+        {
+          id: pktId,
+          type: 'alert',
+          title,
+          desc,
+          actor: author,
+          timestamp: alertData.timestamp || Date.now(),
+        },
+        ...prev.slice(0, 24),
+      ];
+    });
+
+    if (!soundSettingsRef.current.muted) {
+      playNotificationChime(soundSettingsRef.current.volume || 0.8, soundSettingsRef.current.customNotificationUrl);
+    }
+  };
+
+  const handleSendTeamAlert = (alert: { title: string; desc: string; type?: 'info' | 'warning' | 'danger' | 'success'; ticketId?: string }) => {
+    const alertId = `alert-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const now = Date.now();
+    const senderLocation = currentUser.department || 'الفرع المتصل';
+    const fullAlert = {
+      ...alert,
+      id: alertId,
+      senderId: realtimeHub.getClientInstanceId(),
+      author: currentUser.name,
+      location: senderLocation,
+      timestamp: now,
+    };
+
+    // Mark as seen locally BEFORE broadcasting so echoes across channels never duplicate
+    seenTeamAlertIdsRef.current.add(alertId);
+
+    // Broadcast once through realtimeHub (which dispatches to WS or HTTP fallback + BroadcastChannel + Supabase)
+    realtimeHub.broadcast('team:alert', { alert: fullAlert }, currentUser.name);
+
+    const timeStr = new Date(now).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    setNotifications((prev) => {
+      if (prev.some((n) => n.id === alertId)) return prev;
+      const newNotif: NotificationItem = {
+        id: alertId,
+        title: alert.title,
+        desc: alert.desc,
+        time: timeStr,
+        type: alert.type || 'info',
+        ticketId: alert.ticketId || undefined,
+      };
+      const next = [newNotif, ...prev].slice(0, 50);
+      try {
+        localStorage.setItem(STORAGE_KEY + '_NOTIFICATIONS', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    setLiveToast({
+      id: `toast-${alertId}`,
       title: alert.title,
       desc: alert.desc,
-      ticketId: alert.ticketId || (issues[0]?.id || 'INC-1001'),
+      ticketId: alert.ticketId || undefined,
       author: currentUser.name,
-      location: currentUser.department || 'الفرع المتصل',
+      location: senderLocation,
     });
     triggerArrivalPulse();
     setRecentLivePackets((prev) => [
       {
-        id: `pkt-${Date.now()}`,
+        id: `pkt-${alertId}`,
         type: 'alert',
         title: alert.title,
         desc: alert.desc,
         actor: currentUser.name,
-        timestamp: Date.now(),
+        timestamp: now,
       },
       ...prev.slice(0, 24),
     ]);
@@ -1335,8 +1440,8 @@ export default function App() {
 
   useEffect(() => {
     currentUserRef.current = currentUser;
-    realtimeSync.updateCurrentUser(currentUser);
-  }, [currentUser]);
+    realtimeSync.updateCurrentUser(isAuthenticated ? currentUser : null);
+  }, [currentUser, isAuthenticated]);
 
   useEffect(() => {
     soundSettingsRef.current = soundSettings;
@@ -1539,35 +1644,7 @@ export default function App() {
         case 'team:alert': {
           const alertData = payload.data?.alert;
           if (alertData) {
-            triggerArrivalPulse();
-            setLiveToast({
-              id: `toast-${Date.now()}`,
-              title: alertData.title || 'تنبيه سحابي فوري ⚡',
-              desc: alertData.desc || '',
-              ticketId: alertData.ticketId || (issues[0]?.id || 'INC-1001'),
-              author: payload.senderName || 'عضو في الفريق',
-            });
-            addNotification(
-              alertData.title || 'تنبيه سحابي فوري ⚡',
-              alertData.desc || '',
-              alertData.ticketId,
-              alertData.type || 'info',
-              false
-            );
-            setRecentLivePackets((prev) => [
-              {
-                id: `pkt-${Date.now()}`,
-                type: 'alert',
-                title: alertData.title || 'تنبيه سحابي فوري ⚡',
-                desc: alertData.desc || '',
-                actor: payload.senderName || 'عضو في الفريق',
-                timestamp: Date.now(),
-              },
-              ...prev.slice(0, 24),
-            ]);
-            if (!soundSettingsRef.current.muted) {
-              playNotificationChime(soundSettingsRef.current.volume || 0.8, soundSettingsRef.current.customNotificationUrl);
-            }
+            processIncomingTeamAlert(alertData, payload.senderName || alertData.author || 'عضو في الفريق');
           }
           break;
         }
@@ -1784,6 +1861,11 @@ export default function App() {
           if (!serverState) return;
           // Synchronize notifications list with authoritative server state
           if (Array.isArray(serverState.notifications)) {
+            serverState.notifications.forEach((n: any) => {
+              if (n?.id && String(n.id).startsWith('alert-')) {
+                seenTeamAlertIdsRef.current.add(n.id);
+              }
+            });
             setNotifications(serverState.notifications);
             try {
               localStorage.setItem(STORAGE_KEY + '_NOTIFICATIONS', JSON.stringify(serverState.notifications));
@@ -1900,18 +1982,7 @@ export default function App() {
         },
 
         onTeamAlertReceived: (alert: any, actor: string) => {
-          triggerArrivalPulse();
-          setLiveToast({
-            id: `toast-${Date.now()}`,
-            title: alert.title || 'تنبيه سحابي فوري ⚡',
-            desc: alert.desc || '',
-            ticketId: alert.ticketId || (issues[0]?.id || 'INC-1001'),
-            author: actor || 'عضو في الفريق',
-          });
-          addNotification(alert.title || 'تنبيه سحابي فوري ⚡', alert.desc || '', alert.ticketId, alert.type || 'info', false);
-          if (!soundSettingsRef.current.muted) {
-            playNotificationChime(soundSettingsRef.current.volume || 0.8, soundSettingsRef.current.customNotificationUrl);
-          }
+          processIncomingTeamAlert(alert, actor || alert?.author || 'عضو في الفريق');
         },
 
         onLiveEventPacket: (packet: any) => {
@@ -1946,10 +2017,35 @@ export default function App() {
           }
         },
       },
-      currentUser
+      isAuthenticated ? currentUser : null
     );
 
+    // 3. Degraded-WebSocket HTTP fallback poller for team cloud alerts (active only when WS is not open)
+    const alertFallbackPoller = setInterval(async () => {
+      if (realtimeSync.isSocketOpen() || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      try {
+        const res = await fetch('/api/notifications');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.notifications)) {
+          const now = Date.now();
+          data.notifications.forEach((n: any) => {
+            if (
+              n?.id &&
+              String(n.id).startsWith('alert-') &&
+              !seenTeamAlertIdsRef.current.has(n.id) &&
+              typeof n.timestamp === 'number' &&
+              now - n.timestamp < 60000
+            ) {
+              processIncomingTeamAlert(n, n.author || 'عضو في الفريق');
+            }
+          });
+        }
+      } catch {}
+    }, 6000);
+
     return () => {
+      clearInterval(alertFallbackPoller);
       realtimeSync.destroy();
       unsubscribeHub();
     };
@@ -4637,15 +4733,24 @@ export default function App() {
             </button>
           </div>
           <div className="mt-3 flex gap-2">
-            <button
-              onClick={() => {
-                handleSelectTicketById(liveToast.ticketId);
-                setLiveToast(null);
-              }}
-              className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow shadow-emerald-600/20 active:scale-95 cursor-pointer"
-            >
-              فتح وعرض التذكرة الآن 👁️
-            </button>
+            {liveToast.ticketId ? (
+              <button
+                onClick={() => {
+                  if (liveToast.ticketId) handleSelectTicketById(liveToast.ticketId);
+                  setLiveToast(null);
+                }}
+                className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow shadow-emerald-600/20 active:scale-95 cursor-pointer"
+              >
+                فتح وعرض التذكرة الآن 👁️
+              </button>
+            ) : (
+              <button
+                onClick={() => setLiveToast(null)}
+                className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow shadow-emerald-600/20 active:scale-95 cursor-pointer"
+              >
+                تم الاستلام ✓
+              </button>
+            )}
             <button
               onClick={() => setLiveToast(null)}
               className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold transition cursor-pointer"

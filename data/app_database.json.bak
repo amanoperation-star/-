@@ -1105,9 +1105,30 @@
   "supabaseConfig": {
     "url": "https://jdwgkaxhmuywetnpdhqt.supabase.co",
     "key": "sb_publishable_5WAZhnB_h-tAZrzT56rhgQ_WeANxqJD",
-    "connected": true
+    "connected": false
   },
   "deletedIssueIds": [],
-  "notifications": [],
+  "notifications": [
+    {
+      "id": "alert-test-http-1796670819728",
+      "title": "تنبيه عبر HTTP احتياطي",
+      "desc": "تجربة قناة البث الاحتياطية",
+      "type": "info",
+      "time": "٠٧:١٣ م",
+      "author": "سارة محمد",
+      "timestamp": 1796670819732
+    },
+    {
+      "id": "alert-test-ws-1796670818923",
+      "title": "اختبار تنبيه سحابي",
+      "desc": "رسالة اختبار للفريق",
+      "type": "info",
+      "time": "٠٧:١٣ م",
+      "author": "أحمد العتيبي",
+      "location": "مركز العمليات",
+      "senderId": "inst-c1",
+      "timestamp": 1796670818923
+    }
+  ],
   "isSeeded": true
 }

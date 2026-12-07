@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { 
   Plus, 
   Search, 
@@ -34,7 +34,11 @@ import {
   ArrowUp,
   ArrowDown,
   Sparkles,
-  SlidersHorizontal
+  SlidersHorizontal,
+  ImagePlus,
+  Upload,
+  Loader2,
+  ClipboardPaste
 } from 'lucide-react';
 import { CabBusinessActivity, AppUser, CabAuditLog, CabDesignStyle } from '../types';
 import { ConfirmActionModal } from './ConfirmActionModal';
@@ -337,6 +341,18 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
   const [pendingDeleteActId, setPendingDeleteActId] = useState<string | null>(null);
   const [viewingCardActivity, setViewingCardActivity] = useState<CabBusinessActivity | null>(null);
 
+  // Smart Image / Screenshot CAB Auto-Import State
+  const [showImageImportModal, setShowImageImportModal] = useState(false);
+  const [isExtractingImage, setIsExtractingImage] = useState(false);
+  const [imageImportProgress, setImageImportProgress] = useState<string>('');
+  const [imageImportError, setImageImportError] = useState<string | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [autoAddFromImage, setAutoAddFromImage] = useState(true);
+  const [extractedPreviewItems, setExtractedPreviewItems] = useState<CabBusinessActivity[]>([]);
+  const [lastAutoImportedItems, setLastAutoImportedItems] = useState<CabBusinessActivity[]>([]);
+  const [isDragOverCab, setIsDragOverCab] = useState(false);
+  const imageFileInputRef = useRef<HTMLInputElement | null>(null);
+
   // Rollback Modal State
   const [rollbackModalActivity, setRollbackModalActivity] = useState<CabBusinessActivity | null>(null);
   const [rollbackReasonInput, setRollbackReasonInput] = useState('');
@@ -350,6 +366,152 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
 
   // Comment input per activity
   const [newCommentTexts, setNewCommentTexts] = useState<Record<string, string>>({});
+
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة.'));
+      reader.readAsDataURL(file);
+    });
+
+  const handleProcessCabImageFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+      if (files.length === 0) {
+        setImageImportError('يرجى اختيار ملف صورة صالح (PNG / JPG / WEBP).');
+        setShowImageImportModal(true);
+        return;
+      }
+
+      setImageImportError(null);
+      setIsExtractingImage(true);
+      setExtractedPreviewItems([]);
+
+      const createdOrParsed: CabBusinessActivity[] = [];
+      const usedIds = new Set(activities.map((a) => a.id));
+
+      try {
+        for (let idx = 0; idx < files.length; idx++) {
+          const file = files[idx];
+          setImageImportProgress(
+            files.length > 1
+              ? `جاري قراءة واستخراج بيانات الصورة ${idx + 1} من ${files.length}...`
+              : 'جاري قراءة الصورة واستخراج بيانات الـ CAB تلقائياً...'
+          );
+
+          const dataUrl = await readFileAsDataUrl(file);
+          if (idx === 0) setImagePreviewUrl(dataUrl);
+
+          const resp = await fetch('/api/cab-activities/extract-from-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imageBase64: dataUrl,
+              mimeType: file.type || 'image/png',
+            }),
+          });
+
+          const result = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            throw new Error(result?.error || 'تعذر استخراج بيانات الـ CAB من الصورة.');
+          }
+
+          const items = Array.isArray(result?.activities) ? result.activities : [];
+          const nowIso = new Date().toISOString();
+          const nowTimeStr =
+            new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) +
+            ' ' +
+            new Date().toLocaleDateString('ar-EG');
+
+          for (const raw of items) {
+            let candidateId = `CAB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
+            while (usedIds.has(candidateId)) {
+              candidateId = `CAB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
+            }
+            usedIds.add(candidateId);
+
+            const newAct: CabBusinessActivity = {
+              id: candidateId,
+              activityName: raw.activityName || 'Business Activity Change',
+              scope: raw.scope || '',
+              impactedServices: raw.impactedServices || '',
+              serviceImpact: raw.serviceImpact || '',
+              stopServiceTargetSystem: raw.stopServiceTargetSystem || '',
+              stoppedSystemName: raw.stoppedSystemName || '',
+              downtimeRequired: raw.downtimeRequired === 'Yes' ? 'Yes' : 'No',
+              date: raw.date || new Date().toLocaleDateString('en-GB', { weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit' }),
+              startTime: raw.startTime || '',
+              endTime: raw.endTime || '',
+              maintenanceWindow:
+                raw.maintenanceWindow ||
+                (raw.startTime && raw.endTime ? `${raw.startTime} - ${raw.endTime}` : ''),
+              requestor: raw.requestor || currentUser.name || 'Requestor',
+              tpm: raw.tpm || '',
+              changeManagement: raw.changeManagement || 'IT Change Management',
+              status: raw.status || 'Pending Approval',
+              riskLevel: raw.riskLevel || (raw.downtimeRequired === 'Yes' ? 'Medium' : 'Low'),
+              rollbackPlan: raw.rollbackPlan || '',
+              createdAt: nowIso,
+              auditTrail: [
+                {
+                  id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  timestamp: nowTimeStr,
+                  actor: currentUser.name || 'المستخدم',
+                  action: 'استيراد تلقائي من صورة CAB',
+                  details: `تم استخراج النشاط تلقائياً من الصورة (${file.name || 'Screenshot'}) وإضافته لسجل الـ CAB`,
+                },
+              ],
+            };
+
+            createdOrParsed.push(newAct);
+            if (autoAddFromImage) {
+              onAddActivity(newAct);
+            }
+          }
+        }
+
+        if (createdOrParsed.length > 0) {
+          setExtractedPreviewItems(createdOrParsed);
+          if (autoAddFromImage) {
+            setLastAutoImportedItems(createdOrParsed);
+          }
+        }
+      } catch (err: any) {
+        setImageImportError(err?.message || 'حدث خطأ أثناء معالجة الصورة.');
+        setShowImageImportModal(true);
+      } finally {
+        setIsExtractingImage(false);
+        setImageImportProgress('');
+        if (imageFileInputRef.current) {
+          imageFileInputRef.current.value = '';
+        }
+      }
+    },
+    [activities, autoAddFromImage, currentUser.name, onAddActivity]
+  );
+
+  // Allow Ctrl+V image screenshot paste directly inside the CAB section
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith('image/')) {
+          const f = items[i].getAsFile();
+          if (f) imageFiles.push(f);
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        setShowImageImportModal(true);
+        handleProcessCabImageFiles(imageFiles);
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [handleProcessCabImageFiles]);
 
   // Collision Detection
   const collisionInfo = detectCollisions(activities);
@@ -749,7 +911,37 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
         </div>
 
         {/* Header Actions */}
-        <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
+          {/* Hidden File Input for direct image upload */}
+          <input
+            ref={imageFileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                setShowImageImportModal(true);
+                handleProcessCabImageFiles(e.target.files);
+              }
+            }}
+          />
+
+          {/* Smart Screenshot Upload Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setImageImportError(null);
+              setShowImageImportModal(true);
+            }}
+            className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 flex items-center gap-1.5 transition cursor-pointer shrink-0"
+            title="ارفع صورة إعلان الـ CAB أو الصقها بـ Ctrl+V لاستخراج البيانات وإضافتها تلقائياً"
+          >
+            <ImagePlus className="w-4 h-4" />
+            <span>استيراد تلقائي من صورة</span>
+            <Sparkles className="w-3.5 h-3.5 text-amber-200" />
+          </button>
+
           {/* Export Report Trigger (Feature 4) */}
           <button
             onClick={() => setShowPrintReportModal(true)}
@@ -812,6 +1004,95 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
           </div>
         </div>
       </div>
+
+      {/* Quick Inline Screenshot Drop / Paste Bar */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragOverCab(true);
+        }}
+        onDragLeave={() => setIsDragOverCab(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragOverCab(false);
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            setShowImageImportModal(true);
+            handleProcessCabImageFiles(e.dataTransfer.files);
+          }
+        }}
+        className={`rounded-2xl border-2 border-dashed p-3.5 transition-all flex flex-col sm:flex-row items-center justify-between gap-3 ${
+          isDragOverCab
+            ? 'bg-emerald-950/60 border-emerald-400 shadow-lg shadow-emerald-500/20'
+            : 'bg-slate-900/75 border-cyan-500/30 hover:border-cyan-400/60'
+        }`}
+      >
+        <div className="flex items-center gap-3 text-right">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/20 to-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-300 shrink-0">
+            {isExtractingImage ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />}
+          </div>
+          <div>
+            <div className="text-xs font-extrabold text-white flex items-center gap-2 flex-wrap">
+              <span>إضافة تلقائية من صورة إعلان الـ CAB (Screenshot)</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                استخراج وإدراج فوري
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              اسحب الصورة وأفلتها هنا أو الصقها مباشرة بـ <kbd className="px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded text-[10px] font-mono text-cyan-300">Ctrl+V</kbd> ليتم استخراج الاسم والنطاق والتوقف والموعد والـ Requestor وإضافتها تلقائياً.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={isExtractingImage}
+            onClick={() => imageFileInputRef.current?.click()}
+            className="px-4 py-2 bg-gradient-to-r from-cyan-600 to-emerald-600 hover:from-cyan-500 hover:to-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm disabled:opacity-50"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>رفع صورة الآن</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Confirmation Banner after Automatic Image Import */}
+      {lastAutoImportedItems.length > 0 && (
+        <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-2xl p-3.5 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="text-xs font-extrabold text-emerald-200">
+                تم استخراج وإضافة {lastAutoImportedItems.length} نشاط CAB تلقائياً إلى السجل بنجاح!
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {lastAutoImportedItems.map((item) => (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-emerald-500/30 text-[11px]"
+                  >
+                    <span className="font-mono font-bold text-cyan-300">{item.id}</span>
+                    <span className="font-bold text-white">{item.activityName}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(item)}
+                      className="text-amber-300 hover:text-amber-200 underline font-bold mr-1 cursor-pointer"
+                    >
+                      تعديل
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLastAutoImportedItems([])}
+            className="text-xs text-slate-400 hover:text-white cursor-pointer self-end sm:self-center"
+          >
+            إخفاء
+          </button>
+        </div>
+      )}
 
       {/* Live SLA & Active Window Alert Banner (Feature 5) */}
       {activeOrUpcomingCabs.length > 0 && (
@@ -1827,9 +2108,24 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   <p className="text-[10px] text-cyan-300 font-mono">Standard ITIL Service Management Template</p>
                 </div>
               </div>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                {!editingActivity && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowModal(false);
+                      setShowImageImportModal(true);
+                    }}
+                    className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>تعبئة من صورة</span>
+                  </button>
+                )}
+                <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 space-y-5 overflow-y-auto flex-1">
@@ -2213,6 +2509,221 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
           </div>
         </div>
       )}
+      {/* Smart Screenshot Auto-Import Modal */}
+      {showImageImportModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
+          <div
+            className="bg-slate-900 border border-cyan-500/30 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden text-right text-white max-h-[90vh] flex flex-col"
+            dir="rtl"
+          >
+            <div className="bg-[#0B192C] px-5 py-3.5 flex justify-between items-center border-b border-slate-800 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <span className="p-2 rounded-xl bg-gradient-to-br from-emerald-500/25 to-cyan-500/25 border border-cyan-500/30 text-cyan-300">
+                  <ImagePlus className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="font-bold text-sm text-white">
+                    استيراد وإضافة نشاط CAB تلقائياً من صورة
+                  </h3>
+                  <p className="text-[11px] text-cyan-300">
+                    يقرأ تفاصيل إعلان الصيانة (WhatsApp / Email / جدول) ويضيفها مباشرة إلى قسم الـ CAB
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowImageImportModal(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto flex-1">
+              {/* Auto-Add Mode Toggle */}
+              <div className="flex items-center justify-between gap-3 bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5">
+                <div className="text-xs">
+                  <div className="font-bold text-white">إضافة تلقائية فورية بمجرد رفع الصورة</div>
+                  <div className="text-[11px] text-slate-400">
+                    عند التفعيل، يتم حفظ النشاط مباشرة داخل سجل الـ CAB ومزامنته مع الفريق
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAutoAddFromImage((prev) => !prev)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                    autoAddFromImage
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : 'bg-slate-800 text-slate-300 border-slate-700'
+                  }`}
+                >
+                  {autoAddFromImage ? 'مفعّل (تلقائي)' : 'معاينة أولاً'}
+                </button>
+              </div>
+
+              {/* Dropzone */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragOverCab(true);
+                }}
+                onDragLeave={() => setIsDragOverCab(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragOverCab(false);
+                  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleProcessCabImageFiles(e.dataTransfer.files);
+                  }
+                }}
+                onClick={() => !isExtractingImage && imageFileInputRef.current?.click()}
+                className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all ${
+                  isDragOverCab
+                    ? 'border-emerald-400 bg-emerald-950/40'
+                    : 'border-slate-700 hover:border-cyan-400 bg-slate-950/60'
+                }`}
+              >
+                {isExtractingImage ? (
+                  <div className="space-y-3 py-2">
+                    <Loader2 className="w-9 h-9 text-cyan-400 animate-spin mx-auto" />
+                    <div className="text-sm font-bold text-cyan-300">
+                      {imageImportProgress || 'جاري تحليل الصورة واستخراج البيانات...'}
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      يتم استخراج اسم النشاط، النطاق، التوقف، التاريخ، وقت الصيانة، واسم الـ Requestor
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 flex items-center justify-center mx-auto">
+                      <Upload className="w-6 h-6" />
+                    </div>
+                    <div className="text-sm font-bold text-white">
+                      اضغط لاختيار صورة أو اسحبها وأفلتها هنا
+                    </div>
+                    <div className="flex items-center justify-center gap-2 text-[11px] text-slate-400">
+                      <ClipboardPaste className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>أو الصق لقطة الشاشة مباشرة عبر Ctrl+V (يدعم رفع أكثر من صورة)</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {imageImportError && (
+                <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{imageImportError}</span>
+                </div>
+              )}
+
+              {imagePreviewUrl && (
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+                  <div className="text-[11px] font-bold text-slate-400">معاينة الصورة المرفوعة:</div>
+                  <img
+                    src={imagePreviewUrl}
+                    alt="CAB Screenshot Preview"
+                    className="max-h-48 rounded-lg border border-slate-800 mx-auto object-contain"
+                  />
+                </div>
+              )}
+
+              {extractedPreviewItems.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-emerald-300 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>
+                        {autoAddFromImage
+                          ? `تم استخراج وإضافة (${extractedPreviewItems.length}) نشاط تلقائياً في الـ CAB:`
+                          : `تم استخراج (${extractedPreviewItems.length}) نشاط بنجاح:`}
+                      </span>
+                    </span>
+                  </div>
+
+                  {extractedPreviewItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="bg-slate-950 border border-emerald-500/30 rounded-xl p-3.5 space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-blue-600/20 text-cyan-300 font-mono font-bold text-[11px]">
+                            {item.id}
+                          </span>
+                          <span className="font-extrabold text-white">{item.activityName}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {!autoAddFromImage && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAddActivity(item);
+                                setExtractedPreviewItems((prev) => prev.filter((x) => x.id !== item.id));
+                                setLastAutoImportedItems((prev) => [item, ...prev]);
+                              }}
+                              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                            >
+                              تأكيد الإضافة للـ CAB
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowImageImportModal(false);
+                              handleOpenEdit(item);
+                            }}
+                            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 rounded-lg text-[11px] font-bold cursor-pointer"
+                          >
+                            تعديل البيانات
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-300">
+                        <div>
+                          <span className="text-slate-500">Scope: </span>
+                          <span>{item.scope || '—'}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Downtime: </span>
+                          <span className={item.downtimeRequired === 'Yes' ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                            {item.downtimeRequired}
+                          </span>
+                          {item.serviceImpact ? ` (${item.serviceImpact})` : ''}
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Date & Window: </span>
+                          <span className="font-mono text-cyan-300">
+                            {item.date} • {item.maintenanceWindow || `${item.startTime} - ${item.endTime}`}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Requestor: </span>
+                          <span className="font-bold text-white">{item.requestor || '—'}</span>
+                          {item.changeManagement ? ` (${item.changeManagement})` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-3.5 bg-[#0B192C] border-t border-slate-800 flex justify-between items-center shrink-0">
+              <span className="text-[11px] text-slate-400">
+                يمكنك لصق أي لقطة شاشة بـ Ctrl+V في أي وقت داخل صفحة الـ CAB
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowImageImportModal(false)}
+                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmActionModal
         isOpen={Boolean(pendingDeleteActId)}
         title={`حذف النشاط ${pendingDeleteActId || ''}`}
