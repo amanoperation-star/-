@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { WelcomeHeroBanner } from './components/WelcomeHeroBanner';
@@ -48,15 +48,32 @@ import {
   INITIAL_CAB_ACTIVITIES
 } from './utils/mockData';
 import { isTicketSlaBreached, calculateDueDate, DEFAULT_SLA_SETTINGS } from './utils/sla';
-import { supabase, testSupabaseConnection, DEFAULT_SUPABASE_PROJECT_URL, DEFAULT_SUPABASE_PUBLISHABLE_KEY } from './utils/supabaseClient';
+import {
+  supabase,
+  testSupabaseConnection,
+  DEFAULT_SUPABASE_PROJECT_URL,
+  DEFAULT_SUPABASE_PUBLISHABLE_KEY,
+  isSupabaseNetworkError,
+  isSupabaseUrlReachable,
+  markSupabaseUrlUnreachable,
+  resetSupabaseReachability,
+} from './utils/supabaseClient';
 import { hasPermission } from './utils/permissions';
 import { LoginScreen } from './components/LoginScreen';
 import { BadgeStyleProvider } from './components/Badges';
 import { collisionManager } from './utils/collisionDetector';
+import { useLanguage } from './context/LanguageContext';
+import { ManagedIssue } from './types/issueMgmt';
+import { INITIAL_MANAGED_ISSUES } from './utils/issueMgmtSeed';
+import { IssueManagementView } from './components/IssueMgmt/IssueManagementView';
+import { SavedPresentationRecord } from './types/presentation';
+import { PresentationCenterView } from './components/Presentation/PresentationCenterView';
+import { ImportedTicketDraft } from './components/IssuesSheetImportModal';
 
 const STORAGE_KEY = 'ENTERPRISE_ISSUE_TRACKER_PRO_V9';
 
 export default function App() {
+  const { language, direction } = useLanguage();
   // Core states
   const [issues, setIssues] = useState<Issue[]>(() => {
     try {
@@ -327,9 +344,140 @@ export default function App() {
   }, [appSkin]);
 
   // Tab & Navigation: Default to 'home' (الصفحة الرئيسية) with the welcome banner!
-  const [currentTab, setCurrentTab] = useState<'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics'>('home');
+  type AppTabId = 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
+  const [currentTab, setCurrentTabState] = useState<AppTabId>('home');
+  const [tabHistory, setTabHistory] = useState<AppTabId[]>([]);
+  const currentTabRef = useRef<AppTabId>('home');
+  const tabHistoryRef = useRef<AppTabId[]>([]);
+  currentTabRef.current = currentTab;
+
+  const setCurrentTab = useCallback((nextTab: AppTabId) => {
+    const prev = currentTabRef.current;
+    if (prev === nextTab) return;
+    const nextHist = (
+      tabHistoryRef.current[tabHistoryRef.current.length - 1] === prev
+        ? tabHistoryRef.current
+        : [...tabHistoryRef.current, prev]
+    ).slice(-20);
+    tabHistoryRef.current = nextHist;
+    setTabHistory(nextHist);
+    setCurrentTabState(nextTab);
+  }, []);
+
+  const handleGoBack = useCallback(() => {
+    const hist = tabHistoryRef.current;
+    if (hist.length > 0) {
+      const target = hist[hist.length - 1];
+      const nextHist = hist.slice(0, -1);
+      tabHistoryRef.current = nextHist;
+      setTabHistory(nextHist);
+      setCurrentTabState(target);
+    } else if (currentTabRef.current !== 'home') {
+      setCurrentTabState('home');
+    }
+  }, []);
+
+  const canGoBack = tabHistory.length > 0 || currentTab !== 'home';
+  const previousTab: AppTabId | undefined =
+    tabHistory.length > 0
+      ? tabHistory[tabHistory.length - 1]
+      : currentTab !== 'home'
+      ? 'home'
+      : undefined;
+
+  const [openPresentationWizard, setOpenPresentationWizard] = useState(false);
+
+  const [savedPresentations, setSavedPresentations] = useState<SavedPresentationRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(savedPresentations));
+    } catch {}
+  }, [savedPresentations]);
+
+  const handleSavePresentation = (record: SavedPresentationRecord) => {
+    setSavedPresentations((prev) => {
+      const exists = prev.some((p) => p.id === record.id);
+      if (exists) {
+        return prev.map((p) => (p.id === record.id ? record : p));
+      }
+      return [record, ...prev];
+    });
+  };
+
+  const handleDeletePresentation = (id: string) => {
+    setSavedPresentations((prev) => prev.filter((p) => p.id !== id));
+  };
   const [adminSubTab, setAdminSubTab] = useState<'general' | 'backup' | 'users' | 'login_history' | 'tags' | 'audio' | 'reports' | 'categories' | 'canned' | 'supabase' | 'csat' | 'audit'>('general');
   const [initialFilterStatus, setInitialFilterStatus] = useState<string>('Open');
+
+  // Issue Management (Excel Import & History) State
+  const [managedIssues, setManagedIssues] = useState<ManagedIssue[]>(() => {
+    try {
+      const saved = localStorage.getItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_MANAGED_ISSUES;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(managedIssues));
+    } catch {}
+  }, [managedIssues]);
+
+  const handleAddManagedIssue = (issue: ManagedIssue) => {
+    setManagedIssues(prev => [issue, ...prev]);
+  };
+
+  const handleUpdateManagedIssue = (updated: ManagedIssue) => {
+    setManagedIssues(prev => prev.map(i => i.id === updated.id ? updated : i));
+  };
+
+  const handleImportManagedExcel = (imported: Partial<ManagedIssue>[]) => {
+    setManagedIssues(prev => {
+      let copy = [...prev];
+      imported.forEach(imp => {
+        const existingIdx = copy.findIndex(
+          c => c.serviceName.toLowerCase() === imp.serviceName?.toLowerCase() &&
+               c.description.toLowerCase() === imp.description?.toLowerCase()
+        );
+        if (existingIdx >= 0) {
+          const old = copy[existingIdx];
+          const mergedHistory = [...(imp.history || []), ...old.history];
+          copy[existingIdx] = {
+            ...old,
+            ...imp,
+            id: old.id,
+            history: mergedHistory
+          } as ManagedIssue;
+        } else {
+          copy.unshift(imp as ManagedIssue);
+        }
+      });
+      return copy;
+    });
+  };
+
+  const handleClearAllManaged = () => {
+    setManagedIssues([]);
+  };
+
+  const handleDeleteManagedIssue = (id: string) => {
+    setManagedIssues(prev => prev.filter(i => i.id !== id));
+  };
   const [isGlobalCloudImportModalOpen, setIsGlobalCloudImportModalOpen] = useState(false);
 
   // Dedicated Enterprise Sidebar State
@@ -530,6 +678,24 @@ export default function App() {
   // Supabase Client Reference (Using singleton global instance)
   const supabaseRef = useRef(supabase);
   supabaseRef.current = supabase;
+  const supabaseConfigRef = useRef(supabaseConfig);
+  supabaseConfigRef.current = supabaseConfig;
+
+  const isSupabaseSyncActive = () => {
+    const cfg = supabaseConfigRef.current;
+    return Boolean(cfg?.connected && cfg?.url && isSupabaseUrlReachable(cfg.url));
+  };
+
+  const handleSupabaseFailure = (err: any) => {
+    if (isSupabaseNetworkError(err)) {
+      markSupabaseUrlUnreachable(supabaseConfigRef.current?.url);
+      realtimeHub.disconnectSupabaseChannel();
+      setSupabaseConfig((prev) => (prev.connected ? { ...prev, connected: false } : prev));
+      return true;
+    }
+    return false;
+  };
+
   const alarmAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // SLA breached count
@@ -574,13 +740,19 @@ export default function App() {
     try {
       const arr = Array.from(idsSet);
       localStorage.setItem(STORAGE_KEY + '_DELETED_ISSUE_IDS', JSON.stringify(arr));
-      if (supabaseRef.current) {
+      if (supabaseRef.current && isSupabaseSyncActive()) {
         Promise.resolve(
           supabaseRef.current.from('system_cloud_store').upsert(
             [{ key: 'deleted_issue_ids', data: arr, updated_at: new Date().toISOString() }],
             { onConflict: 'key' }
           )
-        ).catch(() => {});
+        )
+          .then(({ error }) => {
+            if (error) handleSupabaseFailure(error);
+          })
+          .catch((err) => {
+            handleSupabaseFailure(err);
+          });
       }
     } catch (e) {
       console.warn('Error persisting deleted issue IDs:', e);
@@ -603,11 +775,11 @@ export default function App() {
 
     const timer = setTimeout(async () => {
       try {
-        if (supabaseRef.current) {
+        if (supabaseRef.current && isSupabaseSyncActive()) {
           handleSyncSupabaseNow(true);
         }
       } catch (err) {
-        console.warn('[Auto-Cloud-Sync] Background persist error:', err);
+        handleSupabaseFailure(err);
       }
     }, 1500); // 1500ms debounce to batch rapid changes smoothly and avoid churn
 
@@ -626,9 +798,23 @@ export default function App() {
     cabActivities,
   ]);
 
-  // Initialize Supabase and pull data on load
+  // Initialize Supabase and pull data on load (after verifying reachability via server health)
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/health').catch(() => null);
+        if (res && res.ok) {
+          const health = await res.json().catch(() => null);
+          if (health && health.supabaseReachable === false && (!health.supabaseUrl || health.supabaseUrl === supabaseConfigRef.current?.url)) {
+            markSupabaseUrlUnreachable(supabaseConfigRef.current?.url);
+            setSupabaseConfig((prev) => (prev.connected ? { ...prev, connected: false } : prev));
+            return;
+          }
+          if (health?.supabaseReachable) {
+            realtimeHub.initSupabaseChannel();
+          }
+        }
+      } catch {}
       handlePullSupabaseNow(true);
     }, 400);
     return () => clearTimeout(timer);
@@ -918,6 +1104,22 @@ export default function App() {
     let isMounted = true;
     const hydrateCloudData = async () => {
       try {
+        try {
+          const healthRes = await fetch('/api/health').catch(() => null);
+          if (healthRes && healthRes.ok) {
+            const health = await healthRes.json().catch(() => null);
+            if (health && health.supabaseReachable === false && (!health.supabaseUrl || health.supabaseUrl === supabaseConfigRef.current?.url)) {
+              markSupabaseUrlUnreachable(supabaseConfigRef.current?.url);
+              if (isMounted) {
+                setSupabaseConfig((prev) => (prev.connected ? { ...prev, connected: false } : prev));
+              }
+              return;
+            }
+          }
+        } catch {}
+
+        if (!isSupabaseUrlReachable(supabaseConfigRef.current?.url)) return;
+
         const client = supabase;
 
         // Fetch direct Supabase tables in parallel
@@ -947,7 +1149,9 @@ export default function App() {
         // 1. Issues: fetch records and map explicitly
         if (sbIssuesRes) {
           if (sbIssuesRes.error) {
-            console.error('Supabase Fetch Error:', sbIssuesRes.error);
+            if (!handleSupabaseFailure(sbIssuesRes.error)) {
+              console.warn('Supabase Fetch Notice:', sbIssuesRes.error.message || sbIssuesRes.error);
+            }
           } else if (Array.isArray(sbIssuesRes.data)) {
             const validRows = sbIssuesRes.data.filter((row: any) => !deletedIssueIdsRef.current.has(row.id));
             if (validRows.length === 0) {
@@ -1585,9 +1789,9 @@ export default function App() {
               localStorage.setItem(STORAGE_KEY + '_NOTIFICATIONS', JSON.stringify(serverState.notifications));
             } catch {}
           }
-          // When Supabase is configured or active, Supabase is the sole authoritative database for tickets.
-          // Do not allow local dev server state cache to overwrite Supabase issues.
-          if (!supabaseConfig.connected && Array.isArray(serverState.issues)) {
+          // When Supabase is live and reachable, Supabase is the authoritative database for tickets.
+          // Otherwise sync seamlessly from the local Express/WebSocket server database.
+          if (!isSupabaseSyncActive() && Array.isArray(serverState.issues)) {
             const valid = serverState.issues.filter((i: any) => !deletedIssueIdsRef.current.has(i.id));
             setIssues(valid);
             try {
@@ -1755,8 +1959,9 @@ export default function App() {
   // Guarantees all team members receive new tickets and updates without needing page refresh
   useEffect(() => {
     const poller = setInterval(async () => {
+      if (!isSupabaseSyncActive()) return;
       try {
-        const client = supabase;
+        const client = supabaseRef.current || supabase;
         if (!client) return;
         const { data: latestRows, error } = await client
           .from('issues')
@@ -1764,7 +1969,12 @@ export default function App() {
           .order('created_at', { ascending: false })
           .limit(20);
 
-        if (!error && Array.isArray(latestRows)) {
+        if (error) {
+          handleSupabaseFailure(error);
+          return;
+        }
+
+        if (Array.isArray(latestRows)) {
           const freshIssues = latestRows
             .map(mapSingleRowToIssue)
             .filter((i) => !deletedIssueIdsRef.current.has(i.id));
@@ -1873,12 +2083,17 @@ export default function App() {
     } catch {}
 
     if (supabaseRef.current) {
-      try {
-        await supabaseRef.current
-          .from('system_cloud_store')
-          .upsert([{ key: 'sla_settings', data: newSettings, updated_at: new Date().toISOString() }], { onConflict: 'key' });
-      } catch (err) {
-        console.warn('Failed to save SLA settings to Supabase:', err);
+      if (isSupabaseSyncActive() && supabaseRef.current) {
+        try {
+          const { error } = await supabaseRef.current
+            .from('system_cloud_store')
+            .upsert([{ key: 'sla_settings', data: newSettings, updated_at: new Date().toISOString() }], { onConflict: 'key' });
+          if (error) handleSupabaseFailure(error);
+        } catch (err) {
+          if (!handleSupabaseFailure(err)) {
+            console.warn('Failed to save SLA settings to Supabase:', err);
+          }
+        }
       }
     }
     addAuditLog('تحديث قواعد SLA', 'تم تحديث سياسات وقواعد اتفاقيات مستوى الخدمة (SLA)');
@@ -1894,13 +2109,16 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(nextList));
     } catch {}
 
-    if (supabaseRef.current) {
+    if (isSupabaseSyncActive() && supabaseRef.current) {
       try {
-        await supabaseRef.current
+        const { error } = await supabaseRef.current
           .from('system_cloud_store')
           .upsert([{ key: 'external_vendors', data: nextList, updated_at: new Date().toISOString() }], { onConflict: 'key' });
+        if (error) handleSupabaseFailure(error);
       } catch (err) {
-        console.warn('Failed to add external vendor to Supabase:', err);
+        if (!handleSupabaseFailure(err)) {
+          console.warn('Failed to add external vendor to Supabase:', err);
+        }
       }
     }
     addAuditLog('إضافة شريك خارجي', `تمت إضافة (${vendor.name} - ${vendor.company}) إلى دليل الشركاء الخارجيين`);
@@ -1914,13 +2132,16 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(nextList));
     } catch {}
 
-    if (supabaseRef.current) {
+    if (isSupabaseSyncActive() && supabaseRef.current) {
       try {
-        await supabaseRef.current
+        const { error } = await supabaseRef.current
           .from('system_cloud_store')
           .upsert([{ key: 'external_vendors', data: nextList, updated_at: new Date().toISOString() }], { onConflict: 'key' });
+        if (error) handleSupabaseFailure(error);
       } catch (err) {
-        console.warn('Failed to update external vendor in Supabase:', err);
+        if (!handleSupabaseFailure(err)) {
+          console.warn('Failed to update external vendor in Supabase:', err);
+        }
       }
     }
     addAuditLog('تعديل شريك خارجي', `تم تحديث بيانات الشريك الخارجي في الدليل`);
@@ -1934,13 +2155,16 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(nextList));
     } catch {}
 
-    if (supabaseRef.current) {
+    if (isSupabaseSyncActive() && supabaseRef.current) {
       try {
-        await supabaseRef.current
+        const { error } = await supabaseRef.current
           .from('system_cloud_store')
           .upsert([{ key: 'external_vendors', data: nextList, updated_at: new Date().toISOString() }], { onConflict: 'key' });
+        if (error) handleSupabaseFailure(error);
       } catch (err) {
-        console.warn('Failed to delete external vendor from Supabase:', err);
+        if (!handleSupabaseFailure(err)) {
+          console.warn('Failed to delete external vendor from Supabase:', err);
+        }
       }
     }
     addAuditLog('حذف شريك خارجي', `تم حذف الشريك الخارجي من الدليل`);
@@ -1949,10 +2173,10 @@ export default function App() {
 
   // Helper to immediately save/upsert a single ticket into Supabase Table Editor
   const upsertSingleIssueToSupabase = async (issue: Issue) => {
-    if (!supabaseRef.current) return;
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
     try {
       const client = supabaseRef.current;
-      
+
       // Try 1: Full payload with all columns
       const fullPayload = {
         id: issue.id,
@@ -1987,14 +2211,10 @@ export default function App() {
         sla_extension_reason: issue.slaExtensionReason || null,
         submitted_by_client: issue.submittedByClient || false,
       };
-      
+
       const { error: error1 } = await client.from('issues').upsert(fullPayload, { onConflict: 'id' });
-      if (!error1) {
-        console.log('[Supabase] Upsert Success (Full Payload):', issue.id);
-        return;
-      }
-      
-      console.warn('[Supabase] Full payload upsert failed, trying Standard SQL payload. Error:', error1);
+      if (!error1) return;
+      if (handleSupabaseFailure(error1)) return;
 
       // Try 2: Standard SQL payload (matching AdminView.tsx SQL exactly)
       const standardPayload = {
@@ -2019,14 +2239,10 @@ export default function App() {
         comments: issue.comments || [],
         timeline: issue.timeline || [],
       };
-      
+
       const { error: error2 } = await client.from('issues').upsert(standardPayload, { onConflict: 'id' });
-      if (!error2) {
-        console.log('[Supabase] Upsert Success (Standard Payload):', issue.id);
-        return;
-      }
-      
-      console.warn('[Supabase] Standard payload upsert failed, trying CamelCase payload. Error:', error2);
+      if (!error2) return;
+      if (handleSupabaseFailure(error2)) return;
 
       // Try 3: CamelCase fallback payload
       const camelCasePayload = {
@@ -2053,14 +2269,10 @@ export default function App() {
         comments: issue.comments || [],
         timeline: issue.timeline || [],
       };
-      
-      const { error: error3 } = await client.from('issues').upsert(camelCasePayload, { onConflict: 'id' });
-      if (!error3) {
-        console.log('[Supabase] Upsert Success (CamelCase Payload):', issue.id);
-        return;
-      }
 
-      console.warn('[Supabase] CamelCase payload upsert failed, trying Minimal payload. Error:', error3);
+      const { error: error3 } = await client.from('issues').upsert(camelCasePayload, { onConflict: 'id' });
+      if (!error3) return;
+      if (handleSupabaseFailure(error3)) return;
 
       // Try 4: Minimal barebones payload
       const minimalPayload = {
@@ -2070,48 +2282,52 @@ export default function App() {
         priority: issue.priority || 'Medium',
       };
       const { error: error4 } = await client.from('issues').upsert(minimalPayload, { onConflict: 'id' });
-      if (!error4) {
-        console.log('[Supabase] Upsert Success (Minimal Payload):', issue.id);
-        return;
+      if (error4 && !handleSupabaseFailure(error4)) {
+        console.warn('[Supabase] Single issue upsert fallback warning:', error4.message || error4);
       }
-      
-      console.error('[Supabase] ALL upsert fallbacks failed! Final error:', error4);
     } catch (err) {
-      console.error('[Supabase] Exception in single issue upsert:', err);
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] Exception in single issue upsert:', err);
+      }
     }
   };
 
   const getSupabaseClient = () => {
-    return supabase;
+    return supabaseRef.current || supabase;
   };
 
   const deleteSingleIssueFromSupabase = async (issueId: string) => {
+    if (!isSupabaseSyncActive()) return;
     try {
       const client = getSupabaseClient();
       const { error } = await client.from('issues').delete().eq('id', issueId);
-      if (error) {
-        console.error('[Supabase Delete Single Error]:', error);
+      if (error && !handleSupabaseFailure(error)) {
+        console.warn('[Supabase Delete Single Warning]:', error.message || error);
       }
     } catch (err) {
-      console.error('[Supabase Delete Single Exception]:', err);
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase Delete Single Exception]:', err);
+      }
     }
   };
 
   const deleteBulkIssuesFromSupabase = async (issueIds: string[]) => {
-    if (!issueIds.length) return;
+    if (!issueIds.length || !isSupabaseSyncActive()) return;
     try {
       const client = getSupabaseClient();
       const { error } = await client.from('issues').delete().in('id', issueIds);
-      if (error) {
-        console.error('[Supabase Delete Bulk Error]:', error);
+      if (error && !handleSupabaseFailure(error)) {
+        console.warn('[Supabase Delete Bulk Warning]:', error.message || error);
       }
     } catch (err) {
-      console.error('[Supabase Delete Bulk Exception]:', err);
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase Delete Bulk Exception]:', err);
+      }
     }
   };
 
   const upsertSingleUserToSupabase = async (user: AppUser) => {
-    if (!supabaseRef.current) return;
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
     try {
       const payload = {
         id: user.id,
@@ -2124,23 +2340,29 @@ export default function App() {
         permissions: user.permissions || [],
         password: user.password || '123456',
       };
-      await supabaseRef.current.from('app_users').upsert(payload, { onConflict: 'id' });
+      const { error } = await supabaseRef.current.from('app_users').upsert(payload, { onConflict: 'id' });
+      if (error) handleSupabaseFailure(error);
     } catch (err) {
-      console.warn('[Supabase] User auto-upsert note:', err);
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] User auto-upsert note:', err);
+      }
     }
   };
 
   const deleteSingleUserFromSupabase = async (userId: string) => {
-    if (!supabaseRef.current) return;
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
     try {
-      await supabaseRef.current.from('app_users').delete().eq('id', userId);
+      const { error } = await supabaseRef.current.from('app_users').delete().eq('id', userId);
+      if (error) handleSupabaseFailure(error);
     } catch (err) {
-      console.warn('[Supabase] User delete note:', err);
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] User delete note:', err);
+      }
     }
   };
 
   const upsertSingleCabActivityToSupabase = async (cab: CabBusinessActivity) => {
-    if (!supabaseRef.current) return;
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
     try {
       const payload = {
         id: cab.id,
@@ -2166,18 +2388,24 @@ export default function App() {
         audit_trail: cab.auditTrail || [],
         created_at: cab.createdAt || new Date().toISOString(),
       };
-      await supabaseRef.current.from('cab_activities').upsert(payload, { onConflict: 'id' });
+      const { error } = await supabaseRef.current.from('cab_activities').upsert(payload, { onConflict: 'id' });
+      if (error) handleSupabaseFailure(error);
     } catch (err) {
-      console.warn('[Supabase] CAB auto-upsert note:', err);
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] CAB auto-upsert note:', err);
+      }
     }
   };
 
   const deleteSingleCabActivityFromSupabase = async (cabId: string) => {
-    if (!supabaseRef.current) return;
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
     try {
-      await supabaseRef.current.from('cab_activities').delete().eq('id', cabId);
+      const { error } = await supabaseRef.current.from('cab_activities').delete().eq('id', cabId);
+      if (error) handleSupabaseFailure(error);
     } catch (err) {
-      console.warn('[Supabase] CAB delete note:', err);
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] CAB delete note:', err);
+      }
     }
   };
 
@@ -2329,44 +2557,48 @@ export default function App() {
       // Perform a direct insert with strict error handling!
       const performInsert = async () => {
         try {
-          const { data: insertedData, error } = await supabase.from('issues').insert([newTicketPayload]).select();
-          
-          let finalData = insertedData;
-          let finalError = error;
+          let finalData: any[] | null = null;
+          let finalError: any = null;
 
-          if (finalError) {
-            console.warn('[Supabase] Primary direct insert failed, trying Standard SQL payload...');
-            const standardPayload = {
-              id: newId,
-              client: newIssue.client || '',
-              client_email: newIssue.clientEmail || null,
-              client_phone: newIssue.clientPhone || null,
-              tag: newIssue.tag || '',
-              type: newIssue.type || '',
-              desc_text: newIssue.desc || '',
-              assigned: newIssue.assigned || '',
-              owner: newIssue.owner || '',
-              priority: newIssue.priority || 'Medium',
-              status: newIssue.status || 'Open',
-              worktime: newIssue.workTime || 0,
-              csat: newIssue.csat || 5,
-              created_at: newIssue.createdAt,
-              due_date: newIssue.dueDate,
-              comments: newIssue.comments || [],
-              timeline: newIssue.timeline || [],
-            };
-            const { data: standardData, error: standardError } = await supabase.from('issues').insert([standardPayload]).select();
-            if (!standardError) {
-              finalData = standardData;
-              finalError = null;
-            } else {
-              finalError = standardError;
+          if (isSupabaseSyncActive()) {
+            const { data: insertedData, error } = await supabase.from('issues').insert([newTicketPayload]).select();
+            finalData = insertedData;
+            finalError = error;
+
+            if (finalError && !handleSupabaseFailure(finalError)) {
+              const standardPayload = {
+                id: newId,
+                client: newIssue.client || '',
+                client_email: newIssue.clientEmail || null,
+                client_phone: newIssue.clientPhone || null,
+                tag: newIssue.tag || '',
+                type: newIssue.type || '',
+                desc_text: newIssue.desc || '',
+                assigned: newIssue.assigned || '',
+                owner: newIssue.owner || '',
+                priority: newIssue.priority || 'Medium',
+                status: newIssue.status || 'Open',
+                worktime: newIssue.workTime || 0,
+                csat: newIssue.csat || 5,
+                created_at: newIssue.createdAt,
+                due_date: newIssue.dueDate,
+                comments: newIssue.comments || [],
+                timeline: newIssue.timeline || [],
+              };
+              const { data: standardData, error: standardError } = await supabase.from('issues').insert([standardPayload]).select();
+              if (!standardError) {
+                finalData = standardData;
+                finalError = null;
+              } else {
+                finalError = standardError;
+              }
             }
-          }
 
-          if (finalError) {
-            console.warn('[Supabase DB Insert Warning]:', finalError);
-            addNotification('تنبيه المزامنة السحابية', `تم حفظ التذكرة محلياً وجاري المزامنة في الخلفية (${finalError.message})`, newId, 'warning');
+            if (finalError && !handleSupabaseFailure(finalError)) {
+              addNotification('تنبيه المزامنة السحابية', `تم حفظ التذكرة محلياً (${finalError.message})`, newId, 'warning');
+            } else if (finalError) {
+              finalError = null;
+            }
           }
 
           // Map the confirmed returned row or fallback to local
@@ -2418,7 +2650,7 @@ export default function App() {
           setDetailIssue(savedIssue);
           setShowDetailsModal(true);
         } catch (err: any) {
-          console.error('Supabase DB Insert Exception:', err);
+          handleSupabaseFailure(err);
           // Fallback: Ensure ticket is never lost even if network drops
           setIssues((prev) => [newIssue, ...prev]);
           realtimeHub.broadcast('ticket:created', { issue: newIssue, location: currentUser.department || 'الفرع الرئيسي' }, currentUser.name);
@@ -2443,6 +2675,163 @@ export default function App() {
 
       performInsert();
     }
+  };
+
+  const handleBulkImportIssues = async (drafts: ImportedTicketDraft[], updateExistingById: boolean) => {
+    if (!drafts || drafts.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    const existingIds = new Set(issues.map((i) => i.id.toUpperCase()));
+    const deletedIds = deletedIssueIdsRef.current;
+    let nextNum = 1001;
+
+    const allocNextId = () => {
+      while (existingIds.has(`INC-${nextNum}`) || deletedIds.has(`INC-${nextNum}`)) {
+        nextNum++;
+      }
+      const id = `INC-${nextNum}`;
+      existingIds.add(id);
+      return id;
+    };
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    const upsertedList: Issue[] = [];
+
+    setIssues((prev) => {
+      const nextList = [...prev];
+
+      drafts.forEach((d) => {
+        const cleanId = d.id?.trim();
+        const existingIdx =
+          updateExistingById && cleanId
+            ? nextList.findIndex((item) => item.id.toLowerCase() === cleanId.toLowerCase())
+            : -1;
+
+        if (existingIdx >= 0) {
+          const old = nextList[existingIdx];
+          const updated: Issue = {
+            ...old,
+            client: d.client || old.client,
+            clientEmail: d.clientEmail || old.clientEmail,
+            clientPhone: d.clientPhone || old.clientPhone,
+            tag: d.tag || old.tag,
+            type: d.type || old.type,
+            desc: d.desc || old.desc,
+            assigned: d.assigned || old.assigned,
+            owner: d.owner || old.owner,
+            priority: d.priority || old.priority,
+            status: d.status || old.status,
+            timeline: [
+              {
+                id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+                actor: currentUser.name,
+                title: 'تحديث بيانات التذكرة عبر استيراد شيت Excel 📊',
+                details: d.notes || `تم تحديث التذكرة من الشيت المرفوع بواسطة ${currentUser.name}`,
+                type: 'status',
+              },
+              ...(old.timeline || []),
+            ],
+          };
+          nextList[existingIdx] = updated;
+          upsertedList.push(updated);
+          updatedCount++;
+        } else {
+          const finalId =
+            cleanId && !existingIds.has(cleanId.toUpperCase()) && !deletedIds.has(cleanId.toUpperCase())
+              ? cleanId
+              : allocNextId();
+          existingIds.add(finalId.toUpperCase());
+
+          const matchedCat = categories.find((c) => c.name === d.type);
+          const slaH = matchedCat ? matchedCat.slaHours[d.priority] : undefined;
+          let createdIso = nowIso;
+          if (d.createdAt) {
+            const parsed = new Date(d.createdAt);
+            if (!isNaN(parsed.getTime())) createdIso = parsed.toISOString();
+          }
+
+          const createdIssue: Issue = {
+            id: finalId,
+            client: d.client || 'عميل مستورد',
+            clientEmail: d.clientEmail,
+            clientPhone: d.clientPhone,
+            tag: d.tag || tags[0] || 'VIP Client',
+            type: d.type || categories[0]?.name || 'تقني / Technical',
+            desc: d.desc || '',
+            assigned: d.assigned || matchedCat?.assignedTeam || 'فريق الدعم',
+            owner: d.owner || currentUser.name,
+            priority: d.priority || 'Medium',
+            status: d.status || 'Open',
+            createdAt: createdIso,
+            dueDate: calculateDueDate(createdIso, d.priority || 'Medium', slaH),
+            workTime: 0,
+            isWorkingNow: false,
+            activeWorker: null,
+            csat: 5,
+            comments: [],
+            timeline: [
+              {
+                id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                time: 'الآن',
+                actor: currentUser.name,
+                title: 'استيراد التذكرة من شيت Excel 📊',
+                details: d.notes || `تم استيراد المشكلة ضمن دفعة (${drafts.length}) بواسطة ${currentUser.name}`,
+                type: 'create',
+              },
+            ],
+          };
+          nextList.unshift(createdIssue);
+          upsertedList.push(createdIssue);
+          createdCount++;
+        }
+      });
+
+      return nextList;
+    });
+
+    // Attempt batch sync to Supabase in background
+    try {
+      if (upsertedList.length > 0 && isSupabaseSyncActive() && supabaseRef.current) {
+        const payloads = upsertedList.map((item) => ({
+          id: item.id,
+          client: item.client || '',
+          client_email: item.clientEmail || null,
+          client_phone: item.clientPhone || null,
+          tag: item.tag || '',
+          type: item.type || '',
+          desc_text: item.desc || '',
+          assigned: item.assigned || '',
+          owner: item.owner || '',
+          priority: item.priority || 'Medium',
+          status: item.status || 'Open',
+          worktime: item.workTime || 0,
+          csat: item.csat || 5,
+          created_at: item.createdAt,
+          due_date: item.dueDate,
+          comments: item.comments || [],
+          timeline: item.timeline || [],
+        }));
+        const { error } = await supabaseRef.current.from('issues').upsert(payloads);
+        if (error) handleSupabaseFailure(error);
+      }
+    } catch (err) {
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Bulk Import Supabase Sync Warning]:', err);
+      }
+    }
+
+    addAuditLog(
+      'استيراد شيت مشاكل',
+      `تم استيراد ${createdCount} تذكرة جديدة وتحديث ${updatedCount} تذكرة دفعة واحدة`
+    );
+    addNotification(
+      'تم استيراد شيت المشاكل بنجاح 📊',
+      `تم إضافة ${createdCount} مشكلة جديدة وتحديث ${updatedCount} مشكلة داخل سجل المشاكل.`,
+      undefined,
+      'success'
+    );
   };
 
   // Explicitly Start Work Timer on a ticket (guarantees synchronous real-time precision)
@@ -2786,21 +3175,25 @@ export default function App() {
 
   // Delete ALL Tickets (Wipe All)
   const handleClearAllTickets = async () => {
-    deletedIssueIdsRef.current.clear();
-    saveDeletedIssueIds(deletedIssueIdsRef.current);
-    setIssues([]);
+    setIssues((prev) => {
+      prev.forEach((i) => deletedIssueIdsRef.current.add(i.id));
+      saveDeletedIssueIds(deletedIssueIdsRef.current);
+      return [];
+    });
     try {
       localStorage.setItem(STORAGE_KEY + '_ISSUES', '[]');
     } catch {}
 
-    try {
-      const client = getSupabaseClient();
-      const { error } = await client.from('issues').delete().neq('id', '0');
-      if (error) {
-        console.error('Supabase Clear All Error:', error);
+    if (isSupabaseSyncActive()) {
+      try {
+        const client = getSupabaseClient();
+        const { error } = await client.from('issues').delete().neq('id', '0');
+        if (error && !handleSupabaseFailure(error)) {
+          console.warn('Supabase Clear All Notice:', error.message || error);
+        }
+      } catch (err) {
+        handleSupabaseFailure(err);
       }
-    } catch (err) {
-      console.error('Supabase Clear All Exception:', err);
     }
 
     realtimeSync.broadcastClearAllTickets(currentUser.name);
@@ -2971,10 +3364,12 @@ export default function App() {
   // User Management
   const handleLogin = (user: AppUser) => {
     setCurrentUser(user);
+    tabHistoryRef.current = [];
+    setTabHistory([]);
     if (user.role !== 'Admin') {
-      setCurrentTab('issues');
+      setCurrentTabState('issues');
     } else {
-      setCurrentTab('home');
+      setCurrentTabState('home');
     }
     setIsAuthenticated(true);
     try {
@@ -3220,6 +3615,12 @@ export default function App() {
       if (!silent) alert('يرجى التأكد من إدخال Project URL و Publishable API Key صالحين أولاً!');
       return;
     }
+    if (!silent) {
+      resetSupabaseReachability(supabaseConfigRef.current?.url);
+    } else if (!isSupabaseSyncActive()) {
+      return;
+    }
+
     try {
       const client = supabaseRef.current;
 
@@ -3259,8 +3660,12 @@ export default function App() {
 
         const { error: issuesError1 } = await client.from('issues').upsert(payload1, { onConflict: 'id' });
         if (issuesError1) {
-          console.warn('[Supabase] Bulk issues sync primary failed, trying standard SQL snake_case payload...', issuesError1);
-          
+          if (handleSupabaseFailure(issuesError1)) {
+            if (!silent) {
+              addNotification('وضع العمل المحلي نشط', 'تعذر الوصول إلى Supabase حالياً؛ تم حفظ كافة التعديلات محلياً وعلى الخادم.', undefined, 'info', false);
+            }
+            return;
+          }
           const payload2 = activeIssuesToSync.map((i) => ({
             id: i.id,
             client: i.client || '',
@@ -3281,8 +3686,7 @@ export default function App() {
             timeline: i.timeline || [],
           }));
           const { error: issuesError2 } = await client.from('issues').upsert(payload2, { onConflict: 'id' });
-          if (issuesError2) {
-            console.warn('[Supabase] Bulk issues sync standard SQL payload also failed, trying minimal fallback. Error:', issuesError2);
+          if (issuesError2 && !handleSupabaseFailure(issuesError2)) {
             const payload3 = activeIssuesToSync.map((i) => ({
               id: i.id,
               client: i.client || '',
@@ -3290,8 +3694,8 @@ export default function App() {
               status: i.status || 'Open',
             }));
             const { error: issuesError3 } = await client.from('issues').upsert(payload3, { onConflict: 'id' });
-            if (issuesError3) {
-              console.error('[Supabase] Bulk issues sync minimal fallback also failed! Error:', issuesError3);
+            if (issuesError3 && !handleSupabaseFailure(issuesError3)) {
+              console.warn('[Supabase] Bulk issues sync minimal fallback notice:', issuesError3.message || issuesError3);
             }
           }
         }
@@ -3392,6 +3796,11 @@ export default function App() {
 
   // Full Pull from Supabase (Issues, Users, CAB, Settings)
   const handlePullSupabaseNow = async (silent = false) => {
+    if (!silent) {
+      resetSupabaseReachability(supabaseConfigRef.current?.url);
+    } else if (!isSupabaseUrlReachable(supabaseConfigRef.current?.url)) {
+      return;
+    }
     const client = supabase;
     try {
       let pulledIssues = 0;
@@ -3402,7 +3811,13 @@ export default function App() {
       // 1. Pull issues
       const { data: issuesData, error: issuesErr } = await client.from('issues').select('*');
       if (issuesErr) {
-        console.error('Supabase Fetch Error in handlePullSupabaseNow:', issuesErr);
+        if (handleSupabaseFailure(issuesErr)) {
+          if (!silent) {
+            addNotification('وضع العمل المحلي نشط', 'خادم Supabase غير متاح حالياً؛ تعمل المنظومة عبر قاعدة البيانات المحلية.', undefined, 'info', false);
+          }
+          return;
+        }
+        console.warn('Supabase Fetch Notice in handlePullSupabaseNow:', issuesErr.message || issuesErr);
       }
       if (!issuesErr && Array.isArray(issuesData)) {
         const validRows = issuesData.filter((row: any) => !deletedIssueIdsRef.current.has(row.id));
@@ -3745,23 +4160,29 @@ export default function App() {
 
       setResetStepText('2/4: تفريغ ومسح البيانات المحددة في Supabase Cloud...');
       // 2. Direct Supabase Cloud Wipe
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          if (options.clearTickets) {
-            await client.from('issues').delete().neq('id', 'dummy_clean_id_zero');
-            try { await client.from('cab_activities').delete().neq('id', 'dummy_clean_id_zero'); } catch {}
-            try { await client.from('system_store').upsert({ key: 'deleted_issue_ids', value: [] }); } catch {}
+      if (isSupabaseSyncActive()) {
+        try {
+          const client = getSupabaseClient();
+          if (client) {
+            if (options.clearTickets) {
+              const { error } = await client.from('issues').delete().neq('id', 'dummy_clean_id_zero');
+              if (!error || !handleSupabaseFailure(error)) {
+                try { await client.from('cab_activities').delete().neq('id', 'dummy_clean_id_zero'); } catch {}
+                try { await client.from('system_store').upsert({ key: 'deleted_issue_ids', value: [] }); } catch {}
+              }
+            }
+            if (options.clearUsers && isSupabaseSyncActive()) {
+              try { await client.from('system_cloud_store').upsert({ key: 'users', data: INITIAL_USERS }); } catch {}
+            }
+            if (options.clearCategories && isSupabaseSyncActive()) {
+              try { await client.from('system_cloud_store').upsert({ key: 'categories', data: INITIAL_CATEGORIES }); } catch {}
+            }
           }
-          if (options.clearUsers) {
-            try { await client.from('system_cloud_store').upsert({ key: 'users', data: INITIAL_USERS }); } catch {}
-          }
-          if (options.clearCategories) {
-            try { await client.from('system_cloud_store').upsert({ key: 'categories', data: INITIAL_CATEGORIES }); } catch {}
+        } catch (err) {
+          if (!handleSupabaseFailure(err)) {
+            console.warn('[Supabase-Wipe-Client] Error:', err);
           }
         }
-      } catch (err) {
-        console.warn('[Supabase-Wipe-Client] Error:', err);
       }
 
       setResetStepText('3/4: تصفير ذاكرة الخادم وقاعدة البيانات السحابية (db.json)...');
@@ -4077,7 +4498,7 @@ export default function App() {
   return (
     <BadgeStyleProvider style={generalSettings.badgeStyle || 'clean-arabic'}>
       <style dangerouslySetInnerHTML={{ __html: getDynamicStyles() }} />
-      <div className={`min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-['Cairo',sans-serif] transition-all duration-300 skin-${appSkin} relative overflow-x-hidden`} dir="rtl">
+      <div className={`min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-['Cairo',sans-serif] transition-all duration-300 skin-${appSkin} relative overflow-x-hidden`} dir={direction}>
         {/* Dedicated Modern Sidebar Navigation */}
         <Sidebar
           currentTab={currentTab}
@@ -4116,6 +4537,9 @@ export default function App() {
           <Header
             currentTab={currentTab}
             setCurrentTab={setCurrentTab}
+            onGoBack={handleGoBack}
+            canGoBack={canGoBack}
+            previousTab={previousTab}
             currentUser={currentUser}
             users={users}
             issues={issues}
@@ -4238,6 +4662,62 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="max-w-7xl mx-auto px-4 py-6 flex-grow w-full space-y-6 relative z-10">
+        {/* Prominent Professional Dark-Mode RTL Sub-Page Navigation & Back Bar */}
+        {currentTab !== 'home' && (() => {
+          const tabNames: Record<AppTabId, { ar: string; en: string }> = {
+            home: { ar: 'الرئيسية', en: 'Home' },
+            issues: { ar: 'سجل المشاكل والبلاغات', en: 'Tickets & Issues Log' },
+            dashboard: { ar: 'لوحة المؤشرات العامة', en: 'KPI Dashboard' },
+            sla: { ar: 'إدارة اتفاقيات SLA', en: 'SLA Management' },
+            customer: { ar: 'بوابة متابعة العميل', en: 'Customer Portal' },
+            cab: { ar: 'اعتماد التغييرات (CAB)', en: 'CAB Board' },
+            analytics: { ar: 'تقارير الأداء', en: 'Performance Analytics' },
+            'issue-mgmt': { ar: 'إدارة المشاكل (Issue Management)', en: 'Issue Management' },
+            presentations: { ar: 'مركز العروض التقديمية', en: 'Presentation Center' },
+            admin: { ar: 'لوحة الإدارة والضبط الشامل', en: 'Admin & Control Panel' },
+          };
+          const prevLabel = previousTab
+            ? (language === 'en' ? tabNames[previousTab].en : tabNames[previousTab].ar)
+            : (language === 'en' ? 'Home' : 'الرئيسية');
+          const currLabel = language === 'en' ? tabNames[currentTab].en : tabNames[currentTab].ar;
+
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-slate-900/80 border border-cyan-500/20 shadow-[0_8px_24px_-8px_rgba(6,182,212,0.2)] backdrop-blur-md">
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleGoBack}
+                  className="back-btn btn-gradient-pill pill-cyan-turquoise"
+                  aria-label={language === 'en' ? 'Back' : 'رجوع'}
+                >
+                  <svg
+                    className="btn-arrow"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    style={language === 'en' ? { transform: 'scaleX(-1)' } : undefined}
+                  >
+                    <path d="M5 12h14" />
+                    <path d="m13 6 6 6-6 6" />
+                  </svg>
+                  <span>{language === 'en' ? 'Back' : 'رجوع'}</span>
+                </button>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-slate-400 font-semibold">
+                    {language === 'en' ? `Previous: ${prevLabel}` : `الصفحة السابقة: ${prevLabel}`}
+                  </span>
+                  <span className="text-cyan-500/60">•</span>
+                  <span className="text-cyan-300 font-bold">{currLabel}</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Dedicated الصفحة الرئيسية View with Welcome Hero Banner */}
         {currentTab === 'home' && (
           <HomeView
@@ -4297,6 +4777,8 @@ export default function App() {
             onOpenCustomerProfile={handleOpenCustomerProfile}
             onOpenMergeModal={handleOpenMergeModal}
             onUpdatePhone={handleUpdateIssuePhone}
+            categories={categories}
+            onBulkImportIssues={handleBulkImportIssues}
             appSkin={appSkin}
           />
         )}
@@ -4349,6 +4831,36 @@ export default function App() {
               categories={categories}
             />
           </div>
+        )}
+
+        {/* Dedicated Issue Management & Excel Import View */}
+        {currentTab === 'issue-mgmt' && (
+          <IssueManagementView
+            issues={managedIssues}
+            onAddIssue={handleAddManagedIssue}
+            onUpdateIssue={handleUpdateManagedIssue}
+            onImportExcel={handleImportManagedExcel}
+            onDeleteIssue={handleDeleteManagedIssue}
+            onClearAll={handleClearAllManaged}
+            onGeneratePresentation={() => {
+              setOpenPresentationWizard(true);
+              setCurrentTab('presentations');
+            }}
+            currentUserName={currentUser.name}
+          />
+        )}
+
+        {/* Dedicated Presentation Center & PowerPoint / PDF Exporter */}
+        {currentTab === 'presentations' && (
+          <PresentationCenterView
+            issues={managedIssues}
+            presentations={savedPresentations}
+            onSavePresentation={handleSavePresentation}
+            onDeletePresentation={handleDeletePresentation}
+            currentUserName={currentUser.name}
+            initialOpenWizard={openPresentationWizard}
+            onConsumeInitialWizard={() => setOpenPresentationWizard(false)}
+          />
         )}
 
         {currentUser.role === 'Admin' && currentTab === 'admin' && (

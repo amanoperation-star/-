@@ -6,6 +6,7 @@ import {
   ListTodo
 } from 'lucide-react';
 import { AppUser, GeneralSettings } from '../types';
+import { useLanguage } from '../context/LanguageContext';
 
 interface WelcomeHeroBannerProps {
   currentUser: AppUser;
@@ -23,19 +24,26 @@ export const WelcomeHeroBanner: React.FC<WelcomeHeroBannerProps> = ({
   generalSettings,
   activeTicketsCount = 0,
 }) => {
+  const { language, direction } = useLanguage();
   // Customizable settings with elegant fallbacks matching user's screenshot
-  const badgeText = generalSettings?.welcomeBannerBadge || 'لوحة التحكم الاحترافية الممتازة';
-  const greetingPrefix = generalSettings?.welcomeBannerTitlePrefix || 'مرحباً بك مجدداً، أ.';
-  const descText = generalSettings?.welcomeBannerDesc || 
-    'هذا نموذج المعاينة الخاص بالتصميم الجديد لمنظومة مستر أشرف السقا 2025. تم تصميم الهيدر خصيصاً ليتوافق مع أحدث معايير تجربة المستخدم (UI/UX) مع تحسين المظهر البصري لبيانات الحالة ومؤشرات الأداء.';
-  const primaryBtnText = generalSettings?.welcomeBannerPrimaryBtnText || 'تقارير وسجل المشاكل';
-  const secondaryBtnText = generalSettings?.welcomeBannerSecondaryBtnText || 'فتح سجل البلاغات فوراً';
+  const isEn = language === 'en';
+  const badgeText = isEn 
+    ? (generalSettings?.welcomeBannerBadge ? generalSettings.welcomeBannerBadge : 'Executive Unified Helpdesk & SLA')
+    : (generalSettings?.welcomeBannerBadge || 'لوحة التحكم الاحترافية الممتازة');
+
+  const greetingPrefix = isEn ? 'Welcome back,' : (generalSettings?.welcomeBannerTitlePrefix || 'مرحباً بك مجدداً، أ.');
+  const descText = isEn
+    ? 'Unified Helpdesk & SLA Management System. Built to elevate customer support performance, SLA tracking, and team supervision in real-time.'
+    : (generalSettings?.welcomeBannerDesc || 
+       'هذا نموذج المعاينة الخاص بالتصميم الجديد لمنظومة مستر أشرف السقا 2025. تم تصميم الهيدر خصيصاً ليتوافق مع أحدث معايير تجربة المستخدم (UI/UX) مع تحسين المظهر البصري لبيانات الحالة ومؤشرات الأداء.');
+  const primaryBtnText = isEn ? 'Tickets & Metrics' : (generalSettings?.welcomeBannerPrimaryBtnText || 'تقارير وسجل المشاكل');
+  const secondaryBtnText = isEn ? 'Open Tickets Log' : (generalSettings?.welcomeBannerSecondaryBtnText || 'فتح سجل البلاغات فوراً');
   const showSecondary = generalSettings?.welcomeBannerShowSecondaryBtn !== false;
 
-  const userName = currentUser?.name || 'أحمد العتيبي';
+  const userName = currentUser?.name || (isEn ? 'Ahmed Al-Otaibi' : 'أحمد العتيبي');
 
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-[#060c1d] border border-cyan-950/70 p-6 sm:p-8 shadow-[0_15px_45px_rgba(2,6,23,0.8)] text-white backdrop-blur-xl mb-6 select-none" dir="rtl">
+    <div className="relative overflow-hidden rounded-3xl bg-[#060c1d] border border-cyan-950/70 p-6 sm:p-8 shadow-[0_15px_45px_rgba(2,6,23,0.8)] text-white backdrop-blur-xl mb-6 select-none" dir={direction}>
       {/* Ambient background glows matching Image 1 & latest Screenshot */}
       <div className="absolute top-0 right-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-10 left-10 w-72 h-72 bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
@@ -72,7 +80,7 @@ export const WelcomeHeroBanner: React.FC<WelcomeHeroBannerProps> = ({
             <BarChart3 className="w-4 h-4 text-cyan-300 stroke-[2.5]" />
             <span className="tracking-wide">{primaryBtnText}</span>
             <span className="bg-white/20 text-white text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border border-white/20 mr-1">
-              {activeTicketsCount} نشطة
+              {activeTicketsCount} {isEn ? 'Active' : 'نشطة'}
             </span>
           </button>
 
@@ -85,7 +93,7 @@ export const WelcomeHeroBanner: React.FC<WelcomeHeroBannerProps> = ({
             >
               <ListTodo className="w-4 h-4 text-blue-400" />
               <span>{secondaryBtnText}</span>
-              <ArrowLeft className="w-3.5 h-3.5 text-slate-400 group-hover:text-white rtl:rotate-0" />
+              <ArrowLeft className={`w-3.5 h-3.5 text-slate-400 group-hover:text-white ${isEn ? 'rotate-180' : ''}`} />
             </button>
           )}
         </div>

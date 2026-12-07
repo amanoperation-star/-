@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { Issue, ScheduledReport, CategoryRule, GeneralSettings } from '../types';
 import { formatArabicDate, isTicketSlaBreached } from '../utils/sla';
+import { ConfirmActionModal } from './ConfirmActionModal';
 
 interface ScheduledReportsViewProps {
   issues: Issue[];
@@ -86,6 +87,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
   generalSettings,
   onExportCSV,
 }) => {
+  const [pendingDeleteScheduleId, setPendingDeleteScheduleId] = useState<string | null>(null);
   // Schedules List State
   const [schedules, setSchedules] = useState<ScheduledReport[]>(() => {
     try {
@@ -253,10 +255,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
 
   // Delete
   const handleDeleteSchedule = (id: string) => {
-    if (confirm('هل أنت متأكد من حذف هذه الجدولة الدورية؟')) {
-      const updated = schedules.filter((s) => s.id !== id);
-      saveSchedules(updated);
-    }
+    setPendingDeleteScheduleId(id);
   };
 
   // -------------------------------------------------------------
@@ -1194,6 +1193,19 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
           </div>
         </div>
       )}
+      <ConfirmActionModal
+        isOpen={Boolean(pendingDeleteScheduleId)}
+        title="حذف الجدولة الدورية"
+        message="هل أنت متأكد من حذف هذه الجدولة الدورية نهائياً؟"
+        confirmLabel="حذف الجدولة"
+        onConfirm={() => {
+          if (pendingDeleteScheduleId) {
+            const updated = schedules.filter((s) => s.id !== pendingDeleteScheduleId);
+            saveSchedules(updated);
+          }
+        }}
+        onCancel={() => setPendingDeleteScheduleId(null)}
+      />
     </div>
   );
 };

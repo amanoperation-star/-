@@ -17,6 +17,7 @@ import {
   VolumeX, 
   X, 
   ArrowLeft,
+  ArrowRight,
   ChevronDown,
   Sun,
   Moon,
@@ -48,16 +49,21 @@ import {
   CheckCircle,
   HelpCircle as QuestionIcon,
   Menu,
-  PanelRightClose
+  PanelRightClose,
+  Presentation
 } from 'lucide-react';
 import { AppUser, NotificationItem, SoundSettings, GeneralSettings, Issue } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
 import { hasPermission } from '../utils/permissions';
 import { CloudAlertHub, LiveEventPacket } from './CloudAlertHub';
+import { useLanguage } from '../context/LanguageContext';
 
 interface HeaderProps {
-  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics';
-  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics') => void;
+  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  onGoBack?: () => void;
+  canGoBack?: boolean;
+  previousTab?: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
   currentUser: AppUser;
   users: AppUser[];
   issues?: Issue[];
@@ -219,6 +225,9 @@ const SYSTEM_SECTIONS: SectionDefinition[] = [
 export const Header: React.FC<HeaderProps> = ({
   currentTab,
   setCurrentTab,
+  onGoBack,
+  canGoBack = false,
+  previousTab,
   currentUser,
   users,
   issues = [],
@@ -279,12 +288,15 @@ export const Header: React.FC<HeaderProps> = ({
   const [switchPasswordInput, setSwitchPasswordInput] = useState('');
   const [switchPasswordError, setSwitchPasswordError] = useState('');
 
+  const { language, setLanguage, toggleLanguage, t } = useLanguage();
   const [showSkinDropdown, setShowSkinDropdown] = useState(false);
+  const [showLangDropdown, setShowLangDropdown] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
 
   const skinMenuRef = useRef<HTMLDivElement>(null);
+  const langMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const notifMenuRef = useRef<HTMLDivElement>(null);
 
@@ -323,6 +335,9 @@ export const Header: React.FC<HeaderProps> = ({
       }
       if (skinMenuRef.current && !skinMenuRef.current.contains(e.target as Node)) {
         setShowSkinDropdown(false);
+      }
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setShowLangDropdown(false);
       }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setShowUserDropdown(false);
@@ -437,6 +452,55 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
+            {/* Back Button (الرجوع للصفحة السابقة) */}
+            {onGoBack && (() => {
+              const tabLabels: Record<HeaderProps['currentTab'], { ar: string; en: string }> = {
+                home: { ar: 'الرئيسية', en: 'Home' },
+                issues: { ar: 'سجل المشاكل', en: 'Tickets' },
+                dashboard: { ar: 'لوحة المؤشرات', en: 'Dashboard' },
+                sla: { ar: 'مراقبة SLA', en: 'SLA' },
+                customer: { ar: 'بوابة العملاء', en: 'Customer Portal' },
+                cab: { ar: 'مجلس التغيير CAB', en: 'CAB Board' },
+                analytics: { ar: 'تقارير الأداء', en: 'Analytics' },
+                'issue-mgmt': { ar: 'إدارة المشاكل', en: 'Issue Mgmt' },
+                presentations: { ar: 'العروض التقديمية', en: 'Presentations' },
+                admin: { ar: 'الإدارة والتحكم', en: 'Admin' },
+              };
+              const prevLabel = previousTab
+                ? (language === 'en' ? tabLabels[previousTab].en : tabLabels[previousTab].ar)
+                : '';
+              return (
+                <button
+                  type="button"
+                  onClick={onGoBack}
+                  disabled={!canGoBack}
+                  className="back-btn btn-gradient-pill pill-cyan-turquoise is-compact"
+                  aria-label={language === 'en' ? 'Back' : 'رجوع'}
+                  title={
+                    canGoBack && prevLabel
+                      ? (language === 'en' ? `Back to ${prevLabel}` : `رجوع إلى: ${prevLabel}`)
+                      : (language === 'en' ? 'Back to previous page' : 'رجوع للصفحة السابقة')
+                  }
+                >
+                  <svg
+                    className="btn-arrow"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    style={language === 'en' ? { transform: 'scaleX(-1)' } : undefined}
+                  >
+                    <path d="M5 12h14" />
+                    <path d="m13 6 6 6-6 6" />
+                  </svg>
+                  <span>{language === 'en' ? 'Back' : 'رجوع'}</span>
+                </button>
+              );
+            })()}
+
             {/* New Ticket Button */}
             <button
               type="button"
@@ -444,7 +508,7 @@ export const Header: React.FC<HeaderProps> = ({
               className="action-btn-glow flex items-center gap-1.5 text-white font-bold text-xs px-3 py-1.5 rounded-xl cursor-pointer active:scale-95 whitespace-nowrap"
             >
               <i className="fa-solid fa-plus text-xs"></i>
-              <span>تذكرة جديدة</span>
+              <span>{t('new_ticket')}</span>
             </button>
 
             {/* Cloud Data Sync Button */}
@@ -452,10 +516,10 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={handleSyncClick}
               className="flex items-center gap-1.5 bg-slate-800/60 hover:bg-slate-800 text-slate-200 border border-slate-700/60 px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 whitespace-nowrap"
-              title="جلب ومزامنة بيانات السحابة"
+              title={language === 'en' ? 'Fetch and sync cloud data' : 'جلب ومزامنة بيانات السحابة'}
             >
               <i className={`fa-solid fa-arrows-rotate text-cyan-400 text-xs ${isSyncing ? 'fa-spin' : ''}`}></i>
-              <span className="hidden sm:inline">جلب البيانات</span>
+              <span className="hidden sm:inline">{language === 'en' ? 'Sync Data' : 'جلب البيانات'}</span>
             </button>
 
             {/* Top Navigation Tabs: الرئيسية & سجل المشاكل & تقارير الأداء (Recharts) */}
@@ -468,10 +532,10 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'bg-slate-700 text-white shadow-xs'
                     : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
                 }`}
-                title="الصفحة الرئيسية وشاشة الترحيب"
+                title={language === 'en' ? 'Home & Welcome Screen' : 'الصفحة الرئيسية وشاشة الترحيب'}
               >
                 <i className="fa-solid fa-house text-[11px] text-indigo-400"></i>
-                <span className="hidden sm:inline">الرئيسية</span>
+                <span className="hidden sm:inline">{t('nav_home')}</span>
               </button>
 
               <button
@@ -482,10 +546,10 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'bg-blue-600 text-white shadow-xs shadow-blue-600/30'
                     : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
                 }`}
-                title="الانتقال إلى سجل المشاكل والبلاغات"
+                title={language === 'en' ? 'Go to Tickets & Issues Log' : 'الانتقال إلى سجل المشاكل والبلاغات'}
               >
                 <i className="fa-solid fa-list-check text-[11px] text-cyan-400"></i>
-                <span className="hidden sm:inline">سجل المشاكل</span>
+                <span className="hidden sm:inline">{language === 'en' ? 'Tickets' : 'سجل المشاكل'}</span>
               </button>
 
               <button
@@ -496,13 +560,41 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-[0_0_12px_rgba(14,165,233,0.4)] border border-sky-400/40'
                     : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
                 }`}
-                title="لوحة تحكم تحليلية للمشاكل المسجلة باستخدام مكتبة Recharts"
+                title={language === 'en' ? 'Executive analytics and issue trends' : 'لوحة تحكم تحليلية للمشاكل المسجلة باستخدام مكتبة Recharts'}
               >
                 <i className={`fa-solid fa-chart-pie text-[11px] ${currentTab === 'analytics' ? 'text-white' : 'text-cyan-400'}`}></i>
-                <span className="font-bold">تقارير الأداء</span>
+                <span className="font-bold">{language === 'en' ? 'Analytics' : 'تقارير الأداء'}</span>
                 {currentTab === 'analytics' && (
                   <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 shadow-[0_0_6px_#22d3ee]"></span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCurrentTab('issue-mgmt')}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
+                  currentTab === 'issue-mgmt'
+                    ? 'bg-emerald-600 text-white shadow-xs shadow-emerald-600/30'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                }`}
+                title={language === 'en' ? 'Issue Management & Excel Import' : 'إدارة المشاكل واستيراد إكسل'}
+              >
+                <i className={`fa-solid fa-file-excel text-[11px] ${currentTab === 'issue-mgmt' ? 'text-white' : 'text-emerald-400'}`}></i>
+                <span className="font-bold">{language === 'en' ? 'Issue Mgmt' : 'إدارة المشاكل'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCurrentTab('presentations')}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
+                  currentTab === 'presentations'
+                    ? 'bg-[#00AEC7] text-slate-950 shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                }`}
+                title={language === 'en' ? 'Presentation Center (PPTX / PDF)' : 'مركز العروض التقديمية (PPTX / PDF)'}
+              >
+                <Presentation className={`w-3.5 h-3.5 ${currentTab === 'presentations' ? 'text-slate-950' : 'text-[#00AEC7]'}`} />
+                <span className="font-bold">{language === 'en' ? 'Presentations' : 'العروض التقديمية'}</span>
               </button>
             </div>
 
@@ -538,7 +630,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <div className="flex items-center gap-2 min-w-0 overflow-hidden">
                 <i className="fa-solid fa-magnifying-glass text-indigo-400 text-xs shrink-0"></i>
-                <span className="truncate text-slate-300 text-xs">ابحث عن تذكرة، عميل، أو أمر سريع...</span>
+                <span className="truncate text-slate-300 text-xs">{t('search_placeholder')}</span>
               </div>
               <kbd className="bg-slate-800 border border-slate-700 text-slate-300 px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0">CTRL + K</kbd>
             </div>
@@ -546,6 +638,73 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* LEFT SIDE: CONTROLS & USER PROFILE */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Language Switcher: Flag + Language Name */}
+            <div className={`relative ${showLangDropdown ? 'z-50' : 'z-20'}`} ref={langMenuRef}>
+              <div className="bg-slate-900/80 border border-slate-800 hover:border-slate-700 rounded-xl p-0.5 flex items-center transition shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setShowLangDropdown(!showLangDropdown)}
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-200 hover:text-white hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
+                  title={language === 'ar' ? 'تبديل اللغة إلى الإنجليزية (Switch to English)' : 'Switch language to Arabic (التبديل إلى العربية)'}
+                >
+                  <span className="text-sm leading-none" role="img" aria-label="Flag">
+                    {language === 'ar' ? '🇸🇦' : '🇬🇧'}
+                  </span>
+                  <span className="inline text-[11px] font-bold">
+                    {language === 'ar' ? 'العربية' : 'English'}
+                  </span>
+                  <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 transition-transform ${showLangDropdown ? 'rotate-180 text-emerald-400' : ''}`}></i>
+                </button>
+              </div>
+
+              {/* Language Dropdown Popover */}
+              {showLangDropdown && (
+                <div className={`absolute top-full mt-2 w-40 bg-slate-900/98 border border-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-1 backdrop-blur-xl ${language === 'ar' ? 'left-0' : 'right-0'}`}>
+                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 border-b border-slate-800 flex items-center justify-between">
+                    <span>{language === 'ar' ? 'اختر لغة المنظومة:' : 'System Language:'}</span>
+                    <span className="text-[9px] text-slate-500 font-mono">i18n</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLanguage('ar');
+                      setShowLangDropdown(false);
+                    }}
+                    className={`w-full px-2.5 py-1.5 rounded-lg font-bold flex items-center justify-between transition cursor-pointer ${
+                      language === 'ar'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-base leading-none">🇸🇦</span>
+                      <span>العربية</span>
+                    </div>
+                    {language === 'ar' && <i className="fa-solid fa-check text-emerald-400 text-xs"></i>}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLanguage('en');
+                      setShowLangDropdown(false);
+                    }}
+                    className={`w-full px-2.5 py-1.5 rounded-lg font-bold flex items-center justify-between transition cursor-pointer ${
+                      language === 'en'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-base leading-none">🇬🇧</span>
+                      <span>English</span>
+                    </div>
+                    {language === 'en' && <i className="fa-solid fa-check text-emerald-400 text-xs"></i>}
+                  </button>
+                </div>
+              )}
+            </div>
+
             {/* Theme & Mode Selector Group */}
             <div className={`relative ${showSkinDropdown ? 'z-50' : 'z-20'}`} ref={skinMenuRef}>
               <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-0.5 flex items-center gap-0.5">
@@ -786,7 +945,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setShowUserDropdown(!showUserDropdown)}
                 className="flex items-center gap-1.5 bg-slate-900/80 border border-slate-800 hover:border-slate-700 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95"
-                title="تبديل المستخدم أو تسجيل الخروج"
+                title={language === 'en' ? 'Switch user or log out' : 'تبديل المستخدم أو تسجيل الخروج'}
               >
                 <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-indigo-500 to-blue-600 text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">
                   {currentUser.avatar || currentUser.name.charAt(0) || 'أ'}
@@ -801,7 +960,7 @@ export const Header: React.FC<HeaderProps> = ({
               {showUserDropdown && (
                 <div className="absolute left-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] bg-slate-900/98 border border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs space-y-1 backdrop-blur-xl">
                   <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 border-b border-slate-800 flex items-center justify-between">
-                    <span>تبديل حساب المستخدم:</span>
+                    <span>{language === 'en' ? 'Switch User Account:' : 'تبديل حساب المستخدم:'}</span>
                     <i className="fa-solid fa-lock text-slate-400 text-xs"></i>
                   </div>
                   {users.map((u) => (
@@ -849,7 +1008,7 @@ export const Header: React.FC<HeaderProps> = ({
                       >
                         <div className="flex items-center gap-2">
                           <i className="fa-solid fa-arrow-right-from-bracket text-xs"></i>
-                          <span>تسجيل الخروج / قفل المنظومة</span>
+                          <span>{language === 'en' ? 'Log Out / Lock System' : 'تسجيل الخروج / قفل المنظومة'}</span>
                         </div>
                       </button>
                     </div>

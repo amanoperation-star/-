@@ -20,17 +20,66 @@ try {
   console.warn('[SupabaseClient] Error reading config from localStorage:', e);
 }
 
+const unreachableSupabaseUrls = new Set<string>();
+
+export const getActiveSupabaseUrl = (): string => supabaseUrl.trim().replace(/\/+$/, '');
+
+export const isSupabaseNetworkError = (err: any): boolean => {
+  if (!err) return false;
+  const text = `${err?.message || ''} ${err?.details || ''} ${err?.cause?.code || ''} ${String(err)}`.toLowerCase();
+  return (
+    text.includes('networkerror') ||
+    text.includes('failed to fetch') ||
+    text.includes('fetch failed') ||
+    text.includes('enotfound') ||
+    text.includes('econnrefused') ||
+    text.includes('etimedout') ||
+    text.includes('load failed') ||
+    text.includes('network request failed')
+  );
+};
+
+export const isSupabaseUrlReachable = (url?: string): boolean => {
+  const target = (url || supabaseUrl || '').trim().replace(/\/+$/, '');
+  if (!target || !target.startsWith('https://')) return false;
+  return !unreachableSupabaseUrls.has(target);
+};
+
+export const markSupabaseUrlUnreachable = (url?: string): void => {
+  const target = (url || supabaseUrl || '').trim().replace(/\/+$/, '');
+  if (target) {
+    unreachableSupabaseUrls.add(target);
+  }
+};
+
+export const resetSupabaseReachability = (url?: string): void => {
+  if (url) {
+    unreachableSupabaseUrls.delete(url.trim().replace(/\/+$/, ''));
+  } else {
+    unreachableSupabaseUrls.clear();
+  }
+};
+
 export const supabase = createClient(supabaseUrl.trim(), supabaseAnonKey.trim());
 
 export const testSupabaseConnection = async (
   url: string,
   key: string
 ): Promise<{ success: boolean; message: string }> => {
+  const cleanUrl = url.trim().replace(/\/+$/, '');
+  resetSupabaseReachability(cleanUrl);
   try {
-    const testClient = createClient(url.trim(), key.trim());
+    const testClient = createClient(cleanUrl, key.trim());
     const { error } = await testClient.from('issues').select('id').limit(1);
     
     if (error) {
+      if (isSupabaseNetworkError(error)) {
+        markSupabaseUrlUnreachable(cleanUrl);
+        return {
+          success: false,
+          message: 'تعذر الوصول إلى خادم Supabase (DNS/Network). يعمل النظام حالياً بقاعدة البيانات المحلية المدمجة بنجاح.',
+        };
+      }
       if (
         error.code === '42P01' ||
         error.code === 'PGRST116' ||
@@ -55,6 +104,9 @@ export const testSupabaseConnection = async (
       message: 'الاتصال سليم 100%! تم التحقق من مشروع Supabase وحفظ بيانات الربط مركزياً لكافة المتصفحات والأجهزة 🟢',
     };
   } catch (err: any) {
+    if (isSupabaseNetworkError(err)) {
+      markSupabaseUrlUnreachable(cleanUrl);
+    }
     return {
       success: false,
       message: `تعذر الاتصال بـ Supabase: ${err?.message || 'تأكد من صحة الرابط ومفتاح الـ API'}`

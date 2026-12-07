@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { Issue, AppUser, CabBusinessActivity, CategoryRule, GeneralSettings, Priority, IssueStatus } from '../types';
+import { isSupabaseUrlReachable, isSupabaseNetworkError, markSupabaseUrlUnreachable } from '../utils/supabaseClient';
 
 interface CloudSyncImportModalProps {
   isOpen: boolean;
@@ -74,13 +75,27 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
       return;
     }
 
+    if (!isSupabaseUrlReachable(url)) {
+      setErrorMessage('تعذر الوصول لخادم Supabase الخارجي حالياً (البيانات محلية ومؤمّنة على الخادم الرئيسي).');
+      setIsLoading(false);
+      return;
+    }
+
     try {
       const client = createClient(url, key);
 
       // 1. Fetch Issues from Supabase
       const { data: issuesData, error: issuesErr } = await client.from('issues').select('*').limit(500);
-      if (issuesErr && !issuesErr.message?.includes('does not exist')) {
-        console.warn('Issues query warning:', issuesErr);
+      if (issuesErr) {
+        if (isSupabaseNetworkError(issuesErr)) {
+          markSupabaseUrlUnreachable(url);
+          setErrorMessage('تعذر الاتصال بخادم Supabase (خطأ شبكة/DNS). يعمل النظام الآن بالاعتماد على قاعدة البيانات المحلية.');
+          setIsLoading(false);
+          return;
+        }
+        if (!issuesErr.message?.includes('does not exist')) {
+          console.warn('Issues query warning:', issuesErr);
+        }
       }
 
       const parsedIssues: Issue[] = (issuesData || []).map((row: any) => ({

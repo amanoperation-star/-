@@ -23,6 +23,7 @@ import {
   Info
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
+import { ConfirmActionModal } from './ConfirmActionModal';
 
 interface TableEditorTabProps {
   supabaseConfig: { url: string; key: string };
@@ -43,6 +44,7 @@ export const TableEditorTab: React.FC<TableEditorTabProps> = ({ supabaseConfig, 
   const [selectedRow, setSelectedRow] = useState<any | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
   const [editRowData, setEditRowData] = useState<string>('');
+  const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
 
   const sqlDDLCode = `-- =========================================================================
 -- كود إنشاء وتحديث جداول المنظومة في Supabase Table Editor / SQL Editor
@@ -190,12 +192,12 @@ CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR 
     loadTableData();
   }, [selectedTable, supabaseConfig]);
 
-  // Handle Delete Row
-  const handleDeleteRow = async (idOrKey: string) => {
-    if (!window.confirm(`هل أنت تأكد من حذف السجل [${idOrKey}] نهائياً من جدول ${selectedTable}؟`)) {
-      return;
-    }
+  // Handle Delete Row (request confirmation modal)
+  const handleDeleteRow = (idOrKey: string) => {
+    setPendingDeleteKey(idOrKey);
+  };
 
+  const executeDeleteRow = async (idOrKey: string) => {
     const url = (supabaseConfig.url || '').trim();
     const key = (supabaseConfig.key || '').trim();
     if (!url || !key) return;
@@ -207,14 +209,14 @@ CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR 
       const { error } = await client.from(selectedTable).delete().eq(primaryKeyCol, idOrKey);
 
       if (error) {
-        alert(`فشل الحذف من Supabase: ${error.message}`);
+        setErrorMessage(`فشل الحذف من Supabase: ${error.message}`);
       } else {
         setSuccessMessage(`تم حذف السجل ${idOrKey} بنجاح من جدول ${selectedTable}`);
         setTableData((prev) => prev.filter((item) => (item.id || item.key) !== idOrKey));
         setTimeout(() => setSuccessMessage(null), 3000);
       }
     } catch (err: any) {
-      alert(`حدث خطأ أثناء الحذف: ${err?.message}`);
+      setErrorMessage(`حدث خطأ أثناء الحذف: ${err?.message}`);
     }
   };
 
@@ -462,6 +464,18 @@ CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR 
           <span className="text-[11px]">جدول Supabase: <code className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded font-mono text-indigo-500 font-bold">{selectedTable}</code></span>
         </div>
       </div>
+      <ConfirmActionModal
+        isOpen={Boolean(pendingDeleteKey)}
+        title={`حذف السجل [${pendingDeleteKey || ''}]`}
+        message={`هل أنت متأكد من حذف السجل [${pendingDeleteKey || ''}] نهائياً من جدول ${selectedTable}؟`}
+        confirmLabel="حذف السجل"
+        onConfirm={() => {
+          if (pendingDeleteKey) {
+            executeDeleteRow(pendingDeleteKey);
+          }
+        }}
+        onCancel={() => setPendingDeleteKey(null)}
+      />
     </div>
   );
 };

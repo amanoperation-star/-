@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient';
+import { supabase, isSupabaseUrlReachable } from './supabaseClient';
 import { realtimeSync } from './realtimeSync';
 import { Issue, CabBusinessActivity } from '../types';
 
@@ -37,7 +37,6 @@ class TeamRealtimeHub {
 
   constructor() {
     this.initCrossTabChannel();
-    this.initSupabaseChannel();
   }
 
   private initCrossTabChannel() {
@@ -56,7 +55,7 @@ class TeamRealtimeHub {
   }
 
   public initSupabaseChannel() {
-    if (!supabase || this.isSubscribed) return;
+    if (!supabase || this.isSubscribed || !isSupabaseUrlReachable()) return;
 
     try {
       this.supabaseChannel = supabase
@@ -69,20 +68,30 @@ class TeamRealtimeHub {
           if (payload && payload.payload) {
             const data = payload.payload as TeamRealtimePayload;
             if (data.senderId !== this.clientInstanceId) {
-              console.log('[RealtimeHub] Received remote Supabase broadcast:', data.event, data);
               this.notifyListeners(data);
             }
           }
         })
         .subscribe((status: string) => {
-          console.log('[RealtimeHub] Supabase Broadcast Channel status:', status);
           if (status === 'SUBSCRIBED') {
             this.isSubscribed = true;
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            this.disconnectSupabaseChannel();
           }
         });
-    } catch (err) {
-      console.warn('[RealtimeHub] Supabase broadcast subscription warning:', err);
+    } catch {
+      this.disconnectSupabaseChannel();
     }
+  }
+
+  public disconnectSupabaseChannel() {
+    if (this.supabaseChannel && supabase) {
+      try {
+        supabase.removeChannel(this.supabaseChannel);
+      } catch {}
+    }
+    this.supabaseChannel = null;
+    this.isSubscribed = false;
   }
 
   public subscribe(listener: RealtimeListener): () => void {
@@ -114,15 +123,13 @@ class TeamRealtimeHub {
       timestamp: Date.now(),
     };
 
-    // 1. Send via Supabase Broadcast (reaches every device anywhere in the world)
-    if (this.supabaseChannel) {
+    // 1. Send via Supabase Broadcast only when Supabase is reachable
+    if (this.supabaseChannel && isSupabaseUrlReachable()) {
       this.supabaseChannel.send({
         type: 'broadcast',
         event: 'team_event',
         payload,
-      }).catch((err: any) => {
-        console.warn('[RealtimeHub] Supabase broadcast send error:', err);
-      });
+      }).catch(() => {});
     }
 
     // 2. Send via local WebSockets

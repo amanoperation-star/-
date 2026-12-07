@@ -22,6 +22,7 @@ import {
 import { GeneralSettings, BadgeStyleType, Priority, IssueStatus } from '../types';
 import { INITIAL_GENERAL_SETTINGS } from '../utils/mockData';
 import { PriorityBadge, StatusBadge } from './Badges';
+import { ConfirmActionModal } from './ConfirmActionModal';
 
 interface GeneralSettingsTabProps {
   generalSettings: GeneralSettings;
@@ -124,13 +125,17 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
     setTimeout(() => setSavedSuccess(false), 3000);
   };
 
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+
   const handleResetToDefault = () => {
-    if (confirm('هل أنت متأكد من استعادة الإعدادات العامة الافتراضية للنظام؟')) {
-      setFormData(INITIAL_GENERAL_SETTINGS);
-      onUpdateGeneralSettings(INITIAL_GENERAL_SETTINGS);
-      setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
-    }
+    setShowResetConfirm(true);
+  };
+
+  const confirmResetToDefault = () => {
+    setFormData(INITIAL_GENERAL_SETTINGS);
+    onUpdateGeneralSettings(INITIAL_GENERAL_SETTINGS);
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 3000);
   };
 
   const SelectedIconComponent = AVAILABLE_ICONS.find(i => i.id === formData.appLogoIcon)?.icon || Headset;
@@ -1123,6 +1128,15 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
           </button>
         </div>
       </form>
+      <ConfirmActionModal
+        isOpen={showResetConfirm}
+        tone="warning"
+        title="استعادة الإعدادات الافتراضية"
+        message="هل أنت متأكد من استعادة الإعدادات العامة الافتراضية للنظام؟"
+        confirmLabel="استعادة الافتراضي"
+        onConfirm={confirmResetToDefault}
+        onCancel={() => setShowResetConfirm(false)}
+      />
     </div>
   );
 };

@@ -25,15 +25,18 @@ import {
   LifeBuoy, 
   Sparkles, 
   ShieldAlert,
-  ChevronDown
+  ChevronDown,
+  FolderKanban,
+  Presentation
 } from 'lucide-react';
 import { AppUser, Issue, CabBusinessActivity, GeneralSettings } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
 import { hasPermission } from '../utils/permissions';
+import { useLanguage } from '../context/LanguageContext';
 
 export interface SidebarProps {
-  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics';
-  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics') => void;
+  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   currentUser: AppUser;
   users: AppUser[];
   onSwitchUser: (user: AppUser) => void;
@@ -59,7 +62,7 @@ export interface SidebarProps {
 }
 
 interface NavItemDef {
-  id: 'home' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'analytics' | 'admin';
+  id: 'home' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
   title: string;
   subtitle: string;
   icon: any;
@@ -97,6 +100,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   generalSettings,
   appSkin = 'standard',
 }) => {
+  const { language, t } = useLanguage();
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [showSwitchModal, setShowSwitchModal] = useState(false);
   const [targetUser, setTargetUser] = useState<AppUser | null>(null);
@@ -116,12 +120,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     items: NavItemDef[];
   }[] = [
     {
-      groupTitle: 'الرئيسية والاستكشاف',
+      groupTitle: language === 'en' ? 'Core & Discovery' : 'الرئيسية والاستكشاف',
       items: [
         {
           id: 'home',
-          title: 'الصفحة الرئيسية',
-          subtitle: 'شاشة الترحيب ومؤشرات المنظومة',
+          title: language === 'en' ? 'Home Overview' : 'الصفحة الرئيسية',
+          subtitle: language === 'en' ? 'Welcome & system KPIs' : 'شاشة الترحيب ومؤشرات المنظومة',
           icon: Home,
           color: 'blue',
           activeColorClass: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black shadow-md shadow-blue-600/30 border border-blue-400/30',
@@ -129,12 +133,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      groupTitle: 'العمليات والتشغيل',
+      groupTitle: language === 'en' ? 'Operations & Tickets' : 'العمليات والتشغيل',
       items: [
         {
           id: 'issues',
-          title: 'سجل المشاكل والبلاغات',
-          subtitle: 'إدارة وتتبع دورة حياة التذاكر الفنية',
+          title: language === 'en' ? 'Tickets & Issues Log' : 'سجل المشاكل والبلاغات',
+          subtitle: language === 'en' ? 'Track and resolve support tickets' : 'إدارة وتتبع دورة حياة التذاكر الفنية',
           icon: ListTodo,
           color: 'blue',
           activeColorClass: 'bg-blue-600 text-white shadow-md shadow-blue-600/30',
@@ -142,17 +146,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badgeType: 'info',
         },
         {
+          id: 'issue-mgmt',
+          title: language === 'en' ? 'Issue Management (Excel)' : 'إدارة المشاكل واستيراد إكسل',
+          subtitle: language === 'en' ? 'Excel import, status & history tracking' : 'رفع إكسل ومتابعة الـ History والحالات',
+          icon: FolderKanban,
+          color: 'emerald',
+          activeColorClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
+        },
+        {
+          id: 'presentations',
+          title: language === 'en' ? 'Presentation Center' : 'إنشاء العروض التقديمية',
+          subtitle: language === 'en' ? 'Generate & export AMAN PPTX/PDF' : 'توليد وتصدير عروض PowerPoint و PDF',
+          icon: Presentation,
+          color: 'cyan',
+          activeColorClass: 'bg-[#062A46] text-[#00AEC7] border border-[#00AEC7]/40 shadow-md',
+        },
+        {
           id: 'customer',
-          title: 'بوابة متابعة العميل',
-          subtitle: 'الخدمة الذاتية وتواصل العملاء المباشر',
+          title: language === 'en' ? 'Customer Portal' : 'بوابة متابعة العميل',
+          subtitle: language === 'en' ? 'Self-service and direct interaction' : 'الخدمة الذاتية وتواصل العملاء المباشر',
           icon: Globe,
           color: 'purple',
           activeColorClass: 'bg-purple-600 text-white shadow-md shadow-purple-600/30',
         },
         {
           id: 'cab',
-          title: 'اعتماد التغييرات (CAB)',
-          subtitle: 'جدولة أعمال الصيانة ومجلس التغيير',
+          title: language === 'en' ? 'Change Advisory (CAB)' : 'اعتماد التغييرات (CAB)',
+          subtitle: language === 'en' ? 'Maintenance and change council' : 'جدولة أعمال الصيانة ومجلس التغيير',
           icon: Layers,
           color: 'cyan',
           activeColorClass: 'bg-cyan-600 text-white shadow-md shadow-cyan-600/30',
@@ -163,12 +183,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      groupTitle: 'المتابعة والحوكمة',
+      groupTitle: language === 'en' ? 'Monitoring & SLA' : 'المتابعة والحوكمة',
       items: [
         {
           id: 'dashboard',
-          title: 'لوحة المؤشرات العامة',
-          subtitle: 'ملخص رقمي لكفاءة الفريق والـ KPI',
+          title: language === 'en' ? 'Executive Dashboard' : 'لوحة المؤشرات العامة',
+          subtitle: language === 'en' ? 'Performance summary and KPIs' : 'ملخص رقمي لكفاءة الفريق والـ KPI',
           icon: LayoutDashboard,
           color: 'indigo',
           activeColorClass: 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30',
@@ -176,18 +196,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           id: 'sla',
-          title: 'إدارة اتفاقيات SLA',
-          subtitle: 'رصد المواعيد والتنبيهات الاستباقية',
+          title: language === 'en' ? 'SLA Governance' : 'إدارة اتفاقيات SLA',
+          subtitle: language === 'en' ? 'Due dates & proactive breach alerts' : 'رصد المواعيد والتنبيهات الاستباقية',
           icon: Clock,
           color: 'amber',
           activeColorClass: 'bg-amber-600 text-white shadow-md shadow-amber-600/30',
-          badge: breachedCount > 0 ? `${breachedCount} متأخرة` : null,
+          badge: breachedCount > 0 ? (language === 'en' ? `${breachedCount} Breached` : `${breachedCount} متأخرة`) : null,
           badgeType: 'danger',
         },
         {
           id: 'analytics',
-          title: 'تقارير الأداء (Recharts)',
-          subtitle: 'لوحة تحليلات ورسوم بيانية للمشاكل المسجلة',
+          title: language === 'en' ? 'Analytics Reports' : 'تقارير الأداء (Recharts)',
+          subtitle: language === 'en' ? 'Issue trends and visual breakdown' : 'لوحة تحليلات ورسوم بيانية للمشاكل المسجلة',
           icon: BarChart3,
           color: 'sky',
           activeColorClass: 'bg-sky-600 text-white shadow-md shadow-sky-600/30',
@@ -195,12 +215,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      groupTitle: 'الإدارة والتحكم',
+      groupTitle: language === 'en' ? 'Administration' : 'الإدارة والتحكم',
       items: [
         {
           id: 'admin',
-          title: 'لوحة الإدارة والضبط الشامل',
-          subtitle: 'المستخدمين، الصلاحيات، والربط السحابي',
+          title: language === 'en' ? 'Admin & Settings' : 'لوحة الإدارة والضبط الشامل',
+          subtitle: language === 'en' ? 'Users, permissions, and database' : 'المستخدمين، الصلاحيات، والربط السحابي',
           icon: ShieldCheck,
           color: 'emerald',
           activeColorClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
@@ -361,10 +381,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className={`w-full rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white font-bold text-xs transition shadow-md shadow-indigo-600/25 active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
               isCollapsed ? 'h-11 px-0' : 'py-2.5 px-3'
             }`}
-            title="تسجيل تذكرة وبلاغ فني جديد"
+            title={language === 'en' ? 'Create new ticket' : 'تسجيل تذكرة وبلاغ فني جديد'}
           >
             <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
-            {!isCollapsed && <span className="truncate">تسجيل تذكرة جديدة</span>}
+            {!isCollapsed && <span className="truncate">{language === 'en' ? 'New Ticket' : 'تسجيل تذكرة جديدة'}</span>}
           </button>
         </div>
 

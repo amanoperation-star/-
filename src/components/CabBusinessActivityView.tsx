@@ -37,6 +37,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { CabBusinessActivity, AppUser, CabAuditLog, CabDesignStyle } from '../types';
+import { ConfirmActionModal } from './ConfirmActionModal';
 
 interface CollisionResult {
   hasCollision: boolean;
@@ -333,6 +334,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
   // Modals
   const [showModal, setShowModal] = useState(false);
   const [editingActivity, setEditingActivity] = useState<CabBusinessActivity | null>(null);
+  const [pendingDeleteActId, setPendingDeleteActId] = useState<string | null>(null);
   const [viewingCardActivity, setViewingCardActivity] = useState<CabBusinessActivity | null>(null);
 
   // Rollback Modal State
@@ -1288,11 +1290,8 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                             </button>
 
                             <button
-                              onClick={() => {
-                                if (confirm(`هل أنت متأكد من حذف النشاط ${act.id}؟`)) {
-                                  onDeleteActivity(act.id);
-                                }
-                              }}
+                              type="button"
+                              onClick={() => setPendingDeleteActId(act.id)}
                               className="p-1.5 text-rose-400 hover:bg-rose-950/60 rounded-lg transition cursor-pointer"
                               title="حذف النشاط"
                             >
@@ -2214,6 +2213,18 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
           </div>
         </div>
       )}
+      <ConfirmActionModal
+        isOpen={Boolean(pendingDeleteActId)}
+        title={`حذف النشاط ${pendingDeleteActId || ''}`}
+        message={`هل أنت متأكد من حذف النشاط ${pendingDeleteActId || ''} نهائياً؟`}
+        confirmLabel="حذف النشاط"
+        onConfirm={() => {
+          if (pendingDeleteActId) {
+            onDeleteActivity(pendingDeleteActId);
+          }
+        }}
+        onCancel={() => setPendingDeleteActId(null)}
+      />
     </div>
   );
 };

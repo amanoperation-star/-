@@ -63,6 +63,7 @@ import { GeneralSettingsTab } from './GeneralSettingsTab';
 import { BackupRestoreTab } from './BackupRestoreTab';
 import { ScheduledReportsView } from './ScheduledReportsView';
 import { AttachmentCenterTab } from './AttachmentCenterTab';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
 import { CloudSyncImportModal } from './CloudSyncImportModal';
 import { TableEditorTab } from './TableEditorTab';
@@ -173,6 +174,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [selectedLoginHistoryUserId, setSelectedLoginHistoryUserId] = useState<string>('ALL');
 
   const [isCloudImportModalOpen, setIsCloudImportModalOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   React.useEffect(() => {
     if (initialTab) {
@@ -1061,12 +1068,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <td className="p-3.5 text-center">
                       {users.length > 1 && (
                         <button
+                          type="button"
                           onClick={() => {
-                            if (confirm(`هل أنت متأكد من حذف الحساب (${u.name})؟`)) {
-                              onDeleteUser(u.id);
-                            }
+                            setConfirmState({
+                              title: `حذف الحساب (${u.name})`,
+                              message: `هل أنت متأكد من حذف الحساب (${u.name}) نهائياً؟`,
+                              confirmLabel: 'حذف الحساب',
+                              onConfirm: () => onDeleteUser(u.id),
+                            });
                           }}
-                          className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
+                          className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
                           title="حذف الحساب"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1248,11 +1259,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (confirm(`هل أنت متأكد من حذف الشريك (${vendor.name} - ${vendor.company}) من الدليل؟`)) {
-                                    onDeleteExternalVendor?.(vendor.id);
-                                  }
+                                  setConfirmState({
+                                    title: 'حذف شريك خارجي',
+                                    message: `هل أنت متأكد من حذف الشريك (${vendor.name} - ${vendor.company}) من الدليل؟`,
+                                    confirmLabel: 'حذف الشريك',
+                                    onConfirm: () => onDeleteExternalVendor?.(vendor.id),
+                                  });
                                 }}
-                                className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
+                                className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
                                 title="حذف من الدليل"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -3023,6 +3037,15 @@ create policy "Allow all on system_cloud_store" on system_cloud_store for all us
           onClose={() => setLoginHistoryUser(null)}
         />
       )}
+
+      <ConfirmActionModal
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel}
+        onConfirm={() => confirmState?.onConfirm()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 };

@@ -19,9 +19,10 @@ import {
   Building,
   Trello,
   LayoutGrid,
-  List
+  List,
+  Upload
 } from 'lucide-react';
-import { Issue, AppUser, Priority, IssueStatus } from '../types';
+import { Issue, AppUser, Priority, IssueStatus, CategoryRule } from '../types';
 import { isTicketSlaBreached, getRemainingTimeFormatted, formatSecondsToHMS, calculateEffectiveWorkTime } from '../utils/sla';
 import { exportTicketsToCSV } from '../utils/export';
 import { hasPermission } from '../utils/permissions';
@@ -29,6 +30,9 @@ import { PriorityBadge, StatusBadge } from './Badges';
 import { useAllTicketCollisions } from '../utils/collisionDetector';
 import { CollisionAlertBanner } from './CollisionAlertBanner';
 import { WhatsAppChatModal } from './WhatsAppChatModal';
+import { IssuesSheetImportModal, ImportedTicketDraft } from './IssuesSheetImportModal';
+import { ConfirmActionModal } from './ConfirmActionModal';
+import { useLanguage } from '../context/LanguageContext';
 
 interface IssuesViewProps {
   issues: Issue[];
@@ -48,6 +52,8 @@ interface IssuesViewProps {
   initialFilterStatus?: string;
   onUpdatePhone?: (issueId: string, phone: string) => void;
   onClearAllTickets?: () => void;
+  categories?: CategoryRule[];
+  onBulkImportIssues?: (drafts: ImportedTicketDraft[], updateExistingById: boolean) => void;
   appSkin?: 'standard' | 'amethyst' | 'cyberpunk' | 'ocean';
 }
 
@@ -80,8 +86,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
   initialFilterStatus = 'ALL',
   onUpdatePhone,
   onClearAllTickets,
+  categories = [],
+  onBulkImportIssues,
   appSkin = 'standard',
 }) => {
+  const { language, direction, t } = useLanguage();
+  const isEn = language === 'en';
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'kanban' | 'calendar'>(() => {
     try {
@@ -105,6 +115,13 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [whatsAppIssue, setWhatsAppIssue] = useState<Issue | null>(null);
   const [draggedOverCol, setDraggedOverCol] = useState<string | null>(null);
+  const [isSheetImportOpen, setIsSheetImportOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   // Hook to watch collisions on all tickets in real-time
   const collisionsMap = useAllTicketCollisions(currentUser);
@@ -425,6 +442,19 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                 )}
               </button>
 
+              {/* Bulk Upload Sheet Button */}
+              {onBulkImportIssues && (
+                <button
+                  type="button"
+                  onClick={() => setIsSheetImportOpen(true)}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 rounded-xl text-xs font-bold transition shadow-sm hover:scale-[1.02] flex items-center gap-1.5 cursor-pointer"
+                  title={isEn ? 'Upload Excel/CSV sheet to import multiple tickets at once' : 'رفع شيت إكسل أو CSV لاستيراد المشاكل مرة واحدة'}
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{isEn ? 'Upload Sheet' : 'رفع شيت مشاكل'}</span>
+                </button>
+              )}
+
               {/* Export CSV Button (Controlled by ui.export_tools or reports.export permission) */}
               {(hasPermission(currentUser, 'ui.export_tools') || hasPermission(currentUser, 'reports.export')) && (
                 <button
@@ -595,26 +625,43 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                 تحويل إلى تم الحل 🟢
               </button>
               <button
+                type="button"
                 onClick={() => {
-                  if (confirm(`هل أنت متأكد من حذف ${selectedIds.length} تذكرة محددة نهائياً من السحابة والشبكة؟`)) {
-                    onBulkDelete(selectedIds);
-                    setSelectedIds([]);
-                  }
+                  const idsToDelete = [...selectedIds];
+                  setConfirmState({
+                    title: isEn ? 'Delete Selected Tickets' : 'حذف التذاكر المحددة',
+                    message: isEn
+                      ? `Are you sure you want to permanently delete ${idsToDelete.length} selected ticket(s)?`
+                      : `هل أنت متأكد من حذف ${idsToDelete.length} تذكرة محددة نهائياً من السحابة والشبكة؟`,
+                    confirmLabel: isEn ? 'Delete Selected' : 'تأكيد حذف المحدد',
+                    onConfirm: () => {
+                      onBulkDelete(idsToDelete);
+                      setSelectedIds([]);
+                    },
+                  });
                 }}
-                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold transition shadow shadow-rose-600/20"
+                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold transition shadow shadow-rose-600/20 cursor-pointer"
               >
                 حذف المحدد 🗑️
               </button>
 
               {onClearAllTickets && (
                 <button
+                  type="button"
                   onClick={() => {
-                    if (confirm('⚠️ تحذير نهائي: هل أنت متأكد من مسح وتفريغ كافة التذاكر والبلاغات نهائياً من المنظومة وقاعدة البيانات وسحابة Supabase؟ لا يمكن استرجاعها بعد الحذف.')) {
-                      onClearAllTickets();
-                      setSelectedIds([]);
-                    }
+                    setConfirmState({
+                      title: isEn ? 'Clear All Tickets' : 'تفريغ كافة التذاكر',
+                      message: isEn
+                        ? 'Final warning: permanently delete all tickets from the system and cloud database? This cannot be undone.'
+                        : '⚠️ تحذير نهائي: هل أنت متأكد من مسح وتفريغ كافة التذاكر والبلاغات نهائياً من المنظومة وقاعدة البيانات وسحابة Supabase؟ لا يمكن استرجاعها بعد الحذف.',
+                      confirmLabel: isEn ? 'Clear All' : 'تأكيد التفريغ النهائي',
+                      onConfirm: () => {
+                        onClearAllTickets();
+                        setSelectedIds([]);
+                      },
+                    });
                   }}
-                  className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold transition border border-rose-400/40 shadow"
+                  className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold transition border border-rose-400/40 shadow cursor-pointer"
                 >
                   تفريغ كافة التذاكر 💥
                 </button>
@@ -668,15 +715,15 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                             className="rounded bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5 cursor-pointer"
                           />
                         </th>
-                        <th className="py-2.5 px-2.5 w-24 font-mono">الكود</th>
-                        <th className="py-2.5 px-2.5 min-w-[160px]">العميل والوسم</th>
-                        <th className="py-2.5 px-2.5 min-w-[200px]">التصنيف والوصف</th>
-                        <th className="py-2.5 px-2.5 w-36">المُسنَد إليه</th>
-                        <th className="py-2.5 px-2.5 w-28 whitespace-nowrap">عداد العمل</th>
-                        <th className="py-2.5 px-2.5 w-20 text-center whitespace-nowrap">الأولوية</th>
-                        <th className="py-2.5 px-2.5 w-24 text-center whitespace-nowrap">الحالة</th>
-                        <th className="py-2.5 px-2.5 w-24 text-center whitespace-nowrap">مهلة SLA</th>
-                        <th className="py-2.5 px-2.5 w-28 text-center whitespace-nowrap">الإجراءات</th>
+                        <th className="py-2.5 px-2.5 w-24 font-mono">{isEn ? 'Code' : 'الكود'}</th>
+                        <th className="py-2.5 px-2.5 min-w-[160px]">{isEn ? 'Client & Tag' : 'العميل والوسم'}</th>
+                        <th className="py-2.5 px-2.5 min-w-[200px]">{isEn ? 'Category & Title' : 'التصنيف والوصف'}</th>
+                        <th className="py-2.5 px-2.5 w-36">{isEn ? 'Assignee' : 'المُسنَد إليه'}</th>
+                        <th className="py-2.5 px-2.5 w-28 whitespace-nowrap">{isEn ? 'Work Timer' : 'عداد العمل'}</th>
+                        <th className="py-2.5 px-2.5 w-20 text-center whitespace-nowrap">{isEn ? 'Priority' : 'الأولوية'}</th>
+                        <th className="py-2.5 px-2.5 w-24 text-center whitespace-nowrap">{isEn ? 'Status' : 'الحالة'}</th>
+                        <th className="py-2.5 px-2.5 w-24 text-center whitespace-nowrap">{isEn ? 'SLA Due' : 'مهلة SLA'}</th>
+                        <th className="py-2.5 px-2.5 w-28 text-center whitespace-nowrap">{isEn ? 'Actions' : 'الإجراءات'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-150 dark:divide-slate-800/70 text-xs">
@@ -1011,12 +1058,20 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      if (confirm(`هل أنت متأكد من حذف التذكرة ${item.id} نهائياً؟`)) {
-                                        onDeleteIssue(item.id);
-                                      }
+                                      setConfirmState({
+                                        title: isEn ? `Delete Ticket ${item.id}` : `حذف التذكرة ${item.id}`,
+                                        message: isEn
+                                          ? `Are you sure you want to permanently delete ticket ${item.id}?`
+                                          : `هل أنت متأكد من حذف التذكرة ${item.id} نهائياً؟`,
+                                        confirmLabel: isEn ? 'Delete Ticket' : 'حذف التذكرة',
+                                        onConfirm: () => {
+                                          onDeleteIssue(item.id);
+                                          setSelectedIds((prev) => prev.filter((id) => id !== item.id));
+                                        },
+                                      });
                                     }}
                                     className="p-1 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition cursor-pointer"
-                                    title="حذف التذكرة"
+                                    title={isEn ? 'Delete Ticket' : 'حذف التذكرة'}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1032,7 +1087,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
               </div>
             ) : viewMode === 'kanban' ? (
               /* KANBAN BOARD VIEW WITH PREMIUM 3D GLASSMORPHIC CARDS */
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 overflow-x-auto pb-4 animate-fadeIn [perspective:1000px]" dir="rtl">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 overflow-x-auto pb-4 animate-fadeIn [perspective:1000px]" dir={direction}>
                 {[
                   { status: 'Open', label: '🆕 مفتوحة (Open)', bgClass: 'bg-rose-500/5', borderClass: 'border-rose-500/20', textClass: 'text-rose-600 dark:text-rose-400' },
                   { status: 'In Progress', label: '🛠️ قيد العمل (In Progress)', bgClass: 'bg-indigo-500/5', borderClass: 'border-indigo-500/20', textClass: 'text-indigo-600 dark:text-indigo-400' },
@@ -1645,6 +1700,27 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
         issue={whatsAppIssue}
         currentUser={currentUser}
         onUpdatePhone={onUpdatePhone}
+      />
+
+      {/* Bulk Excel/CSV Sheet Import Modal */}
+      {onBulkImportIssues && (
+        <IssuesSheetImportModal
+          isOpen={isSheetImportOpen}
+          onClose={() => setIsSheetImportOpen(false)}
+          onConfirmImport={onBulkImportIssues}
+          defaultOwnerName={currentUser.name}
+          defaultTags={tags}
+          categories={categories}
+        />
+      )}
+
+      <ConfirmActionModal
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel}
+        onConfirm={() => confirmState?.onConfirm()}
+        onCancel={() => setConfirmState(null)}
       />
     </div>
   );

@@ -263,47 +263,84 @@ process.on('beforeExit', () => {
 
 loadDatabase();
 
+const unreachableSupabaseUrls = new Set<string>();
+
+function isSupabaseNetworkError(err: any): boolean {
+  if (!err) return false;
+  const code = err?.cause?.code || err?.code || '';
+  const msg = `${err?.message || ''} ${code} ${String(err)}`.toLowerCase();
+  return (
+    code === 'ENOTFOUND' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ETIMEDOUT' ||
+    msg.includes('enotfound') ||
+    msg.includes('econnrefused') ||
+    msg.includes('etimedout') ||
+    msg.includes('fetch failed') ||
+    msg.includes('networkerror')
+  );
+}
+
+function getSupabaseCredentials(): { url: string; key: string } | null {
+  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').trim().replace(/\/+$/, '');
+  const key = (state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key || '').trim();
+  if (!url || !key || !url.startsWith('https://')) return null;
+  if (state.supabaseConfig?.connected === false || unreachableSupabaseUrls.has(url)) return null;
+  return { url, key };
+}
+
+function handleSupabaseFetchError(url: string, context: string, err: any) {
+  if (isSupabaseNetworkError(err)) {
+    if (!unreachableSupabaseUrls.has(url)) {
+      unreachableSupabaseUrls.add(url);
+      if (state.supabaseConfig) {
+        state.supabaseConfig = { ...state.supabaseConfig, connected: false };
+      }
+      console.log(`[Supabase] Cloud host (${url}) is unreachable. Operating cleanly with local database & WebSocket sync.`);
+    }
+    return;
+  }
+  console.warn(`[${context}] Non-fatal Supabase sync notice:`, err?.message || err);
+}
+
 async function deleteIssuesFromSupabase(issueIds: string[]) {
   if (!issueIds || issueIds.length === 0) return;
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (!url || !key || !url.startsWith('https://')) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
 
   const filter = `id=in.(${issueIds.map((id) => encodeURIComponent(id)).join(',')})`;
   try {
-    await fetch(`${url}/rest/v1/issues?${filter}`, {
+    await fetch(`${creds.url}/rest/v1/issues?${filter}`, {
       method: 'DELETE',
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers: { apikey: creds.key, Authorization: `Bearer ${creds.key}` },
     });
   } catch (err) {
-    console.warn('[Supabase-Delete] Failed to delete issues:', err);
+    handleSupabaseFetchError(creds.url, 'Supabase-Delete', err);
   }
 }
 
 async function deleteUserFromSupabase(userId: string) {
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (!url || !key || !url.startsWith('https://')) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
 
   try {
-    await fetch(`${url}/rest/v1/app_users?id=eq.${encodeURIComponent(userId)}`, {
+    await fetch(`${creds.url}/rest/v1/app_users?id=eq.${encodeURIComponent(userId)}`, {
       method: 'DELETE',
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers: { apikey: creds.key, Authorization: `Bearer ${creds.key}` },
     });
   } catch (err) {
-    console.warn('[Supabase-Delete] Failed to delete user:', err);
+    handleSupabaseFetchError(creds.url, 'Supabase-Delete-User', err);
   }
 }
 
 async function pushUsersToSupabase(usersList: any[]) {
   if (!usersList || usersList.length === 0) return;
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (!url || !key || !url.startsWith('https://')) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
 
   const headers = {
-    apikey: key,
-    Authorization: `Bearer ${key}`,
+    apikey: creds.key,
+    Authorization: `Bearer ${creds.key}`,
     'Content-Type': 'application/json',
     Prefer: 'resolution=merge-duplicates',
   };
@@ -321,40 +358,38 @@ async function pushUsersToSupabase(usersList: any[]) {
   }));
 
   try {
-    await fetch(`${url}/rest/v1/app_users`, {
+    await fetch(`${creds.url}/rest/v1/app_users`, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
     });
   } catch (err) {
-    console.warn('[Supabase-Push] Failed to push users to Supabase:', err);
+    handleSupabaseFetchError(creds.url, 'Supabase-Push-Users', err);
   }
 }
 
 async function deleteCabActivityFromSupabase(cabId: string) {
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (!url || !key || !url.startsWith('https://')) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
 
   try {
-    await fetch(`${url}/rest/v1/cab_activities?id=eq.${encodeURIComponent(cabId)}`, {
+    await fetch(`${creds.url}/rest/v1/cab_activities?id=eq.${encodeURIComponent(cabId)}`, {
       method: 'DELETE',
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers: { apikey: creds.key, Authorization: `Bearer ${creds.key}` },
     });
   } catch (err) {
-    console.warn('[Supabase-Delete] Failed to delete CAB activity:', err);
+    handleSupabaseFetchError(creds.url, 'Supabase-Delete-CAB', err);
   }
 }
 
 async function pushCabActivitiesToSupabase(cabList: any[]) {
   if (!cabList || cabList.length === 0) return;
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (!url || !key || !url.startsWith('https://')) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
 
   const headers = {
-    apikey: key,
-    Authorization: `Bearer ${key}`,
+    apikey: creds.key,
+    Authorization: `Bearer ${creds.key}`,
     'Content-Type': 'application/json',
     Prefer: 'resolution=merge-duplicates',
   };
@@ -385,36 +420,35 @@ async function pushCabActivitiesToSupabase(cabList: any[]) {
   }));
 
   try {
-    await fetch(`${url}/rest/v1/cab_activities`, {
+    await fetch(`${creds.url}/rest/v1/cab_activities`, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
     });
   } catch (err) {
-    console.warn('[Supabase-Push] Failed to push CAB activities to Supabase:', err);
+    handleSupabaseFetchError(creds.url, 'Supabase-Push-CAB', err);
   }
 }
 
 async function pushSystemStoreToSupabase(keyName: string, data: any) {
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (!url || !key || !url.startsWith('https://')) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
 
   const headers = {
-    apikey: key,
-    Authorization: `Bearer ${key}`,
+    apikey: creds.key,
+    Authorization: `Bearer ${creds.key}`,
     'Content-Type': 'application/json',
     Prefer: 'resolution=merge-duplicates',
   };
 
   try {
-    await fetch(`${url}/rest/v1/system_cloud_store`, {
+    await fetch(`${creds.url}/rest/v1/system_cloud_store`, {
       method: 'POST',
       headers,
       body: JSON.stringify([{ key: keyName, data, updated_at: new Date().toISOString() }]),
     });
   } catch (err) {
-    console.warn(`[Supabase-Push] Failed to push ${keyName} to system_cloud_store:`, err);
+    handleSupabaseFetchError(creds.url, 'Supabase-Push-Store', err);
   }
 }
 
@@ -424,15 +458,16 @@ async function syncWithSupabase(force = false) {
   if (!force && now - lastSupabaseSync < 3000) {
     return;
   }
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (!url || !key || !url.startsWith('https://')) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
+  const { url, key } = creds;
 
   const headers = { apikey: key, Authorization: `Bearer ${key}` };
 
   try {
-    const [issuesRes, usersRes, cabRes, storeRes] = await Promise.all([
-      fetch(`${url}/rest/v1/issues?select=*`, { headers }).catch(() => null),
+    // Quick probe first so 4 parallel requests don't fail simultaneously on ENOTFOUND
+    const issuesRes = await fetch(`${url}/rest/v1/issues?select=*`, { headers });
+    const [usersRes, cabRes, storeRes] = await Promise.all([
       fetch(`${url}/rest/v1/app_users?select=*`, { headers }).catch(() => null),
       fetch(`${url}/rest/v1/cab_activities?select=*`, { headers }).catch(() => null),
       fetch(`${url}/rest/v1/system_cloud_store?select=*`, { headers }).catch(() => null),
@@ -605,18 +640,18 @@ async function syncWithSupabase(force = false) {
       console.log(`[Supabase-Sync] Synced with Supabase: ${state.issues.length} issues, ${state.users.length} users, ${state.cabActivities.length} CAB`);
     }
   } catch (e) {
-    console.warn('[Supabase-Sync] Could not sync with Supabase:', e);
+    lastSupabaseSync = Date.now();
+    handleSupabaseFetchError(url, 'Supabase-Sync', e);
   }
 }
 
 async function pushIssueToSupabase(issue: any) {
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (!url || !key || !url.startsWith('https://')) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
 
   const headers = {
-    apikey: key,
-    Authorization: `Bearer ${key}`,
+    apikey: creds.key,
+    Authorization: `Bearer ${creds.key}`,
     'Content-Type': 'application/json',
     Prefer: 'resolution=merge-duplicates',
   };
@@ -643,17 +678,17 @@ async function pushIssueToSupabase(issue: any) {
   };
 
   try {
-    await fetch(`${url}/rest/v1/issues`, {
+    await fetch(`${creds.url}/rest/v1/issues`, {
       method: 'POST',
       headers,
       body: JSON.stringify([payload]),
     });
   } catch (err) {
-    console.warn('[Supabase-Push] Failed to push issue to Supabase:', err);
+    handleSupabaseFetchError(creds.url, 'Supabase-Push-Issue', err);
   }
 }
 
-// Initial sync with Supabase
+// Initial sync with Supabase (skipped if unreachable)
 syncWithSupabase(true).catch(() => {});
 
 // Express app setup
@@ -750,10 +785,13 @@ const broadcastPresence = () => {
 
 // API: Health check
 app.get('/api/health', (_req, res) => {
+  const creds = getSupabaseCredentials();
   res.json({
     status: 'healthy',
     timestamp: new Date().toISOString(),
     connections: connectedClients.size,
+    supabaseReachable: Boolean(creds),
+    supabaseUrl: state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url,
   });
 });
 
@@ -1134,16 +1172,15 @@ app.delete('/api/issues/all', async (req, res) => {
   saveDatabase();
   pushSystemStoreToSupabase('deleted_issue_ids', state.deletedIssueIds).catch(() => {});
 
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (url && key && url.startsWith('https://')) {
+  const credsAll = getSupabaseCredentials();
+  if (credsAll) {
     try {
-      await fetch(`${url}/rest/v1/issues?id=neq.dummy_clean_id`, {
+      await fetch(`${credsAll.url}/rest/v1/issues?id=neq.dummy_clean_id`, {
         method: 'DELETE',
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        headers: { apikey: credsAll.key, Authorization: `Bearer ${credsAll.key}` },
       });
     } catch (err) {
-      console.warn('[Supabase-Wipe] Delete all error:', err);
+      handleSupabaseFetchError(credsAll.url, 'Supabase-Wipe', err);
     }
   }
 
@@ -1205,28 +1242,28 @@ app.post('/api/system/reset-production', async (req, res) => {
 
   saveDatabase();
 
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/+$/, '');
-  const key = state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key;
-  if (url && key && url.startsWith('https://')) {
+  const credsReset = getSupabaseCredentials();
+  if (credsReset) {
     if (opts.clearTickets !== false) {
       try {
-        await fetch(`${url}/rest/v1/issues?id=neq.dummy_clean_id_zero`, {
+        await fetch(`${credsReset.url}/rest/v1/issues?id=neq.dummy_clean_id_zero`, {
           method: 'DELETE',
-          headers: { apikey: key, Authorization: `Bearer ${key}` },
+          headers: { apikey: credsReset.key, Authorization: `Bearer ${credsReset.key}` },
         });
-        console.log('[Supabase-Wipe] Successfully cleared issues table');
       } catch (err) {
-        console.warn('[Supabase-Wipe] Delete issues error:', err);
+        handleSupabaseFetchError(credsReset.url, 'Supabase-Wipe-Reset', err);
       }
 
-      try {
-        await fetch(`${url}/rest/v1/cab_activities?id=neq.dummy_clean_id_zero`, {
-          method: 'DELETE',
-          headers: { apikey: key, Authorization: `Bearer ${key}` },
-        });
-      } catch {}
+      if (getSupabaseCredentials()) {
+        try {
+          await fetch(`${credsReset.url}/rest/v1/cab_activities?id=neq.dummy_clean_id_zero`, {
+            method: 'DELETE',
+            headers: { apikey: credsReset.key, Authorization: `Bearer ${credsReset.key}` },
+          });
+        } catch {}
 
-      pushSystemStoreToSupabase('deleted_issue_ids', []).catch(() => {});
+        pushSystemStoreToSupabase('deleted_issue_ids', []).catch(() => {});
+      }
     }
   }
 
@@ -1847,6 +1884,9 @@ wss.on('connection', (ws, request) => {
         case 'supabase:config_update': {
           const { config } = data;
           if (config) {
+            if (config.url) {
+              unreachableSupabaseUrls.delete(String(config.url).trim().replace(/\/+$/, ''));
+            }
             state.supabaseConfig = config;
             saveDatabase();
             broadcast(
