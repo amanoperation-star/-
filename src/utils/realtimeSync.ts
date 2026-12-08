@@ -27,7 +27,7 @@ export interface RealtimeEventHandlers {
   onTeamAlertReceived?: (alert: any, actor: string) => void;
   onLatencyUpdated?: (latencyMs: number) => void;
   onLiveEventPacket?: (packet: { type: string; title: string; desc: string; actor: string; timestamp: number }) => void;
-  onStateSynced: (fullState: any) => void;
+  onStateSynced: (fullState: any, senderId?: string) => void;
   onPresenceUpdated: (users: ActiveUserPresence[], totalConnections: number) => void;
   onStatusChanged: (status: SyncConnectionStatus) => void;
   onCollisionsUpdated?: (collisions: any) => void;
@@ -424,7 +424,7 @@ class RealtimeSyncManager {
 
       case 'state:synced':
         if (data.state) {
-          this.handlers?.onStateSynced(data.state);
+          this.handlers?.onStateSynced(data.state, data.senderId);
         }
         break;
 
@@ -522,54 +522,118 @@ class RealtimeSyncManager {
   // --- Broadcast methods called by the app ---
 
   public async broadcastTicketCreate(issue: Issue, author: string, location?: string) {
-    this.send({
-      type: 'ticket:create',
-      issue,
-      author,
-      location,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'ticket:create',
+        issue,
+        author,
+        location,
+      });
+      return;
+    }
+    try {
+      await fetch('/api/issues', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issue, author, location }),
+      });
+    } catch {}
   }
 
   public async broadcastTicketUpdate(issue: Issue, actor: string, changeType?: string, details?: string) {
-    this.send({
-      type: 'ticket:update',
-      issue,
-      actor,
-      changeType,
-      details,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'ticket:update',
+        issue,
+        actor,
+        changeType,
+        details,
+      });
+      return;
+    }
+    try {
+      await fetch(`/api/issues/${encodeURIComponent(issue.id)}`, {
+        method: 'PUT',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issue, actor, changeType, details }),
+      });
+    } catch {}
   }
 
   public async broadcastComment(issueId: string, comment: any, actor: string) {
-    this.send({
-      type: 'ticket:comment',
-      issueId,
-      comment,
-      actor,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'ticket:comment',
+        issueId,
+        comment,
+        actor,
+      });
+      return;
+    }
+    try {
+      await fetch(`/api/issues/${encodeURIComponent(issueId)}/comments`, {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comment, actor }),
+      });
+    } catch {}
   }
 
   public async broadcastTicketDelete(issueId: string, actor: string) {
-    this.send({
-      type: 'ticket:delete',
-      issueId,
-      actor,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'ticket:delete',
+        issueId,
+        actor,
+      });
+      return;
+    }
+    try {
+      await fetch(`/api/issues/${encodeURIComponent(issueId)}?actor=${encodeURIComponent(actor || '')}`, {
+        method: 'DELETE',
+        keepalive: true,
+      });
+    } catch {}
   }
 
   public async broadcastBulkTicketDelete(issueIds: string[], actor: string) {
-    this.send({
-      type: 'ticket:bulk_delete',
-      issueIds,
-      actor,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'ticket:bulk_delete',
+        issueIds,
+        actor,
+      });
+      return;
+    }
+    try {
+      await fetch('/api/issues/bulk', {
+        method: 'DELETE',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issueIds, actor }),
+      });
+    } catch {}
   }
 
   public async broadcastClearAllTickets(actor: string) {
-    this.send({
-      type: 'tickets:clear',
-      actor,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'tickets:clear',
+        actor,
+      });
+      return;
+    }
+    try {
+      await fetch('/api/issues/all', {
+        method: 'DELETE',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actor }),
+      });
+    } catch {}
   }
 
   public async broadcastResetProduction(actor: string) {
@@ -580,28 +644,59 @@ class RealtimeSyncManager {
   }
 
   public async broadcastCabCreate(activity: CabBusinessActivity, author: string) {
-    this.send({
-      type: 'cab:create',
-      activity,
-      author,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'cab:create',
+        activity,
+        author,
+      });
+      return;
+    }
+    try {
+      await fetch('/api/cab-activities', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activity, author }),
+      });
+    } catch {}
   }
 
   public async broadcastCabUpdate(activity: CabBusinessActivity, author: string, details?: string) {
-    this.send({
-      type: 'cab:update',
-      activity,
-      author,
-      details,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'cab:update',
+        activity,
+        author,
+        details,
+      });
+      return;
+    }
+    try {
+      await fetch(`/api/cab-activities/${encodeURIComponent(activity.id)}`, {
+        method: 'PUT',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activity, author, details }),
+      });
+    } catch {}
   }
 
   public async broadcastCabDelete(activityId: string, author: string) {
-    this.send({
-      type: 'cab:delete',
-      activityId,
-      author,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'cab:delete',
+        activityId,
+        author,
+      });
+      return;
+    }
+    try {
+      await fetch(`/api/cab-activities/${encodeURIComponent(activityId)}?author=${encodeURIComponent(author || '')}`, {
+        method: 'DELETE',
+        keepalive: true,
+      });
+    } catch {}
   }
 
   public async broadcastClearNotifications(actor: string) {

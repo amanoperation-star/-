@@ -345,6 +345,13 @@
   },
   "auditLogs": [
     {
+      "id": "a-1796759795666",
+      "time": "٠٧:٥٦ م",
+      "user": "verifier",
+      "action": "حذف جماعي للتذاكر",
+      "details": "تم حذف 1 تذكرة نهائياً من الخادم والشبكة"
+    },
+    {
       "id": "a-1793028004340",
       "time": "٠٦:٢٠ م",
       "user": "أحمد العتيبي",
@@ -1036,13 +1043,6 @@
       "user": "أحمد العتيبي",
       "action": "مزامنة سحابية شاملة",
       "details": "تم حفظ وتحديث 0 تذكرة و 6 مستخدم و 0 نشاط CAB في Supabase"
-    },
-    {
-      "id": "a-1793027795560",
-      "time": "٠٦:١٦ م",
-      "user": "أحمد العتيبي",
-      "action": "مزامنة سحابية شاملة",
-      "details": "تم حفظ وتحديث 0 تذكرة و 6 مستخدم و 0 نشاط CAB في Supabase"
     }
   ],
   "externalVendors": [
@@ -1102,6 +1102,8 @@
     "activePreset": "standard"
   },
   "cabActivities": [],
+  "managedIssues": [],
+  "savedPresentations": [],
   "supabaseConfig": {
     "url": "https://jdwgkaxhmuywetnpdhqt.supabase.co",
     "key": "sb_publishable_5WAZhnB_h-tAZrzT56rhgQ_WeANxqJD",

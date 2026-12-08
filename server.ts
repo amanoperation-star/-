@@ -52,6 +52,8 @@ let state: {
   externalVendors: any[];
   slaSettings: any;
   cabActivities: any[];
+  managedIssues: any[];
+  savedPresentations: any[];
   supabaseConfig: any;
   deletedIssueIds?: string[];
   notifications?: any[];
@@ -68,6 +70,8 @@ let state: {
   externalVendors: [],
   slaSettings: null,
   cabActivities: [],
+  managedIssues: [],
+  savedPresentations: [],
   supabaseConfig: DEFAULT_SUPABASE_CONFIG,
   deletedIssueIds: [],
   notifications: [],
@@ -237,6 +241,12 @@ const loadDatabase = () => {
   if (!Array.isArray(state.notifications)) {
     state.notifications = [];
   }
+  if (!Array.isArray(state.managedIssues)) {
+    state.managedIssues = [];
+  }
+  if (!Array.isArray(state.savedPresentations)) {
+    state.savedPresentations = [];
+  }
   if (state.supabaseConfig && state.supabaseConfig.url && state.supabaseConfig.url.includes('supabase.co')) {
     // preserve supabase config
   } else {
@@ -246,13 +256,21 @@ const loadDatabase = () => {
   console.log(`[Database] Loaded ${state.issues?.length || 0} tickets, ${state.users?.length || 0} users, ${state.externalVendors?.length || 0} external vendors, ${state.notifications?.length || 0} notifications, Supabase: ${state.supabaseConfig ? 'configured' : 'none'} from disk.`);
 };
 
-// Debounced save to disk using atomic rename
+// Immediate or debounced atomic save to disk
 let saveTimeout: NodeJS.Timeout | null = null;
-const saveDatabase = () => {
-  if (saveTimeout) clearTimeout(saveTimeout);
-  saveTimeout = setTimeout(() => {
+const saveDatabase = (immediate = true) => {
+  if (saveTimeout) {
+    clearTimeout(saveTimeout);
+    saveTimeout = null;
+  }
+  if (immediate) {
     performAtomicSave();
-  }, 250);
+  } else {
+    saveTimeout = setTimeout(() => {
+      saveTimeout = null;
+      performAtomicSave();
+    }, 100);
+  }
 };
 
 // Immediate flush on shutdown
@@ -497,11 +515,8 @@ async function syncWithSupabase(force = false) {
         const validRows = issuesData.filter((row: any) => !deletedSet.has(row.id));
 
         if (validRows.length === 0) {
-          if (state.isSeeded || (state.issues && state.issues.length > 0)) {
-            state.issues = [];
-            state.isSeeded = true;
-            changed = true;
-          }
+          // Do not wipe locally stored tickets if Supabase happens to return an empty table
+          if (!state.issues) state.issues = [];
         } else {
           state.issues = validRows.map((row: any) => {
             const existing = (state.issues || []).find((i: any) => i.id === row.id);
@@ -709,6 +724,7 @@ syncWithSupabase(true).catch(() => {});
 // Express app setup
 const app = express();
 app.use(express.json({ limit: '20mb' }));
+app.use(express.text({ type: 'text/plain', limit: '20mb' }));
 app.get('/favicon.ico', (_req, res) => res.status(204).end());
 
 // Active team members presence & ticket collision tracking
@@ -992,6 +1008,12 @@ app.post('/api/init-seed', (req, res) => {
     if (Array.isArray(initialData.cabActivities) && initialData.cabActivities.length > 0) {
       state.cabActivities = initialData.cabActivities;
     }
+    if (Array.isArray(initialData.managedIssues) && initialData.managedIssues.length > 0) {
+      state.managedIssues = initialData.managedIssues;
+    }
+    if (Array.isArray(initialData.savedPresentations) && initialData.savedPresentations.length > 0) {
+      state.savedPresentations = initialData.savedPresentations;
+    }
     if (initialData.supabaseConfig && !state.supabaseConfig) {
       state.supabaseConfig = initialData.supabaseConfig;
     }
@@ -1002,6 +1024,14 @@ app.post('/api/init-seed', (req, res) => {
     let changed = false;
     if ((!state.cabActivities || state.cabActivities.length === 0) && Array.isArray(initialData.cabActivities) && initialData.cabActivities.length > 0) {
       state.cabActivities = initialData.cabActivities;
+      changed = true;
+    }
+    if ((!state.managedIssues || state.managedIssues.length === 0) && Array.isArray(initialData.managedIssues) && initialData.managedIssues.length > 0) {
+      state.managedIssues = initialData.managedIssues;
+      changed = true;
+    }
+    if ((!state.savedPresentations || state.savedPresentations.length === 0) && Array.isArray(initialData.savedPresentations) && initialData.savedPresentations.length > 0) {
+      state.savedPresentations = initialData.savedPresentations;
       changed = true;
     }
     if (!state.supabaseConfig && initialData.supabaseConfig) {
@@ -1147,40 +1177,7 @@ app.post('/api/issues/:id/comments', (req, res) => {
   }
 });
 
-// API: Delete a single ticket
-app.delete('/api/issues/:id', (req, res) => {
-  const { id } = req.params;
-  const { actor } = req.query;
-
-  if (!state.deletedIssueIds) state.deletedIssueIds = [];
-  if (!state.deletedIssueIds.includes(id)) state.deletedIssueIds.push(id);
-
-  state.issues = (state.issues || []).filter((i) => i.id !== id);
-  state.isSeeded = true;
-
-  const newLog = {
-    id: `a-${Date.now()}`,
-    time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
-    user: (actor as string) || 'مدير النظام',
-    action: 'حذف تذكرة',
-    details: `تم حذف التذكرة ${id} من الخادم المركزي`,
-  };
-  state.auditLogs = [newLog, ...(state.auditLogs || []).slice(0, 99)];
-
-  saveDatabase();
-  deleteIssuesFromSupabase([id]).catch(() => {});
-  pushSystemStoreToSupabase('deleted_issue_ids', state.deletedIssueIds).catch(() => {});
-
-  broadcast({
-    type: 'ticket:deleted',
-    issueId: id,
-    actor: actor || 'مدير النظام',
-  });
-
-  res.json({ status: 'ok', message: 'Ticket deleted' });
-});
-
-// API: Bulk Delete Tickets
+// API: Bulk Delete Tickets (registered BEFORE :id route so "bulk" is not captured as :id)
 app.delete('/api/issues/bulk', async (req, res) => {
   const { issueIds, actor } = req.body || {};
   if (!Array.isArray(issueIds) || issueIds.length === 0) {
@@ -1211,15 +1208,15 @@ app.delete('/api/issues/bulk', async (req, res) => {
   pushSystemStoreToSupabase('deleted_issue_ids', state.deletedIssueIds).catch(() => {});
 
   broadcast({
-    type: 'state:synced',
-    state,
+    type: 'ticket:bulk_deleted',
+    issueIds,
     actor: actor || 'مدير النظام',
   });
 
   res.json({ status: 'ok', message: `${issueIds.length} tickets deleted successfully` });
 });
 
-// API: Delete ALL Tickets (Complete Reset / Clear)
+// API: Delete ALL Tickets (registered BEFORE :id route so "all" is not captured as :id)
 app.delete('/api/issues/all', async (req, res) => {
   const { actor } = req.body || {};
   const previousCount = state.issues?.length || 0;
@@ -1257,12 +1254,44 @@ app.delete('/api/issues/all', async (req, res) => {
   }
 
   broadcast({
-    type: 'state:synced',
-    state,
+    type: 'tickets:cleared',
     actor: actor || 'مدير النظام',
   });
 
   res.json({ status: 'ok', message: 'All tickets wiped successfully' });
+});
+
+// API: Delete a single ticket
+app.delete('/api/issues/:id', (req, res) => {
+  const { id } = req.params;
+  const { actor } = req.query;
+
+  if (!state.deletedIssueIds) state.deletedIssueIds = [];
+  if (!state.deletedIssueIds.includes(id)) state.deletedIssueIds.push(id);
+
+  state.issues = (state.issues || []).filter((i) => i.id !== id);
+  state.isSeeded = true;
+
+  const newLog = {
+    id: `a-${Date.now()}`,
+    time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+    user: (actor as string) || 'مدير النظام',
+    action: 'حذف تذكرة',
+    details: `تم حذف التذكرة ${id} من الخادم المركزي`,
+  };
+  state.auditLogs = [newLog, ...(state.auditLogs || []).slice(0, 99)];
+
+  saveDatabase();
+  deleteIssuesFromSupabase([id]).catch(() => {});
+  pushSystemStoreToSupabase('deleted_issue_ids', state.deletedIssueIds).catch(() => {});
+
+  broadcast({
+    type: 'ticket:deleted',
+    issueId: id,
+    actor: actor || 'مدير النظام',
+  });
+
+  res.json({ status: 'ok', message: 'Ticket deleted' });
 });
 
 // API: Complete Production / Factory Reset (Wipes test data based on custom selected options)
@@ -1357,10 +1386,18 @@ app.post('/api/system/reset-production', async (req, res) => {
   });
 });
 
-// API: Bulk sync / full replace
+// API: Bulk sync / full or partial state persist (supports JSON & sendBeacon text/plain)
 app.post('/api/sync-all', (req, res) => {
-  const payload = req.body;
+  const payload = typeof req.body === 'string' ? safeParseJson(req.body) : req.body;
+  if (!payload || typeof payload !== 'object') {
+    res.status(400).json({ error: 'Invalid sync payload' });
+    return;
+  }
   state.isSeeded = true;
+
+  if (Array.isArray(payload.deletedIssueIds)) {
+    state.deletedIssueIds = payload.deletedIssueIds;
+  }
 
   if (Array.isArray(payload.issues)) {
     const oldIds = (state.issues || []).map((i) => i.id);
@@ -1442,15 +1479,30 @@ app.post('/api/sync-all', (req, res) => {
     }
   }
 
+  if (Array.isArray(payload.managedIssues)) {
+    state.managedIssues = payload.managedIssues;
+  }
+
+  if (Array.isArray(payload.savedPresentations)) {
+    state.savedPresentations = payload.savedPresentations;
+  }
+
+  if (Array.isArray(payload.notifications)) {
+    state.notifications = payload.notifications.slice(0, 50);
+  }
+
   if (payload.supabaseConfig) state.supabaseConfig = payload.supabaseConfig;
 
   saveDatabase();
 
-  broadcast({
-    type: 'state:synced',
-    state,
-    actor: payload.actor || 'مدير النظام',
-  });
+  if (!payload.skipBroadcast) {
+    broadcast({
+      type: 'state:synced',
+      state,
+      senderId: payload.senderId || undefined,
+      actor: payload.actor || 'مدير النظام',
+    });
+  }
 
   res.json({ status: 'ok', message: 'All data synchronized across all devices' });
 });
@@ -1905,6 +1957,7 @@ wss.on('connection', (ws, request) => {
           const { issue, author, location } = data;
           if (issue && issue.id) {
             state.issues = [issue, ...(state.issues || []).filter((i) => i.id !== issue.id)];
+            state.isSeeded = true;
             saveDatabase();
             // Broadcast to all other clients immediately!
             broadcast(
@@ -1924,7 +1977,18 @@ wss.on('connection', (ws, request) => {
         case 'ticket:update': {
           const { issue, actor, changeType, details } = data;
           if (issue && issue.id) {
-            state.issues = (state.issues || []).map((i) => (i.id === issue.id ? { ...i, ...issue } : i));
+            let found = false;
+            state.issues = (state.issues || []).map((i) => {
+              if (i.id === issue.id) {
+                found = true;
+                return { ...i, ...issue };
+              }
+              return i;
+            });
+            if (!found) {
+              state.issues.unshift(issue);
+            }
+            state.isSeeded = true;
             saveDatabase();
             broadcast(
               {
@@ -2095,7 +2159,14 @@ wss.on('connection', (ws, request) => {
 
         case 'tickets:clear': {
           const { actor } = data;
+          if (!state.deletedIssueIds) state.deletedIssueIds = [];
+          (state.issues || []).forEach((i: any) => {
+            if (i?.id && !state.deletedIssueIds!.includes(i.id)) {
+              state.deletedIssueIds!.push(i.id);
+            }
+          });
           state.issues = [];
+          state.isSeeded = true;
           saveDatabase();
           broadcast(
             {

@@ -53,6 +53,7 @@ import {
   Calendar,
   Paperclip,
   BarChart3,
+  Edit3,
 } from 'lucide-react';
 import { AppUser, CategoryRule, SoundSettings, SupabaseConfig, AuditLog, Issue, Priority, GeneralSettings, SystemBackupData, ExternalVendor, CabBusinessActivity } from '../types';
 import { SyncConnectionStatus, ActiveUserPresence } from '../utils/realtimeSync';
@@ -73,6 +74,7 @@ import { EmployeeLoginHistoryTab } from './EmployeeLoginHistoryTab';
 interface AdminViewProps {
   users: AppUser[];
   onAddUser: (user: Omit<AppUser, 'id'>) => void;
+  onUpdateUser?: (userId: string, updates: Partial<AppUser>) => void;
   onDeleteUser: (userId: string) => void;
   onUpdateUserPermissions: (userId: string, permissions: string[]) => void;
   onUpdateUserPassword: (userId: string, newPassword: string) => void;
@@ -122,6 +124,7 @@ interface AdminViewProps {
 export const AdminView: React.FC<AdminViewProps> = ({
   users,
   onAddUser,
+  onUpdateUser,
   onDeleteUser,
   onUpdateUserPermissions,
   onUpdateUserPassword,
@@ -277,6 +280,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [editPasswordInput, setEditPasswordInput] = useState('');
   const [showEditPassword, setShowEditPassword] = useState(false);
 
+  // Edit Full Employee Data Modal
+  const [editingUser, setEditingUser] = useState<AppUser | null>(null);
+  const [editEmpName, setEditEmpName] = useState('');
+  const [editEmpUsername, setEditEmpUsername] = useState('');
+  const [editEmpEmail, setEditEmpEmail] = useState('');
+  const [editEmpDept, setEditEmpDept] = useState('');
+  const [editEmpRole, setEditEmpRole] = useState<'Admin' | 'Supervisor' | 'Agent'>('Agent');
+  const [editEmpAvatar, setEditEmpAvatar] = useState('');
+  const [editEmpPassword, setEditEmpPassword] = useState('');
+  const [showEditEmpPassword, setShowEditEmpPassword] = useState(false);
+  const [editEmpSyncPermsOnRoleChange, setEditEmpSyncPermsOnRoleChange] = useState(true);
+  const [editEmpError, setEditEmpError] = useState('');
+
   // New Canned Response State
   const [newCannedInput, setNewCannedInput] = useState('');
 
@@ -376,6 +392,75 @@ export const AdminView: React.FC<AdminViewProps> = ({
       onUpdateUserPassword(passwordModalUser.id, editPasswordInput.trim());
     }
     setPasswordModalUser(null);
+  };
+
+  const handleOpenEditUser = (u: AppUser) => {
+    setEditingUser(u);
+    setEditEmpName(u.name || '');
+    setEditEmpUsername(u.username || '');
+    setEditEmpEmail(u.email || '');
+    setEditEmpDept(u.department || '');
+    setEditEmpRole(u.role);
+    setEditEmpAvatar(u.avatar || u.name?.trim().charAt(0) || 'م');
+    setEditEmpPassword('');
+    setShowEditEmpPassword(false);
+    setEditEmpSyncPermsOnRoleChange(true);
+    setEditEmpError('');
+  };
+
+  const handleSaveEditUser = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+
+    const trimmedName = editEmpName.trim();
+    const trimmedUsername = editEmpUsername.trim();
+    const trimmedEmail = editEmpEmail.trim();
+    const trimmedDept = editEmpDept.trim() || 'الدعم الفني والعمليات';
+    const trimmedAvatar = editEmpAvatar.trim() || trimmedName.charAt(0);
+    const trimmedPassword = editEmpPassword.trim();
+
+    if (!trimmedName || !trimmedUsername || !trimmedEmail) {
+      setEditEmpError('يرجى تعبئة الاسم الكامل، اسم المستخدم، والبريد الإلكتروني.');
+      return;
+    }
+
+    const duplicateUsername = users.some(
+      (u) => u.id !== editingUser.id && u.username.trim().toLowerCase() === trimmedUsername.toLowerCase()
+    );
+    if (duplicateUsername) {
+      setEditEmpError('اسم المستخدم مسجل مسبقاً لموظف آخر، يرجى اختيار اسم مستخدم مختلف.');
+      return;
+    }
+
+    const duplicateEmail = users.some(
+      (u) => u.id !== editingUser.id && u.email.trim().toLowerCase() === trimmedEmail.toLowerCase()
+    );
+    if (duplicateEmail) {
+      setEditEmpError('البريد الإلكتروني مسجل مسبقاً لموظف آخر.');
+      return;
+    }
+
+    const updates: Partial<AppUser> = {
+      name: trimmedName,
+      username: trimmedUsername,
+      email: trimmedEmail,
+      department: trimmedDept,
+      role: editEmpRole,
+      avatar: trimmedAvatar,
+    };
+
+    if (trimmedPassword) {
+      updates.password = trimmedPassword;
+    }
+
+    if (editEmpSyncPermsOnRoleChange && editEmpRole !== editingUser.role) {
+      updates.permissions = getDefaultPermissionsForRole(editEmpRole);
+    }
+
+    if (onUpdateUser) {
+      onUpdateUser(editingUser.id, updates);
+    }
+    setEditingUser(null);
   };
 
   // Layout mode: 'sidebar' (default enterprise split) vs 'ribbon' (top cards deck)
@@ -1066,23 +1151,34 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </button>
                     </td>
                     <td className="p-3.5 text-center">
-                      {users.length > 1 && (
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            setConfirmState({
-                              title: `حذف الحساب (${u.name})`,
-                              message: `هل أنت متأكد من حذف الحساب (${u.name}) نهائياً؟`,
-                              confirmLabel: 'حذف الحساب',
-                              onConfirm: () => onDeleteUser(u.id),
-                            });
-                          }}
-                          className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
-                          title="حذف الحساب"
+                          onClick={() => handleOpenEditUser(u)}
+                          className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-300 rounded-xl text-[11px] font-bold border border-indigo-200 dark:border-indigo-800 transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                          title="تعديل بيانات الموظف"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>تعديل</span>
                         </button>
-                      )}
+                        {users.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmState({
+                                title: `حذف الحساب (${u.name})`,
+                                message: `هل أنت متأكد من حذف الحساب (${u.name}) نهائياً؟`,
+                                confirmLabel: 'حذف الحساب',
+                                onConfirm: () => onDeleteUser(u.id),
+                              });
+                            }}
+                            className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
+                            title="حذف الحساب"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -3003,6 +3099,201 @@ create policy "Allow all on system_cloud_store" on system_cloud_store for all us
                 >
                   <Check className="w-4 h-4" />
                   <span>تحديث كلمة المرور</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Full Employee Data Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-xl rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col animate-fadeIn">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-sm shadow">
+                  {editEmpAvatar.trim() || editEmpName.trim().charAt(0) || editingUser.avatar}
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                    تعديل بيانات الموظف: {editingUser.name}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    تحديث الاسم، اسم المستخدم، البريد، القسم، الدور الوظيفي أو كلمة المرور
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="w-8 h-8 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditUser} className="space-y-4 overflow-y-auto pr-1 flex-grow">
+              {editEmpError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 font-bold text-[11px] flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{editEmpError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">الاسم الكامل</label>
+                  <input
+                    type="text"
+                    required
+                    value={editEmpName}
+                    onChange={(e) => {
+                      setEditEmpName(e.target.value);
+                      if (editEmpError) setEditEmpError('');
+                    }}
+                    placeholder="مثال: سارة خالد"
+                    className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">اسم المستخدم للدخول (Username)</label>
+                  <input
+                    type="text"
+                    required
+                    value={editEmpUsername}
+                    onChange={(e) => {
+                      setEditEmpUsername(e.target.value);
+                      if (editEmpError) setEditEmpError('');
+                    }}
+                    placeholder="مثال: agent2"
+                    className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">البريد الإلكتروني</label>
+                  <input
+                    type="email"
+                    required
+                    value={editEmpEmail}
+                    onChange={(e) => {
+                      setEditEmpEmail(e.target.value);
+                      if (editEmpError) setEditEmpError('');
+                    }}
+                    placeholder="user@company.com"
+                    className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">القسم أو الفريق الفني</label>
+                  <input
+                    type="text"
+                    value={editEmpDept}
+                    onChange={(e) => setEditEmpDept(e.target.value)}
+                    placeholder="الدعم الفني والعمليات"
+                    className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">الرمز التعريفي (Avatar)</label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={editEmpAvatar}
+                    onChange={(e) => setEditEmpAvatar(e.target.value)}
+                    placeholder="حرف أو رمز"
+                    className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-bold text-center focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">كلمة المرور الجديدة (اختياري)</label>
+                  <div className="relative">
+                    <input
+                      type={showEditEmpPassword ? 'text' : 'password'}
+                      value={editEmpPassword}
+                      onChange={(e) => setEditEmpPassword(e.target.value)}
+                      placeholder="اتركها فارغة بدون تغيير"
+                      className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 pl-24 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500 text-xs"
+                    />
+                    <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowEditEmpPassword(!showEditEmpPassword)}
+                        className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
+                        title={showEditEmpPassword ? 'إخفاء' : 'إظهار'}
+                      >
+                        {showEditEmpPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rand = 'Emp@' + Math.floor(1000 + Math.random() * 9000);
+                          setEditEmpPassword(rand);
+                          setShowEditEmpPassword(true);
+                        }}
+                        className="px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 rounded text-[10px] font-bold transition cursor-pointer"
+                        title="توليد كلمة سر عشوائية"
+                      >
+                        توليد 🎲
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <label className="block text-slate-700 dark:text-slate-300 font-bold">
+                  الدور الوظيفي الأساسي (Role):
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { role: 'Agent' as const, label: 'موظف دعم (Agent)', desc: 'صلاحيات تشغيلية للتذاكر' },
+                    { role: 'Supervisor' as const, label: 'مشرف (Supervisor)', desc: 'متابعة وإشراف وتقارير' },
+                    { role: 'Admin' as const, label: 'مدير نظام (Admin)', desc: 'كامل الصلاحيات والإدارة' },
+                  ].map((item) => (
+                    <button
+                      key={item.role}
+                      type="button"
+                      onClick={() => setEditEmpRole(item.role)}
+                      className={`p-2.5 rounded-xl border text-right transition flex flex-col justify-between cursor-pointer ${
+                        editEmpRole === item.role
+                          ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 dark:border-indigo-400 text-indigo-900 dark:text-indigo-200 ring-1 ring-indigo-500'
+                          : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className="font-bold text-xs block">{item.label}</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">{item.desc}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {editEmpRole !== editingUser.role && (
+                  <label className="flex items-center gap-2 pt-1 text-[11px] text-amber-700 dark:text-amber-300 font-semibold cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={editEmpSyncPermsOnRoleChange}
+                      onChange={(e) => setEditEmpSyncPermsOnRoleChange(e.target.checked)}
+                      className="rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>تحديث الصلاحيات الافتراضية تلقائياً لتناسب الدور الجديد ({editEmpRole})</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold transition shadow flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>حفظ التعديلات</span>
                 </button>
               </div>
             </form>

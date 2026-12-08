@@ -469,14 +469,14 @@ export default function App() {
   }, [savedPresentations]);
 
   const handleSavePresentation = (record: SavedPresentationRecord) => {
-    const exists = savedPresentations.some((p) => p.id === record.id);
-    setSavedPresentations((prev) => {
-      const already = prev.some((p) => p.id === record.id);
-      if (already) {
-        return prev.map((p) => (p.id === record.id ? record : p));
-      }
-      return [record, ...prev];
-    });
+    const exists = savedPresentationsRef.current.some((p) => p.id === record.id);
+    const next = exists
+      ? savedPresentationsRef.current.map((p) => (p.id === record.id ? record : p))
+      : [record, ...savedPresentationsRef.current];
+    savedPresentationsRef.current = next;
+    setSavedPresentations(next);
+    try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ savedPresentations: next });
     addAuditLog(exists ? 'تحديث عرض تقديمي' : 'إنشاء عرض تقديمي', `حفظ العرض "${record.title}" في مركز العروض التقديمية`);
     addNotification(
       exists ? 'تحديث العرض التقديمي 📊' : 'إنشاء وحفظ عرض تقديمي 📊',
@@ -487,8 +487,12 @@ export default function App() {
   };
 
   const handleDeletePresentation = (id: string) => {
-    const target = savedPresentations.find((p) => p.id === id);
-    setSavedPresentations((prev) => prev.filter((p) => p.id !== id));
+    const target = savedPresentationsRef.current.find((p) => p.id === id);
+    const next = savedPresentationsRef.current.filter((p) => p.id !== id);
+    savedPresentationsRef.current = next;
+    setSavedPresentations(next);
+    try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ savedPresentations: next });
     addAuditLog('حذف عرض تقديمي', `تم حذف العرض "${target?.title || id}" من مركز العروض`);
     addNotification(
       'حذف عرض تقديمي 🗑️',
@@ -498,7 +502,7 @@ export default function App() {
     );
   };
   const [adminSubTab, setAdminSubTab] = useState<'general' | 'backup' | 'users' | 'login_history' | 'tags' | 'audio' | 'reports' | 'categories' | 'canned' | 'supabase' | 'csat' | 'audit'>('general');
-  const [initialFilterStatus, setInitialFilterStatus] = useState<string>('Open');
+  const [initialFilterStatus, setInitialFilterStatus] = useState<string>('ALL');
 
   // Issue Management (Excel Import & History) State
   const [managedIssues, setManagedIssues] = useState<ManagedIssue[]>(() => {
@@ -519,7 +523,11 @@ export default function App() {
   }, [managedIssues]);
 
   const handleAddManagedIssue = (issue: ManagedIssue) => {
-    setManagedIssues(prev => [issue, ...prev]);
+    const next = [issue, ...managedIssuesRef.current];
+    managedIssuesRef.current = next;
+    setManagedIssues(next);
+    try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ managedIssues: next });
     addAuditLog('إضافة بند إدارة مشاكل', `إضافة "${issue.serviceName}" في سجل إدارة المشاكل`);
     addNotification(
       'إضافة بند في إدارة المشاكل 📋',
@@ -530,7 +538,11 @@ export default function App() {
   };
 
   const handleUpdateManagedIssue = (updated: ManagedIssue) => {
-    setManagedIssues(prev => prev.map(i => i.id === updated.id ? updated : i));
+    const next = managedIssuesRef.current.map(i => i.id === updated.id ? updated : i);
+    managedIssuesRef.current = next;
+    setManagedIssues(next);
+    try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ managedIssues: next });
     addAuditLog('تحديث بند إدارة مشاكل', `تحديث "${updated.serviceName}" (${updated.status})`);
     addNotification(
       'تحديث إدارة المشاكل 🔄',
@@ -541,28 +553,29 @@ export default function App() {
   };
 
   const handleImportManagedExcel = (imported: Partial<ManagedIssue>[]) => {
-    setManagedIssues(prev => {
-      let copy = [...prev];
-      imported.forEach(imp => {
-        const existingIdx = copy.findIndex(
-          c => c.serviceName.toLowerCase() === imp.serviceName?.toLowerCase() &&
-               c.description.toLowerCase() === imp.description?.toLowerCase()
-        );
-        if (existingIdx >= 0) {
-          const old = copy[existingIdx];
-          const mergedHistory = [...(imp.history || []), ...old.history];
-          copy[existingIdx] = {
-            ...old,
-            ...imp,
-            id: old.id,
-            history: mergedHistory
-          } as ManagedIssue;
-        } else {
-          copy.unshift(imp as ManagedIssue);
-        }
-      });
-      return copy;
+    let copy = [...managedIssuesRef.current];
+    imported.forEach(imp => {
+      const existingIdx = copy.findIndex(
+        c => c.serviceName.toLowerCase() === imp.serviceName?.toLowerCase() &&
+             c.description.toLowerCase() === imp.description?.toLowerCase()
+      );
+      if (existingIdx >= 0) {
+        const old = copy[existingIdx];
+        const mergedHistory = [...(imp.history || []), ...old.history];
+        copy[existingIdx] = {
+          ...old,
+          ...imp,
+          id: old.id,
+          history: mergedHistory
+        } as ManagedIssue;
+      } else {
+        copy.unshift(imp as ManagedIssue);
+      }
     });
+    managedIssuesRef.current = copy;
+    setManagedIssues(copy);
+    try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(copy)); } catch {}
+    syncFullStateToServer({ managedIssues: copy });
     addAuditLog('استيراد شيت إدارة المشاكل', `تم استيراد ${imported.length} سجل إلى إدارة المشاكل`);
     addNotification(
       'استيراد شيت إدارة المشاكل 📊',
@@ -573,7 +586,10 @@ export default function App() {
   };
 
   const handleClearAllManaged = () => {
+    managedIssuesRef.current = [];
     setManagedIssues([]);
+    try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', '[]'); } catch {}
+    syncFullStateToServer({ managedIssues: [] });
     addAuditLog('تفريغ إدارة المشاكل', 'تم مسح كافة سجلات إدارة المشاكل');
     addNotification(
       'تفريغ سجل إدارة المشاكل 🗑️',
@@ -584,8 +600,12 @@ export default function App() {
   };
 
   const handleDeleteManagedIssue = (id: string) => {
-    const target = managedIssues.find((i) => i.id === id);
-    setManagedIssues(prev => prev.filter(i => i.id !== id));
+    const target = managedIssuesRef.current.find((i) => i.id === id);
+    const next = managedIssuesRef.current.filter(i => i.id !== id);
+    managedIssuesRef.current = next;
+    setManagedIssues(next);
+    try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ managedIssues: next });
     addAuditLog('حذف بند إدارة مشاكل', `تم حذف "${target?.serviceName || id}"`);
     addNotification(
       'حذف سجل إدارة المشاكل 🗑️',
@@ -650,24 +670,33 @@ export default function App() {
   }, [cabActivities]);
 
   const handleAddCabActivity = (act: CabBusinessActivity) => {
-    setCabActivities((prev) => [act, ...prev]);
+    const next = [act, ...cabActivities];
+    setCabActivities(next);
+    try { localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(next)); } catch {}
     realtimeHub.broadcast('cab:created', { activity: act }, currentUser.name);
+    syncFullStateToServer({ cabActivities: next });
     upsertSingleCabActivityToSupabase(act);
     addAuditLog('إضافة نشاط CAB', `تم تسجيل نشاط التغيير ${act.id} (${act.activityName}) ومزامنته سحابياً`);
     addNotification('نشاط تغيير CAB جديد 📋', `تم تسجيل نشاط التغيير ${act.id} (${act.activityName})`, undefined, 'success');
   };
 
   const handleUpdateCabActivity = (act: CabBusinessActivity) => {
-    setCabActivities((prev) => prev.map((a) => (a.id === act.id ? act : a)));
+    const next = cabActivities.map((a) => (a.id === act.id ? act : a));
+    setCabActivities(next);
+    try { localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(next)); } catch {}
     realtimeHub.broadcast('cab:updated', { activity: act, details: `تحديث نشاط ${act.id}` }, currentUser.name);
+    syncFullStateToServer({ cabActivities: next });
     upsertSingleCabActivityToSupabase(act);
     addAuditLog('تعديل نشاط CAB', `تم تحديث نشاط التغيير ${act.id}`);
     addNotification('تحديث نشاط CAB 🔄', `تم تحديث بيانات نشاط التغيير ${act.id}`, undefined, 'info');
   };
 
   const handleDeleteCabActivity = (id: string) => {
-    setCabActivities((prev) => prev.filter((a) => a.id !== id));
+    const next = cabActivities.filter((a) => a.id !== id);
+    setCabActivities(next);
+    try { localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(next)); } catch {}
     realtimeHub.broadcast('cab:deleted', { activityId: id }, currentUser.name);
+    syncFullStateToServer({ cabActivities: next });
     deleteSingleCabActivityFromSupabase(id);
     addAuditLog('حذف نشاط CAB', `تم حذف نشاط التغيير ${id}`);
     addNotification('حذف نشاط CAB 🗑️', `تم حذف نشاط التغيير ${id}`, undefined, 'warning');
@@ -923,6 +952,7 @@ export default function App() {
   ).length;
 
   const isHydratedRef = useRef(false);
+  const hasAppliedInitialServerStateRef = useRef(false);
   const deletedIssueIdsRef = useRef<Set<string>>((() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_DELETED_ISSUE_IDS');
@@ -936,6 +966,10 @@ export default function App() {
 
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
+  const issuesRef = useRef(issues);
+  issuesRef.current = issues;
+  const usersRef = useRef(users);
+  usersRef.current = users;
   const tagsRef = useRef(tags);
   tagsRef.current = tags;
   const cannedResponsesRef = useRef(cannedResponses);
@@ -950,10 +984,250 @@ export default function App() {
   externalVendorsRef.current = externalVendors;
   const slaSettingsRef = useRef(slaSettings);
   slaSettingsRef.current = slaSettings;
+  const cabActivitiesRef = useRef(cabActivities);
+  cabActivitiesRef.current = cabActivities;
+  const managedIssuesRef = useRef(managedIssues);
+  managedIssuesRef.current = managedIssues;
+  const savedPresentationsRef = useRef(savedPresentations);
+  savedPresentationsRef.current = savedPresentations;
+  const notificationsRef = useRef(notifications);
+  notificationsRef.current = notifications;
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
   const detailIssueRef = useRef(detailIssue);
   detailIssueRef.current = detailIssue;
+  const isApplyingServerStateRef = useRef(false);
+
+  const buildFullSyncPayload = (overrides: Record<string, any> = {}) => ({
+    issues: overrides.issues ?? issuesRef.current,
+    users: overrides.users ?? usersRef.current,
+    categories: overrides.categories ?? categoriesRef.current,
+    tags: overrides.tags ?? tagsRef.current,
+    cannedResponses: overrides.cannedResponses ?? cannedResponsesRef.current,
+    generalSettings: overrides.generalSettings ?? generalSettingsRef.current,
+    soundSettings: overrides.soundSettings ?? soundSettingsRef.current,
+    auditLogs: (overrides.auditLogs ?? auditLogsRef.current).slice(0, 100),
+    externalVendors: overrides.externalVendors ?? externalVendorsRef.current,
+    slaSettings: overrides.slaSettings ?? slaSettingsRef.current,
+    cabActivities: overrides.cabActivities ?? cabActivitiesRef.current,
+    managedIssues: overrides.managedIssues ?? managedIssuesRef.current,
+    savedPresentations: overrides.savedPresentations ?? savedPresentationsRef.current,
+    deletedIssueIds: Array.from(deletedIssueIdsRef.current),
+    notifications: (overrides.notifications ?? notificationsRef.current).slice(0, 50),
+    senderId: realtimeHub.getClientInstanceId(),
+    actor: currentUserRef.current?.name || 'عضو في الفريق',
+  });
+
+  const syncFullStateToServer = async (overrides: Record<string, any> = {}) => {
+    try {
+      localStorage.setItem(STORAGE_KEY + '_PENDING_SYNC', '1');
+    } catch {}
+    try {
+      const payload = buildFullSyncPayload(overrides);
+      const res = await fetch('/api/sync-all', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        try {
+          localStorage.removeItem(STORAGE_KEY + '_PENDING_SYNC');
+        } catch {}
+      }
+    } catch {
+      // Keep _PENDING_SYNC flag so next open/sync retries automatically
+    }
+  };
+
+  const applyAuthoritativeServerState = (serverState: any, senderId?: string) => {
+    if (!serverState) return;
+    if (senderId && senderId === realtimeHub.getClientInstanceId()) {
+      hasAppliedInitialServerStateRef.current = true;
+      isHydratedRef.current = true;
+      return;
+    }
+
+    isApplyingServerStateRef.current = true;
+    try {
+      let hasPendingLocal = false;
+      try {
+        hasPendingLocal = localStorage.getItem(STORAGE_KEY + '_PENDING_SYNC') === '1';
+      } catch {}
+
+      if (Array.isArray(serverState.deletedIssueIds)) {
+        serverState.deletedIssueIds.forEach((id: string) => deletedIssueIdsRef.current.add(id));
+        try {
+          localStorage.setItem(
+            STORAGE_KEY + '_DELETED_ISSUE_IDS',
+            JSON.stringify(Array.from(deletedIssueIdsRef.current))
+          );
+        } catch {}
+      }
+
+      // If this browser closed with unconfirmed local changes (_PENDING_SYNC === '1') before initial sync,
+      // merge tickets cleanly and push all unconfirmed local state back to the server instead of reverting them.
+      const preserveLocalPending = !hasAppliedInitialServerStateRef.current && hasPendingLocal;
+
+      if (Array.isArray(serverState.notifications)) {
+        serverState.notifications.forEach((n: any) => {
+          if (n?.id && String(n.id).startsWith('alert-')) {
+            seenTeamAlertIdsRef.current.add(n.id);
+          }
+        });
+        if (!preserveLocalPending || serverState.notifications.length > 0) {
+          notificationsRef.current = serverState.notifications;
+          setNotifications(serverState.notifications);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_NOTIFICATIONS', JSON.stringify(serverState.notifications));
+          } catch {}
+        }
+      }
+
+      if (!isSupabaseSyncActive() && Array.isArray(serverState.issues)) {
+        const serverValid = serverState.issues.filter((i: any) => !deletedIssueIdsRef.current.has(i.id));
+        const localValid = (issuesRef.current || []).filter((i: any) => !deletedIssueIdsRef.current.has(i.id));
+
+        if (serverState.isSeeded === false && serverValid.length === 0 && localValid.length > 0) {
+          syncFullStateToServer({ issues: localValid });
+        } else if (preserveLocalPending && localValid.length > 0) {
+          const mergedMap = new Map<string, Issue>();
+          serverValid.forEach((item: Issue) => mergedMap.set(item.id, item));
+          localValid.forEach((item: Issue) => mergedMap.set(item.id, item));
+          const mergedIssues = Array.from(mergedMap.values());
+          issuesRef.current = mergedIssues;
+          setIssues(mergedIssues);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(mergedIssues));
+          } catch {}
+          syncFullStateToServer({ issues: mergedIssues });
+        } else if (!preserveLocalPending) {
+          issuesRef.current = serverValid;
+          setIssues(serverValid);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(serverValid));
+          } catch {}
+        }
+      }
+
+      if (!preserveLocalPending) {
+        if (Array.isArray(serverState.categories) && serverState.categories.length > 0) {
+          categoriesRef.current = serverState.categories;
+          setCategories(serverState.categories);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_CATEGORIES', JSON.stringify(serverState.categories));
+          } catch {}
+        }
+        if (Array.isArray(serverState.users) && serverState.users.length > 0) {
+          usersRef.current = serverState.users;
+          setUsers(serverState.users);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(serverState.users));
+          } catch {}
+          const updatedSelf = serverState.users.find((u: AppUser) => u.id === currentUserRef.current?.id);
+          if (updatedSelf) {
+            setCurrentUser(updatedSelf);
+          }
+        }
+        if (Array.isArray(serverState.tags) && serverState.tags.length > 0) {
+          tagsRef.current = serverState.tags;
+          setTags(serverState.tags);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_TAGS', JSON.stringify(serverState.tags));
+          } catch {}
+        }
+        if (Array.isArray(serverState.cannedResponses) && serverState.cannedResponses.length > 0) {
+          cannedResponsesRef.current = serverState.cannedResponses;
+          setCannedResponses(serverState.cannedResponses);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_CANNED', JSON.stringify(serverState.cannedResponses));
+          } catch {}
+        }
+        if (serverState.generalSettings) {
+          generalSettingsRef.current = serverState.generalSettings;
+          setGeneralSettings(serverState.generalSettings);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(serverState.generalSettings));
+          } catch {}
+        }
+        if (serverState.soundSettings) {
+          soundSettingsRef.current = serverState.soundSettings;
+          setSoundSettings(serverState.soundSettings);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_SOUND', JSON.stringify(serverState.soundSettings));
+          } catch {}
+        }
+        if (Array.isArray(serverState.auditLogs) && serverState.auditLogs.length > 0) {
+          auditLogsRef.current = serverState.auditLogs;
+          setAuditLogs(serverState.auditLogs);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_AUDIT', JSON.stringify(serverState.auditLogs));
+          } catch {}
+        }
+        if (Array.isArray(serverState.cabActivities)) {
+          if (hasAppliedInitialServerStateRef.current || serverState.cabActivities.length > 0 || serverState.isSeeded) {
+            cabActivitiesRef.current = serverState.cabActivities;
+            setCabActivities(serverState.cabActivities);
+            try {
+              localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(serverState.cabActivities));
+            } catch {}
+          }
+        }
+        if (Array.isArray(serverState.externalVendors)) {
+          externalVendorsRef.current = serverState.externalVendors;
+          setExternalVendors(serverState.externalVendors);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(serverState.externalVendors));
+          } catch {}
+        }
+        if (serverState.slaSettings) {
+          slaSettingsRef.current = serverState.slaSettings;
+          setSlaSettings(serverState.slaSettings);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(serverState.slaSettings));
+          } catch {}
+        }
+        if (Array.isArray(serverState.managedIssues) && serverState.managedIssues.length > 0) {
+          managedIssuesRef.current = serverState.managedIssues;
+          setManagedIssues(serverState.managedIssues);
+          try {
+            localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(serverState.managedIssues));
+          } catch {}
+        }
+        if (Array.isArray(serverState.savedPresentations) && serverState.savedPresentations.length > 0) {
+          savedPresentationsRef.current = serverState.savedPresentations;
+          setSavedPresentations(serverState.savedPresentations);
+          try {
+            localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(serverState.savedPresentations));
+          } catch {}
+        }
+      } else {
+        // Flush all unconfirmed local state immediately to server
+        syncFullStateToServer();
+      }
+
+      if (serverState.supabaseConfig && serverState.supabaseConfig.url) {
+        const oldUrl = supabaseConfigRef.current?.url;
+        const oldKey = supabaseConfigRef.current?.key;
+        setSupabaseConfig(serverState.supabaseConfig);
+        try {
+          localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(serverState.supabaseConfig));
+        } catch {}
+        if (serverState.supabaseConfig.url !== oldUrl || serverState.supabaseConfig.key !== oldKey) {
+          setTimeout(() => {
+            window.location.reload();
+          }, 500);
+        }
+      }
+
+      hasAppliedInitialServerStateRef.current = true;
+      isHydratedRef.current = true;
+    } finally {
+      setTimeout(() => {
+        isApplyingServerStateRef.current = false;
+      }, 0);
+    }
+  };
 
   const saveDeletedIssueIds = (idsSet: Set<string>) => {
     try {
@@ -978,7 +1252,7 @@ export default function App() {
     }
   };
 
-  // Save to LocalStorage safely
+  // Save ALL core states to LocalStorage synchronously on every change
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(issues));
@@ -987,12 +1261,56 @@ export default function App() {
     }
   }, [issues]);
 
-  // Continuous Supabase Auto-Save
-  // Automatically persists ANY update to Supabase tables without manual intervention
   useEffect(() => {
-    if (!isHydratedRef.current) return;
+    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(users)); } catch {}
+  }, [users]);
 
-    const timer = setTimeout(async () => {
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY + '_CATEGORIES', JSON.stringify(categories)); } catch {}
+  }, [categories]);
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY + '_TAGS', JSON.stringify(tags)); } catch {}
+  }, [tags]);
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY + '_CANNED', JSON.stringify(cannedResponses)); } catch {}
+  }, [cannedResponses]);
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(generalSettings)); } catch {}
+  }, [generalSettings]);
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY + '_SOUND', JSON.stringify(soundSettings)); } catch {}
+  }, [soundSettings]);
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY + '_AUDIT', JSON.stringify(auditLogs.slice(0, 100))); } catch {}
+  }, [auditLogs]);
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(externalVendors)); } catch {}
+  }, [externalVendors]);
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(slaSettings)); } catch {}
+  }, [slaSettings]);
+
+  // Continuous Local Server + Supabase Auto-Save
+  // Guarantees every change across tickets, users, settings, CAB, issue-mgmt & presentations persists on disk before page close
+  useEffect(() => {
+    if (!isHydratedRef.current || isApplyingServerStateRef.current) return;
+
+    try {
+      localStorage.setItem(STORAGE_KEY + '_PENDING_SYNC', '1');
+    } catch {}
+
+    const serverTimer = setTimeout(() => {
+      syncFullStateToServer();
+    }, 300);
+
+    const supabaseTimer = setTimeout(async () => {
       try {
         if (supabaseRef.current && isSupabaseSyncActive()) {
           handleSyncSupabaseNow(true);
@@ -1000,9 +1318,12 @@ export default function App() {
       } catch (err) {
         handleSupabaseFailure(err);
       }
-    }, 1500); // 1500ms debounce to batch rapid changes smoothly and avoid churn
+    }, 1500);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(serverTimer);
+      clearTimeout(supabaseTimer);
+    };
   }, [
     issues,
     users,
@@ -1015,7 +1336,35 @@ export default function App() {
     externalVendors,
     slaSettings,
     cabActivities,
+    managedIssues,
+    savedPresentations,
   ]);
+
+  // Flush any unconfirmed local state immediately via sendBeacon when tab/browser closes or hides
+  useEffect(() => {
+    const flushOnUnload = () => {
+      if (!isHydratedRef.current) return;
+      try {
+        if (localStorage.getItem(STORAGE_KEY + '_PENDING_SYNC') === '1') {
+          const payloadStr = JSON.stringify({ ...buildFullSyncPayload(), skipBroadcast: true });
+          if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+            navigator.sendBeacon('/api/sync-all', new Blob([payloadStr], { type: 'application/json' }));
+          }
+        }
+      } catch {}
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushOnUnload();
+    };
+    window.addEventListener('pagehide', flushOnUnload);
+    window.addEventListener('beforeunload', flushOnUnload);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushOnUnload);
+      window.removeEventListener('beforeunload', flushOnUnload);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
 
   // Initialize Supabase and pull data on load (after verifying reachability via server health)
   useEffect(() => {
@@ -1318,26 +1667,38 @@ export default function App() {
     };
   };
 
-  // Instant Central Cloud Hydration: fetch direct Supabase data immediately on page load
+  // Instant Central Cloud & Local Server Hydration immediately on page load
   useEffect(() => {
     let isMounted = true;
     const hydrateCloudData = async () => {
       try {
+        let shouldSkipSupabase = !isSupabaseUrlReachable(supabaseConfigRef.current?.url);
         try {
           const healthRes = await fetch('/api/health').catch(() => null);
           if (healthRes && healthRes.ok) {
             const health = await healthRes.json().catch(() => null);
             if (health && health.supabaseReachable === false && (!health.supabaseUrl || health.supabaseUrl === supabaseConfigRef.current?.url)) {
               markSupabaseUrlUnreachable(supabaseConfigRef.current?.url);
+              shouldSkipSupabase = true;
               if (isMounted) {
                 setSupabaseConfig((prev) => (prev.connected ? { ...prev, connected: false } : prev));
               }
-              return;
             }
           }
         } catch {}
 
-        if (!isSupabaseUrlReachable(supabaseConfigRef.current?.url)) return;
+        if (shouldSkipSupabase || !isSupabaseUrlReachable(supabaseConfigRef.current?.url)) {
+          if (!hasAppliedInitialServerStateRef.current) {
+            const srvRes = await fetch('/api/state').catch(() => null);
+            if (srvRes && srvRes.ok && isMounted) {
+              const srvData = await srvRes.json().catch(() => null);
+              if (srvData) {
+                applyAuthoritativeServerState(srvData.state || srvData);
+              }
+            }
+          }
+          return;
+        }
 
         const client = supabase;
 
@@ -1373,14 +1734,9 @@ export default function App() {
             }
           } else if (Array.isArray(sbIssuesRes.data)) {
             const validRows = sbIssuesRes.data.filter((row: any) => !deletedIssueIdsRef.current.has(row.id));
-            if (validRows.length === 0) {
-              setIssues([]);
-              try {
-                localStorage.setItem(STORAGE_KEY + '_ISSUES', '[]');
-              } catch {}
-            } else {
+            if (validRows.length > 0) {
               const mappedIssues: Issue[] = validRows.map(mapSingleRowToIssue);
-
+              issuesRef.current = mappedIssues;
               setIssues(mappedIssues);
               try {
                 localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(mappedIssues));
@@ -1402,6 +1758,7 @@ export default function App() {
             permissions: Array.isArray(row.permissions) ? row.permissions : [],
             password: row.password || '123456',
           }));
+          usersRef.current = mappedUsers;
           setUsers(mappedUsers);
           try {
             localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(mappedUsers));
@@ -1434,6 +1791,7 @@ export default function App() {
             auditTrail: row.audit_trail || row.auditTrail || [],
             createdAt: row.created_at || row.createdAt || new Date().toISOString(),
           }));
+          cabActivitiesRef.current = mappedCab;
           setCabActivities(mappedCab);
           try {
             localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(mappedCab));
@@ -1470,9 +1828,9 @@ export default function App() {
             }
           }
         }
-        isHydratedRef.current = true;
       } catch (err) {
         console.warn('[Cloud] Immediate state fetch error:', err);
+      } finally {
         isHydratedRef.current = true;
       }
     };
@@ -2043,103 +2401,8 @@ export default function App() {
           }
         },
 
-        onStateSynced: (serverState: any) => {
-          if (!serverState) return;
-          // Synchronize notifications list with authoritative server state
-          if (Array.isArray(serverState.notifications)) {
-            serverState.notifications.forEach((n: any) => {
-              if (n?.id && String(n.id).startsWith('alert-')) {
-                seenTeamAlertIdsRef.current.add(n.id);
-              }
-            });
-            setNotifications(serverState.notifications);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_NOTIFICATIONS', JSON.stringify(serverState.notifications));
-            } catch {}
-          }
-          // When Supabase is live and reachable, Supabase is the authoritative database for tickets.
-          // Otherwise sync seamlessly from the local Express/WebSocket server database.
-          if (!isSupabaseSyncActive() && Array.isArray(serverState.issues)) {
-            const valid = serverState.issues.filter((i: any) => !deletedIssueIdsRef.current.has(i.id));
-            setIssues(valid);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(valid));
-            } catch {}
-          }
-          if (Array.isArray(serverState.categories) && serverState.categories.length > 0) {
-            setCategories(serverState.categories);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_CATEGORIES', JSON.stringify(serverState.categories));
-            } catch {}
-          }
-          if (Array.isArray(serverState.users) && serverState.users.length > 0) {
-            setUsers(serverState.users);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(serverState.users));
-            } catch {}
-          }
-          if (Array.isArray(serverState.tags) && serverState.tags.length > 0) {
-            setTags(serverState.tags);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_TAGS', JSON.stringify(serverState.tags));
-            } catch {}
-          }
-          if (Array.isArray(serverState.cannedResponses) && serverState.cannedResponses.length > 0) {
-            setCannedResponses(serverState.cannedResponses);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_CANNED', JSON.stringify(serverState.cannedResponses));
-            } catch {}
-          }
-          if (serverState.generalSettings) {
-            setGeneralSettings(serverState.generalSettings);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(serverState.generalSettings));
-            } catch {}
-          }
-          if (serverState.soundSettings) {
-            setSoundSettings(serverState.soundSettings);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_SOUND', JSON.stringify(serverState.soundSettings));
-            } catch {}
-          }
-          if (Array.isArray(serverState.auditLogs) && serverState.auditLogs.length > 0) {
-            setAuditLogs(serverState.auditLogs);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_AUDIT', JSON.stringify(serverState.auditLogs));
-            } catch {}
-          }
-          if (Array.isArray(serverState.cabActivities)) {
-            setCabActivities(serverState.cabActivities);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(serverState.cabActivities));
-            } catch {}
-          }
-          if (Array.isArray(serverState.externalVendors)) {
-            setExternalVendors(serverState.externalVendors);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(serverState.externalVendors));
-            } catch {}
-          }
-          if (serverState.slaSettings) {
-            setSlaSettings(serverState.slaSettings);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(serverState.slaSettings));
-            } catch {}
-          }
-          if (serverState.supabaseConfig && serverState.supabaseConfig.url) {
-            const oldUrl = supabaseConfig.url;
-            const oldKey = supabaseConfig.key;
-            setSupabaseConfig(serverState.supabaseConfig);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(serverState.supabaseConfig));
-            } catch {}
-            if (serverState.supabaseConfig.url !== oldUrl || serverState.supabaseConfig.key !== oldKey) {
-              setTimeout(() => {
-                window.location.reload();
-              }, 500);
-            }
-          }
-          isHydratedRef.current = true;
+        onStateSynced: (serverState: any, senderId?: string) => {
+          applyAuthoritativeServerState(serverState, senderId);
         },
 
         onExternalVendorsUpdated: (vendors: ExternalVendor[]) => {
@@ -2303,17 +2566,20 @@ export default function App() {
   const handleUpdateIssuePhone = (issueId: string, newPhone: string) => {
     const trimmed = newPhone.trim();
     let updatedIssueToPersist: Issue | null = null;
-    setIssues((prev) =>
-      prev.map((i) => {
-        if (i.id === issueId) {
-          const updated = { ...i, clientPhone: trimmed };
-          updatedIssueToPersist = updated;
-          return updated;
-        }
-        return i;
-      })
-    );
-    if (detailIssue && detailIssue.id === issueId) {
+    const nextList = issuesRef.current.map((i) => {
+      if (i.id === issueId) {
+        const updated = { ...i, clientPhone: trimmed };
+        updatedIssueToPersist = updated;
+        return updated;
+      }
+      return i;
+    });
+    issuesRef.current = nextList;
+    setIssues(nextList);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextList)); } catch {}
+    syncFullStateToServer({ issues: nextList });
+
+    if (detailIssueRef.current && detailIssueRef.current.id === issueId) {
       setDetailIssue((prev) => (prev ? { ...prev, clientPhone: trimmed } : null));
     }
     if (updatedIssueToPersist) {
@@ -2331,28 +2597,30 @@ export default function App() {
   // General Ticket Updates (SLA extension, external ticket ID, pause, etc.)
   const handleUpdateIssue = (issueId: string, updates: Partial<Issue>) => {
     let updatedIssueToPersist: Issue | null = null;
-    setIssues((prev) =>
-      prev.map((i) => {
-        if (i.id === issueId) {
-          const updated = { ...i, ...updates };
-          updatedIssueToPersist = updated;
-          return updated;
-        }
-        return i;
-      })
-    );
-    if (detailIssue && detailIssue.id === issueId) {
+    const nextList = issuesRef.current.map((i) => {
+      if (i.id === issueId) {
+        const updated = { ...i, ...updates };
+        updatedIssueToPersist = updated;
+        return updated;
+      }
+      return i;
+    });
+    issuesRef.current = nextList;
+    setIssues(nextList);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextList)); } catch {}
+    if (detailIssueRef.current && detailIssueRef.current.id === issueId) {
       setDetailIssue((prev) => (prev ? { ...prev, ...updates } : null));
     }
     if (updatedIssueToPersist) {
       upsertSingleIssueToSupabase(updatedIssueToPersist);
+      realtimeSync.broadcastTicketUpdate(
+        updatedIssueToPersist,
+        currentUser.name,
+        'تحديث التذكرة',
+        `تم تحديث بيانات التذكرة #${issueId}`
+      );
     }
-    realtimeSync.broadcastTicketUpdate(
-      { id: issueId, ...updates } as any,
-      currentUser.name,
-      'تحديث التذكرة',
-      `تم تحديث بيانات التذكرة #${issueId}`
-    );
+    syncFullStateToServer({ issues: nextList });
     addAuditLog('تحديث تذكرة', `تم تحديث بيانات التذكرة #${issueId}`);
     addNotification(`تحديث التذكرة [${issueId}] 🔄`, 'تم حفظ تعديلات التذكرة ومزامنتها سحابياً', issueId, 'info');
   };
@@ -2730,9 +2998,10 @@ export default function App() {
         timeline: updatedTimeline,
       } as Issue;
 
-      setIssues((prev) =>
-        prev.map((i) => (i.id === editingIssue.id ? updatedIssue : i))
-      );
+      const nextIssues = issuesRef.current.map((i) => (i.id === editingIssue.id ? updatedIssue : i));
+      issuesRef.current = nextIssues;
+      setIssues(nextIssues);
+      try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
 
       // Broadcast update across team
       realtimeHub.broadcast(
@@ -2744,6 +3013,9 @@ export default function App() {
         },
         currentUser.name
       );
+
+      // Persist immediately to Express server database so close/reopen keeps changes
+      syncFullStateToServer({ issues: nextIssues });
 
       // Immediately save/upsert to Supabase Table Editor!
       upsertSingleIssueToSupabase(updatedIssue);
@@ -2758,7 +3030,7 @@ export default function App() {
       );
       setEditingIssue(null);
     } else {
-      // Create new ticket and automatically broadcast to all team members!
+      // Create new ticket and persist IMMEDIATELY before any network calls
       let nextNum = 1001;
       const existingIds = new Set(issues.map((i) => i.id.toUpperCase()));
       const deletedIds = deletedIssueIdsRef.current;
@@ -2805,139 +3077,50 @@ export default function App() {
         ],
       };
 
-      const newTicketPayload = {
-        id: newIssue.id,
-        client: newIssue.client || '',
-        client_email: newIssue.clientEmail || null,
-        client_phone: newIssue.clientPhone || null,
-        tag: newIssue.tag || '',
-        type: newIssue.type || '',
-        desc_text: newIssue.desc || '',
-        assigned: newIssue.assigned || '',
-        owner: newIssue.owner || '',
-        priority: newIssue.priority || 'Medium',
-        status: newIssue.status || 'Open',
-        worktime: newIssue.workTime || 0,
-        csat: newIssue.csat || 5,
-        created_at: newIssue.createdAt,
-        due_date: newIssue.dueDate,
-        comments: newIssue.comments || [],
-        timeline: newIssue.timeline || [],
-        is_external_owner: newIssue.isExternalOwner || false,
-        external_owner_details: newIssue.externalOwnerDetails || null,
-        merged_into_ticket_id: newIssue.mergedIntoTicketId || null,
-        merged_ticket_ids: newIssue.mergedTicketIds || [],
-        client_notes: newIssue.clientNotes || null,
-        sla_paused: newIssue.slaPaused || false,
-        sla_paused_reason: newIssue.slaPausedReason || null,
-        sla_paused_at: newIssue.slaPausedAt || null,
-        sla_extended_hours: newIssue.slaExtendedHours || 0,
-        sla_extension_reason: newIssue.slaExtensionReason || null,
-        submitted_by_client: newIssue.submittedByClient || false,
-      };
+      const nextIssues = [
+        newIssue,
+        ...issuesRef.current.map((i) => (i.isWorkingNow ? { ...i, isWorkingNow: false, activeWorker: null } : i)),
+      ];
 
-      // Perform a direct insert with strict error handling!
-      const performInsert = async () => {
+      // 1. Synchronous UI + ref + localStorage update (survives immediate tab close!)
+      issuesRef.current = nextIssues;
+      setIssues(nextIssues);
+      try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+
+      // 2. Immediate Realtime Hub broadcast & server DB persistence
+      realtimeHub.broadcast(
+        'ticket:created',
+        { issue: newIssue, location: currentUser.department || 'الفرع الرئيسي' },
+        currentUser.name
+      );
+      syncFullStateToServer({ issues: nextIssues });
+
+      addAuditLog('إنشاء تذكرة', `تم تسجيل بلاغ جديد برقم ${newIssue.id} للعميل ${newIssue.client} وبدء عداد العمل فوراً`);
+      addNotification(
+        `تذكرة جديدة واردة الآن [${newIssue.id}] 🚀`,
+        `للعميل: ${newIssue.client || 'عميل جديد'} • الأولوية: ${newIssue.priority}`,
+        newIssue.id,
+        'success'
+      );
+
+      if (!soundSettingsRef.current.muted) {
         try {
-          let finalData: any[] | null = null;
-          let finalError: any = null;
-
-          if (isSupabaseSyncActive()) {
-            const { data: insertedData, error } = await supabase.from('issues').insert([newTicketPayload]).select();
-            finalData = insertedData;
-            finalError = error;
-
-            if (finalError && !handleSupabaseFailure(finalError)) {
-              const standardPayload = {
-                id: newId,
-                client: newIssue.client || '',
-                client_email: newIssue.clientEmail || null,
-                client_phone: newIssue.clientPhone || null,
-                tag: newIssue.tag || '',
-                type: newIssue.type || '',
-                desc_text: newIssue.desc || '',
-                assigned: newIssue.assigned || '',
-                owner: newIssue.owner || '',
-                priority: newIssue.priority || 'Medium',
-                status: newIssue.status || 'Open',
-                worktime: newIssue.workTime || 0,
-                csat: newIssue.csat || 5,
-                created_at: newIssue.createdAt,
-                due_date: newIssue.dueDate,
-                comments: newIssue.comments || [],
-                timeline: newIssue.timeline || [],
-              };
-              const { data: standardData, error: standardError } = await supabase.from('issues').insert([standardPayload]).select();
-              if (!standardError) {
-                finalData = standardData;
-                finalError = null;
-              } else {
-                finalError = standardError;
-              }
-            }
-
-            if (finalError && !handleSupabaseFailure(finalError)) {
-              addNotification('تنبيه المزامنة السحابية', `تم حفظ التذكرة محلياً (${finalError.message})`, newId, 'warning');
-            } else if (finalError) {
-              finalError = null;
-            }
+          const soundUrl = soundSettingsRef.current.customNotificationUrl || soundSettingsRef.current.alarmUrl;
+          if (soundUrl) {
+            const sound = new Audio(soundUrl);
+            sound.volume = soundSettingsRef.current.volume || 0.8;
+            sound.play().catch(() => {});
           }
+        } catch {}
+      }
 
-          // Map the confirmed returned row or fallback to local
-          const savedIssue = finalData && finalData[0] ? mapSingleRowToIssue(finalData[0]) : newIssue;
+      setDetailIssue(newIssue);
+      setShowDetailsModal(true);
 
-          // Pause any other ticket so only this new active ticket is ticking
-          setIssues((prev) => [
-            savedIssue,
-            ...prev.map((i) => (i.isWorkingNow ? { ...i, isWorkingNow: false, activeWorker: null } : i)),
-          ]);
-
-          // Broadcast across team via realtimeHub (Supabase Broadcast + Cross-Tab + WebSockets)
-          realtimeHub.broadcast(
-            'ticket:created',
-            { issue: savedIssue, location: currentUser.department || 'الفرع الرئيسي' },
-            currentUser.name
-          );
-
-          addAuditLog('إنشاء تذكرة', `تم تسجيل بلاغ جديد برقم ${savedIssue.id} للعميل ${savedIssue.client} وبدء عداد العمل فوراً`);
-          addNotification(
-            `تذكرة جديدة واردة الآن [${savedIssue.id}] 🚀`,
-            `للعميل: ${savedIssue.client || 'عميل جديد'} • الأولوية: ${savedIssue.priority}`,
-            savedIssue.id,
-            'success'
-          );
-
-          if (!soundSettingsRef.current.muted) {
-            try {
-              const soundUrl = soundSettingsRef.current.customNotificationUrl || soundSettingsRef.current.alarmUrl;
-              if (soundUrl) {
-                const sound = new Audio(soundUrl);
-                sound.volume = soundSettingsRef.current.volume || 0.8;
-                sound.play().catch(() => {});
-              }
-            } catch {}
-          }
-
-          // Automatically open the details modal for the newly created ticket so user sees live ticking stopwatch!
-          setDetailIssue(savedIssue);
-          setShowDetailsModal(true);
-        } catch (err: any) {
-          handleSupabaseFailure(err);
-          // Fallback: Ensure ticket is never lost even if network drops
-          setIssues((prev) => [newIssue, ...prev]);
-          realtimeHub.broadcast('ticket:created', { issue: newIssue, location: currentUser.department || 'الفرع الرئيسي' }, currentUser.name);
-          addNotification(
-            `تذكرة جديدة واردة الآن [${newIssue.id}] 🚀`,
-            `للعميل: ${newIssue.client || 'عميل'} • الأولوية: ${newIssue.priority}`,
-            newIssue.id,
-            'success'
-          );
-          setDetailIssue(newIssue);
-          setShowDetailsModal(true);
-        }
-      };
-
-      performInsert();
+      // 3. Background Supabase sync if active (never blocks local/server persistence)
+      if (isSupabaseSyncActive()) {
+        upsertSingleIssueToSupabase(newIssue).catch(() => {});
+      }
     }
   };
 
@@ -2962,98 +3145,99 @@ export default function App() {
     let updatedCount = 0;
     const upsertedList: Issue[] = [];
 
-    setIssues((prev) => {
-      const nextList = [...prev];
+    const nextList = [...issuesRef.current];
 
-      drafts.forEach((d) => {
-        const cleanId = d.id?.trim();
-        const existingIdx =
-          updateExistingById && cleanId
-            ? nextList.findIndex((item) => item.id.toLowerCase() === cleanId.toLowerCase())
-            : -1;
+    drafts.forEach((d) => {
+      const cleanId = d.id?.trim();
+      const existingIdx =
+        updateExistingById && cleanId
+          ? nextList.findIndex((item) => item.id.toLowerCase() === cleanId.toLowerCase())
+          : -1;
 
-        if (existingIdx >= 0) {
-          const old = nextList[existingIdx];
-          const updated: Issue = {
-            ...old,
-            client: d.client || old.client,
-            clientEmail: d.clientEmail || old.clientEmail,
-            clientPhone: d.clientPhone || old.clientPhone,
-            tag: d.tag || old.tag,
-            type: d.type || old.type,
-            desc: d.desc || old.desc,
-            assigned: d.assigned || old.assigned,
-            owner: d.owner || old.owner,
-            priority: d.priority || old.priority,
-            status: d.status || old.status,
-            timeline: [
-              {
-                id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
-                actor: currentUser.name,
-                title: 'تحديث بيانات التذكرة عبر استيراد شيت Excel 📊',
-                details: d.notes || `تم تحديث التذكرة من الشيت المرفوع بواسطة ${currentUser.name}`,
-                type: 'status',
-              },
-              ...(old.timeline || []),
-            ],
-          };
-          nextList[existingIdx] = updated;
-          upsertedList.push(updated);
-          updatedCount++;
-        } else {
-          const finalId =
-            cleanId && !existingIds.has(cleanId.toUpperCase()) && !deletedIds.has(cleanId.toUpperCase())
-              ? cleanId
-              : allocNextId();
-          existingIds.add(finalId.toUpperCase());
+      if (existingIdx >= 0) {
+        const old = nextList[existingIdx];
+        const updated: Issue = {
+          ...old,
+          client: d.client || old.client,
+          clientEmail: d.clientEmail || old.clientEmail,
+          clientPhone: d.clientPhone || old.clientPhone,
+          tag: d.tag || old.tag,
+          type: d.type || old.type,
+          desc: d.desc || old.desc,
+          assigned: d.assigned || old.assigned,
+          owner: d.owner || old.owner,
+          priority: d.priority || old.priority,
+          status: d.status || old.status,
+          timeline: [
+            {
+              id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+              actor: currentUser.name,
+              title: 'تحديث بيانات التذكرة عبر استيراد شيت Excel 📊',
+              details: d.notes || `تم تحديث التذكرة من الشيت المرفوع بواسطة ${currentUser.name}`,
+              type: 'status',
+            },
+            ...(old.timeline || []),
+          ],
+        };
+        nextList[existingIdx] = updated;
+        upsertedList.push(updated);
+        updatedCount++;
+      } else {
+        const finalId =
+          cleanId && !existingIds.has(cleanId.toUpperCase()) && !deletedIds.has(cleanId.toUpperCase())
+            ? cleanId
+            : allocNextId();
+        existingIds.add(finalId.toUpperCase());
 
-          const matchedCat = categories.find((c) => c.name === d.type);
-          const slaH = matchedCat ? matchedCat.slaHours[d.priority] : undefined;
-          let createdIso = nowIso;
-          if (d.createdAt) {
-            const parsed = new Date(d.createdAt);
-            if (!isNaN(parsed.getTime())) createdIso = parsed.toISOString();
-          }
-
-          const createdIssue: Issue = {
-            id: finalId,
-            client: d.client || 'عميل مستورد',
-            clientEmail: d.clientEmail,
-            clientPhone: d.clientPhone,
-            tag: d.tag || tags[0] || 'VIP Client',
-            type: d.type || categories[0]?.name || 'تقني / Technical',
-            desc: d.desc || '',
-            assigned: d.assigned || matchedCat?.assignedTeam || 'فريق الدعم',
-            owner: d.owner || currentUser.name,
-            priority: d.priority || 'Medium',
-            status: d.status || 'Open',
-            createdAt: createdIso,
-            dueDate: calculateDueDate(createdIso, d.priority || 'Medium', slaH),
-            workTime: 0,
-            isWorkingNow: false,
-            activeWorker: null,
-            csat: 5,
-            comments: [],
-            timeline: [
-              {
-                id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                time: 'الآن',
-                actor: currentUser.name,
-                title: 'استيراد التذكرة من شيت Excel 📊',
-                details: d.notes || `تم استيراد المشكلة ضمن دفعة (${drafts.length}) بواسطة ${currentUser.name}`,
-                type: 'create',
-              },
-            ],
-          };
-          nextList.unshift(createdIssue);
-          upsertedList.push(createdIssue);
-          createdCount++;
+        const matchedCat = categories.find((c) => c.name === d.type);
+        const slaH = matchedCat ? matchedCat.slaHours[d.priority] : undefined;
+        let createdIso = nowIso;
+        if (d.createdAt) {
+          const parsed = new Date(d.createdAt);
+          if (!isNaN(parsed.getTime())) createdIso = parsed.toISOString();
         }
-      });
 
-      return nextList;
+        const createdIssue: Issue = {
+          id: finalId,
+          client: d.client || 'عميل مستورد',
+          clientEmail: d.clientEmail,
+          clientPhone: d.clientPhone,
+          tag: d.tag || tags[0] || 'VIP Client',
+          type: d.type || categories[0]?.name || 'تقني / Technical',
+          desc: d.desc || '',
+          assigned: d.assigned || matchedCat?.assignedTeam || 'فريق الدعم',
+          owner: d.owner || currentUser.name,
+          priority: d.priority || 'Medium',
+          status: d.status || 'Open',
+          createdAt: createdIso,
+          dueDate: calculateDueDate(createdIso, d.priority || 'Medium', slaH),
+          workTime: 0,
+          isWorkingNow: false,
+          activeWorker: null,
+          csat: 5,
+          comments: [],
+          timeline: [
+            {
+              id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              time: 'الآن',
+              actor: currentUser.name,
+              title: 'استيراد التذكرة من شيت Excel 📊',
+              details: d.notes || `تم استيراد المشكلة ضمن دفعة (${drafts.length}) بواسطة ${currentUser.name}`,
+              type: 'create',
+            },
+          ],
+        };
+        nextList.unshift(createdIssue);
+        upsertedList.push(createdIssue);
+        createdCount++;
+      }
     });
+
+    issuesRef.current = nextList;
+    setIssues(nextList);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextList)); } catch {}
+    syncFullStateToServer({ issues: nextList });
 
     // Attempt batch sync to Supabase in background
     try {
@@ -3122,27 +3306,29 @@ export default function App() {
     };
 
     const pausedOthers: Issue[] = [];
-    setIssues((prev) =>
-      prev.map((item) => {
-        if (item.id === issue.id) {
-          return targetUpdated;
-        } else if (item.isWorkingNow) {
-          const elapsed = item.timerStartedAt
-            ? Math.max(0, Math.floor((Date.now() - new Date(item.timerStartedAt).getTime()) / 1000))
-            : 0;
-          const paused: Issue = {
-            ...item,
-            workTime: (item.workTime || 0) + elapsed,
-            isWorkingNow: false,
-            timerStartedAt: null,
-            activeWorker: null,
-          };
-          pausedOthers.push(paused);
-          return paused;
-        }
-        return item;
-      })
-    );
+    const nextIssues = issuesRef.current.map((item) => {
+      if (item.id === issue.id) {
+        return targetUpdated;
+      } else if (item.isWorkingNow) {
+        const elapsed = item.timerStartedAt
+          ? Math.max(0, Math.floor((Date.now() - new Date(item.timerStartedAt).getTime()) / 1000))
+          : 0;
+        const paused: Issue = {
+          ...item,
+          workTime: (item.workTime || 0) + elapsed,
+          isWorkingNow: false,
+          timerStartedAt: null,
+          activeWorker: null,
+        };
+        pausedOthers.push(paused);
+        return paused;
+      }
+      return item;
+    });
+    issuesRef.current = nextIssues;
+    setIssues(nextIssues);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+    syncFullStateToServer({ issues: nextIssues });
 
     setDetailIssue((prev) => (prev && prev.id === issue.id ? { ...prev, ...targetUpdated } : prev));
     realtimeSync.broadcastTicketUpdate(
@@ -3216,7 +3402,12 @@ export default function App() {
       timeline: updatedTimeline,
     };
 
-    setIssues((prev) => prev.map((item) => (item.id === issue.id ? targetUpdated : item)));
+    const nextIssues = issuesRef.current.map((item) => (item.id === issue.id ? targetUpdated : item));
+    issuesRef.current = nextIssues;
+    setIssues(nextIssues);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+    syncFullStateToServer({ issues: nextIssues });
+
     setDetailIssue((prev) => (prev && prev.id === issue.id ? { ...prev, ...targetUpdated } : prev));
     realtimeSync.broadcastTicketUpdate(
       targetUpdated,
@@ -3284,39 +3475,42 @@ export default function App() {
     let updatedIssueToBroadcast: Issue | null = null;
     const isClosing = newStatus === 'Resolved' || newStatus === 'Closed';
 
-    setIssues((prev) =>
-      prev.map((i) => {
-        if (i.id === issue.id) {
-          const updatedTimeline = [...i.timeline];
-          updatedTimeline.unshift({
-            id: `t-${Date.now()}`,
-            time: 'الآن',
-            actor: currentUser.name,
-            title: 'تغيير الحالة السريع',
-            details: `تم تحويل الحالة من (${i.status}) إلى (${newStatus}).`,
-            type: 'status',
-          });
+    const nextIssues = issuesRef.current.map((i) => {
+      if (i.id === issue.id) {
+        const updatedTimeline = [...i.timeline];
+        updatedTimeline.unshift({
+          id: `t-${Date.now()}`,
+          time: 'الآن',
+          actor: currentUser.name,
+          title: 'تغيير الحالة السريع',
+          details: `تم تحويل الحالة من (${i.status}) إلى (${newStatus}).`,
+          type: 'status',
+        });
 
-          const elapsed = (i.isWorkingNow && i.timerStartedAt)
-            ? Math.max(0, Math.floor((Date.now() - new Date(i.timerStartedAt).getTime()) / 1000))
-            : 0;
+        const elapsed = (i.isWorkingNow && i.timerStartedAt)
+          ? Math.max(0, Math.floor((Date.now() - new Date(i.timerStartedAt).getTime()) / 1000))
+          : 0;
 
-          const updated: Issue = {
-            ...i,
-            status: newStatus,
-            workTime: isClosing ? (i.workTime || 0) + elapsed : i.workTime,
-            isWorkingNow: isClosing ? false : i.isWorkingNow,
-            timerStartedAt: isClosing ? null : i.timerStartedAt,
-            activeWorker: isClosing ? null : i.activeWorker,
-            resolvedAt: isClosing ? new Date().toISOString() : i.resolvedAt,
-            timeline: updatedTimeline,
-          };
-          updatedIssueToBroadcast = updated;
-          return updated;
-        }
-        return i;
-      })
-    );
+        const updated: Issue = {
+          ...i,
+          status: newStatus,
+          workTime: isClosing ? (i.workTime || 0) + elapsed : i.workTime,
+          isWorkingNow: isClosing ? false : i.isWorkingNow,
+          timerStartedAt: isClosing ? null : i.timerStartedAt,
+          activeWorker: isClosing ? null : i.activeWorker,
+          resolvedAt: isClosing ? new Date().toISOString() : i.resolvedAt,
+          timeline: updatedTimeline,
+        };
+        updatedIssueToBroadcast = updated;
+        return updated;
+      }
+      return i;
+    });
+
+    issuesRef.current = nextIssues;
+    setIssues(nextIssues);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+    syncFullStateToServer({ issues: nextIssues });
 
     if (updatedIssueToBroadcast) {
       realtimeSync.broadcastTicketUpdate(
@@ -3339,49 +3533,55 @@ export default function App() {
 
   // Bulk Status Change
   const handleBulkChangeStatus = (issueIds: string[], newStatus: IssueStatus) => {
-    let updatedIssuesToPersist: Issue[] = [];
+    const updatedIssuesToPersist: Issue[] = [];
     const isClosing = newStatus === 'Resolved' || newStatus === 'Closed';
 
-    setIssues((prev) =>
-      prev.map((item) => {
-        if (issueIds.includes(item.id)) {
-          const updatedTimeline = [...item.timeline];
-          updatedTimeline.unshift({
-            id: `t-${Date.now()}`,
-            time: 'الآن',
-            actor: currentUser.name,
-            title: 'تحديث جماعي للحالة',
-            details: `تم تحويل الحالة جماعياً إلى (${newStatus}).`,
-            type: 'status',
-          });
+    const nextIssues = issuesRef.current.map((item) => {
+      if (issueIds.includes(item.id)) {
+        const updatedTimeline = [...item.timeline];
+        updatedTimeline.unshift({
+          id: `t-${Date.now()}`,
+          time: 'الآن',
+          actor: currentUser.name,
+          title: 'تحديث جماعي للحالة',
+          details: `تم تحويل الحالة جماعياً إلى (${newStatus}).`,
+          type: 'status',
+        });
 
-          const elapsed = (item.isWorkingNow && item.timerStartedAt)
-            ? Math.max(0, Math.floor((Date.now() - new Date(item.timerStartedAt).getTime()) / 1000))
-            : 0;
+        const elapsed = (item.isWorkingNow && item.timerStartedAt)
+          ? Math.max(0, Math.floor((Date.now() - new Date(item.timerStartedAt).getTime()) / 1000))
+          : 0;
 
-          const updated: Issue = {
-            ...item,
-            status: newStatus,
-            workTime: isClosing ? (item.workTime || 0) + elapsed : item.workTime,
-            isWorkingNow: isClosing ? false : item.isWorkingNow,
-            timerStartedAt: isClosing ? null : item.timerStartedAt,
-            activeWorker: isClosing ? null : item.activeWorker,
-            resolvedAt: isClosing ? new Date().toISOString() : item.resolvedAt,
-            timeline: updatedTimeline,
-          };
-          updatedIssuesToPersist.push(updated);
-          realtimeSync.broadcastTicketUpdate(
-            updated,
-            currentUser.name,
-            'تحديث جماعي للحالة',
-            `تحويل الحالة إلى ${newStatus}`
-          );
-          return updated;
-        }
-        return item;
-      })
-    );
-    updatedIssuesToPersist.forEach((iss) => upsertSingleIssueToSupabase(iss));
+        const updated: Issue = {
+          ...item,
+          status: newStatus,
+          workTime: isClosing ? (item.workTime || 0) + elapsed : item.workTime,
+          isWorkingNow: isClosing ? false : item.isWorkingNow,
+          timerStartedAt: isClosing ? null : item.timerStartedAt,
+          activeWorker: isClosing ? null : item.activeWorker,
+          resolvedAt: isClosing ? new Date().toISOString() : item.resolvedAt,
+          timeline: updatedTimeline,
+        };
+        updatedIssuesToPersist.push(updated);
+        return updated;
+      }
+      return item;
+    });
+
+    issuesRef.current = nextIssues;
+    setIssues(nextIssues);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+    syncFullStateToServer({ issues: nextIssues });
+
+    updatedIssuesToPersist.forEach((iss) => {
+      realtimeSync.broadcastTicketUpdate(
+        iss,
+        currentUser.name,
+        'تحديث جماعي للحالة',
+        `تحويل الحالة إلى ${newStatus}`
+      );
+      upsertSingleIssueToSupabase(iss);
+    });
     addAuditLog('تحديث جماعي', `تم تعديل حالة ${issueIds.length} تذكرة إلى ${newStatus}`);
     addNotification(
       `تحديث جماعي للحالة 🔄`,
@@ -3395,13 +3595,11 @@ export default function App() {
   const handleBulkDelete = async (issueIds: string[]) => {
     issueIds.forEach((id) => deletedIssueIdsRef.current.add(id));
     saveDeletedIssueIds(deletedIssueIdsRef.current);
-    setIssues((prev) => {
-      const next = prev.filter((i) => !issueIds.includes(i.id));
-      try {
-        localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    const next = issuesRef.current.filter((i) => !issueIds.includes(i.id));
+    issuesRef.current = next;
+    setIssues(next);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ issues: next });
 
     await deleteBulkIssuesFromSupabase(issueIds);
     realtimeHub.broadcast('ticket:bulk_deleted', { issueIds }, currentUser.name);
@@ -3418,13 +3616,11 @@ export default function App() {
   const handleDeleteIssue = async (issueId: string) => {
     deletedIssueIdsRef.current.add(issueId);
     saveDeletedIssueIds(deletedIssueIdsRef.current);
-    setIssues((prev) => {
-      const next = prev.filter((i) => i.id !== issueId);
-      try {
-        localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    const next = issuesRef.current.filter((i) => i.id !== issueId);
+    issuesRef.current = next;
+    setIssues(next);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ issues: next });
 
     await deleteSingleIssueFromSupabase(issueId);
     realtimeHub.broadcast('ticket:deleted', { issueId }, currentUser.name);
@@ -3439,14 +3635,12 @@ export default function App() {
 
   // Delete ALL Tickets (Wipe All)
   const handleClearAllTickets = async () => {
-    setIssues((prev) => {
-      prev.forEach((i) => deletedIssueIdsRef.current.add(i.id));
-      saveDeletedIssueIds(deletedIssueIdsRef.current);
-      return [];
-    });
-    try {
-      localStorage.setItem(STORAGE_KEY + '_ISSUES', '[]');
-    } catch {}
+    issuesRef.current.forEach((i) => deletedIssueIdsRef.current.add(i.id));
+    saveDeletedIssueIds(deletedIssueIdsRef.current);
+    issuesRef.current = [];
+    setIssues([]);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', '[]'); } catch {}
+    syncFullStateToServer({ issues: [] });
 
     if (isSupabaseSyncActive()) {
       try {
@@ -3475,43 +3669,46 @@ export default function App() {
     const nowIso = new Date().toISOString();
     let resolvedIssueToBroadcast: Issue | null = null;
 
-    setIssues((prev) =>
-      prev.map((item) => {
-        if (item.id === issueId) {
-          const updatedTimeline = [...item.timeline];
-          updatedTimeline.unshift({
-            id: `t-${Date.now()}`,
-            time: 'الآن',
-            actor: currentUser.name,
-            title: 'حل وإغلاق البلاغ 🟢',
-            details: `تم حل المشكلة واعتماد الإجراء: ${reason}`,
-            type: 'resolve',
-          });
+    const nextIssues = issuesRef.current.map((item) => {
+      if (item.id === issueId) {
+        const updatedTimeline = [...item.timeline];
+        updatedTimeline.unshift({
+          id: `t-${Date.now()}`,
+          time: 'الآن',
+          actor: currentUser.name,
+          title: 'حل وإغلاق البلاغ 🟢',
+          details: `تم حل المشكلة واعتماد الإجراء: ${reason}`,
+          type: 'resolve',
+        });
 
-          const updatedComments = [...(item.comments || [])];
-          updatedComments.push({
-            id: `c-${Date.now()}`,
-            user: currentUser.name,
-            text: `🔒 تم حل وإغلاق التذكرة. الإجراء المعتمد: ${reason}`,
-            time: 'الآن',
-          });
+        const updatedComments = [...(item.comments || [])];
+        updatedComments.push({
+          id: `c-${Date.now()}`,
+          user: currentUser.name,
+          text: `🔒 تم حل وإغلاق التذكرة. الإجراء المعتمد: ${reason}`,
+          time: 'الآن',
+        });
 
-          const resolved: Issue = {
-            ...item,
-            status: 'Resolved' as IssueStatus,
-            resolutionReason: reason,
-            resolvedAt: nowIso,
-            isWorkingNow: false,
-            activeWorker: null,
-            comments: updatedComments,
-            timeline: updatedTimeline,
-          };
-          resolvedIssueToBroadcast = resolved;
-          return resolved;
-        }
-        return item;
-      })
-    );
+        const resolved: Issue = {
+          ...item,
+          status: 'Resolved' as IssueStatus,
+          resolutionReason: reason,
+          resolvedAt: nowIso,
+          isWorkingNow: false,
+          activeWorker: null,
+          comments: updatedComments,
+          timeline: updatedTimeline,
+        };
+        resolvedIssueToBroadcast = resolved;
+        return resolved;
+      }
+      return item;
+    });
+
+    issuesRef.current = nextIssues;
+    setIssues(nextIssues);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+    syncFullStateToServer({ issues: nextIssues });
 
     if (resolvedIssueToBroadcast) {
       realtimeSync.broadcastTicketUpdate(
@@ -3536,36 +3733,39 @@ export default function App() {
   // CSAT Rating Update
   const handleUpdateCsat = (issueId: string, rating: number) => {
     let updatedIssueToPersist: Issue | null = null;
-    setIssues((prev) =>
-      prev.map((item) => {
-        if (item.id === issueId) {
-          const updatedTimeline = [...item.timeline];
-          updatedTimeline.unshift({
-            id: `t-${Date.now()}`,
-            time: 'الآن',
-            actor: currentUser.name,
-            title: 'تقييم رضا العميل (CSAT)',
-            details: `تم تسجيل تقييم الخدمة (${rating} من 5).`,
-            type: 'comment',
-          });
-          const updated: Issue = {
-            ...item,
-            csat: rating,
-            timeline: updatedTimeline,
-          };
-          updatedIssueToPersist = updated;
-          realtimeSync.broadcastTicketUpdate(
-            updated,
-            currentUser.name,
-            'تقييم رضا العميل',
-            `${rating} من 5`
-          );
-          return updated;
-        }
-        return item;
-      })
-    );
+    const nextIssues = issuesRef.current.map((item) => {
+      if (item.id === issueId) {
+        const updatedTimeline = [...item.timeline];
+        updatedTimeline.unshift({
+          id: `t-${Date.now()}`,
+          time: 'الآن',
+          actor: currentUser.name,
+          title: 'تقييم رضا العميل (CSAT)',
+          details: `تم تسجيل تقييم الخدمة (${rating} من 5).`,
+          type: 'comment',
+        });
+        const updated: Issue = {
+          ...item,
+          csat: rating,
+          timeline: updatedTimeline,
+        };
+        updatedIssueToPersist = updated;
+        return updated;
+      }
+      return item;
+    });
+    issuesRef.current = nextIssues;
+    setIssues(nextIssues);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+    syncFullStateToServer({ issues: nextIssues });
+
     if (updatedIssueToPersist) {
+      realtimeSync.broadcastTicketUpdate(
+        updatedIssueToPersist,
+        currentUser.name,
+        'تقييم رضا العميل',
+        `${rating} من 5`
+      );
       upsertSingleIssueToSupabase(updatedIssueToPersist);
     }
     addAuditLog('تقييم رضا العميل', `تم تسجيل تقييم الخدمة للتذكرة ${issueId} (${rating} من 5)`);
@@ -3592,31 +3792,34 @@ export default function App() {
     };
 
     let updatedIssueToPersist: Issue | null = null;
-    setIssues((prev) =>
-      prev.map((item) => {
-        if (item.id === issueId) {
-          const updatedComments = [...item.comments, newComment];
-          const updatedTimeline = [...item.timeline];
-          updatedTimeline.unshift({
-            id: `t-${Date.now()}`,
-            time: 'الآن',
-            actor: currentUser.name,
-            title: 'إضافة ملاحظة/تعليق',
-            details: commentText ? commentText.substring(0, 60) : 'إرفاق ملف توضيحي',
-            type: 'comment',
-          });
+    const nextIssues = issuesRef.current.map((item) => {
+      if (item.id === issueId) {
+        const updatedComments = [...item.comments, newComment];
+        const updatedTimeline = [...item.timeline];
+        updatedTimeline.unshift({
+          id: `t-${Date.now()}`,
+          time: 'الآن',
+          actor: currentUser.name,
+          title: 'إضافة ملاحظة/تعليق',
+          details: commentText ? commentText.substring(0, 60) : 'إرفاق ملف توضيحي',
+          type: 'comment',
+        });
 
-          const updated = {
-            ...item,
-            comments: updatedComments,
-            timeline: updatedTimeline,
-          };
-          updatedIssueToPersist = updated;
-          return updated;
-        }
-        return item;
-      })
-    );
+        const updated = {
+          ...item,
+          comments: updatedComments,
+          timeline: updatedTimeline,
+        };
+        updatedIssueToPersist = updated;
+        return updated;
+      }
+      return item;
+    });
+
+    issuesRef.current = nextIssues;
+    setIssues(nextIssues);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+    syncFullStateToServer({ issues: nextIssues });
 
     if (updatedIssueToPersist) {
       upsertSingleIssueToSupabase(updatedIssueToPersist);
@@ -3693,23 +3896,22 @@ export default function App() {
   };
 
   const handleUpdateUserPassword = (userId: string, newPassword: string) => {
-    let updatedUserToPersist: AppUser | null = null;
-    setUsers((prev) =>
-      prev.map((item) => {
-        if (item.id === userId) {
-          const updated = { ...item, password: newPassword };
-          updatedUserToPersist = updated;
-          return updated;
-        }
-        return item;
-      })
+    const nextUsers = usersRef.current.map((item) =>
+      item.id === userId ? { ...item, password: newPassword } : item
     );
-    if (updatedUserToPersist) {
-      upsertSingleUserToSupabase(updatedUserToPersist);
+    const updatedUser = nextUsers.find((item) => item.id === userId);
+    usersRef.current = nextUsers;
+    setUsers(nextUsers);
+    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
+    if (updatedUser && currentUserRef.current?.id === userId) {
+      setCurrentUser(updatedUser);
     }
-    const u = users.find((item) => item.id === userId);
-    addAuditLog('تغيير كلمة المرور', `تم تحديث كلمة المرور للموظف (${u?.name || userId}) بنجاح.`);
-    addNotification('تغيير كلمة المرور 🔐', `تم تحديث كلمة المرور للموظف (${u?.name || userId}) بنجاح`, undefined, 'info');
+    if (updatedUser) {
+      upsertSingleUserToSupabase(updatedUser);
+    }
+    syncFullStateToServer({ users: nextUsers });
+    addAuditLog('تغيير كلمة المرور', `تم تحديث كلمة المرور للموظف (${updatedUser?.name || userId}) بنجاح.`);
+    addNotification('تغيير كلمة المرور 🔐', `تم تحديث كلمة المرور للموظف (${updatedUser?.name || userId}) بنجاح`, undefined, 'info');
   };
 
   const handleAddUser = (userData: Omit<AppUser, 'id'>) => {
@@ -3717,8 +3919,12 @@ export default function App() {
       id: `usr-${Date.now()}`,
       ...userData,
     };
-    setUsers((prev) => [...prev, newUser]);
+    const nextUsers = [...usersRef.current, newUser];
+    usersRef.current = nextUsers;
+    setUsers(nextUsers);
+    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
     upsertSingleUserToSupabase(newUser);
+    syncFullStateToServer({ users: nextUsers });
     addAuditLog('إضافة موظف', `تم إنشاء حساب ${userData.name} بالدور ${userData.role} وتحديد كلمة المرور والصلاحيات`);
     addNotification(
       `إضافة موظف جديد 👤`,
@@ -3728,30 +3934,74 @@ export default function App() {
     );
   };
 
-  const handleUpdateUserPermissions = (userId: string, newPermissions: string[]) => {
-    let updatedUserToPersist: AppUser | null = null;
-    setUsers((prev) =>
-      prev.map((item) => {
-        if (item.id === userId) {
-          const updated = { ...item, permissions: newPermissions };
-          updatedUserToPersist = updated;
-          return updated;
+  const handleUpdateUser = (userId: string, updates: Partial<AppUser>) => {
+    const nextUsers = usersRef.current.map((item) => {
+      if (item.id === userId) {
+        const cleanUpdates = { ...updates };
+        if (cleanUpdates.name && !cleanUpdates.avatar) {
+          const isSingleCharAvatar = !item.avatar || item.avatar.length <= 2;
+          if (isSingleCharAvatar) {
+            cleanUpdates.avatar = cleanUpdates.name.trim().charAt(0) || item.avatar;
+          }
         }
-        return item;
-      })
-    );
-    if (updatedUserToPersist) {
-      upsertSingleUserToSupabase(updatedUserToPersist);
+        return { ...item, ...cleanUpdates };
+      }
+      return item;
+    });
+
+    const updatedUser = nextUsers.find((item) => item.id === userId);
+    if (!updatedUser) return;
+
+    usersRef.current = nextUsers;
+    setUsers(nextUsers);
+    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
+
+    if (currentUserRef.current?.id === userId) {
+      setCurrentUser(updatedUser);
     }
-    const u = users.find((item) => item.id === userId);
-    addAuditLog('تعديل صلاحيات موظف', `تم تحديث صلاحيات الموظف (${u?.name || userId}) بنجاح.`);
-    addNotification('تعديل صلاحيات موظف 🛡️', `تم تحديث صلاحيات الموظف (${u?.name || userId}) بنجاح`, undefined, 'info');
+
+    upsertSingleUserToSupabase(updatedUser);
+    syncFullStateToServer({ users: nextUsers });
+
+    addAuditLog(
+      'تعديل بيانات موظف',
+      `تم تحديث بيانات الموظف (${updatedUser.name} - ${updatedUser.role} • ${updatedUser.department}) بنجاح.`
+    );
+    addNotification(
+      'تعديل بيانات موظف ✏️',
+      `تم تحديث بيانات الموظف (${updatedUser.name}) وحفظها بنجاح`,
+      undefined,
+      'success'
+    );
+  };
+
+  const handleUpdateUserPermissions = (userId: string, newPermissions: string[]) => {
+    const nextUsers = usersRef.current.map((item) =>
+      item.id === userId ? { ...item, permissions: newPermissions } : item
+    );
+    const updatedUser = nextUsers.find((item) => item.id === userId);
+    usersRef.current = nextUsers;
+    setUsers(nextUsers);
+    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
+    if (updatedUser && currentUserRef.current?.id === userId) {
+      setCurrentUser(updatedUser);
+    }
+    if (updatedUser) {
+      upsertSingleUserToSupabase(updatedUser);
+    }
+    syncFullStateToServer({ users: nextUsers });
+    addAuditLog('تعديل صلاحيات موظف', `تم تحديث صلاحيات الموظف (${updatedUser?.name || userId}) بنجاح.`);
+    addNotification('تعديل صلاحيات موظف 🛡️', `تم تحديث صلاحيات الموظف (${updatedUser?.name || userId}) بنجاح`, undefined, 'info');
   };
 
   const handleDeleteUser = (userId: string) => {
-    const u = users.find((item) => item.id === userId);
-    setUsers((prev) => prev.filter((item) => item.id !== userId));
+    const u = usersRef.current.find((item) => item.id === userId);
+    const nextUsers = usersRef.current.filter((item) => item.id !== userId);
+    usersRef.current = nextUsers;
+    setUsers(nextUsers);
+    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
     deleteSingleUserFromSupabase(userId);
+    syncFullStateToServer({ users: nextUsers });
     if (u) {
       addAuditLog('حذف مستخدم', `تم حذف الحساب ${u.name}`);
       addNotification(`حذف مستخدم 🗑️`, `تم حذف حساب المستخدم (${u.name})`, undefined, 'warning');
@@ -4118,19 +4368,15 @@ export default function App() {
       }
       if (!issuesErr && Array.isArray(issuesData)) {
         const validRows = issuesData.filter((row: any) => !deletedIssueIdsRef.current.has(row.id));
-        if (validRows.length === 0) {
-          setIssues([]);
-          try {
-            localStorage.setItem(STORAGE_KEY + '_ISSUES', '[]');
-          } catch {}
-          pulledIssues = 0;
-        } else {
+        if (validRows.length > 0) {
           const mappedIssues: Issue[] = validRows.map(mapSingleRowToIssue);
           setIssues(mappedIssues);
           try {
             localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(mappedIssues));
           } catch {}
           pulledIssues = mappedIssues.length;
+        } else if (!silent && validRows.length === 0) {
+          pulledIssues = 0;
         }
       }
 
@@ -4585,41 +4831,43 @@ export default function App() {
       new Set([...(primaryTicket.mergedTicketIds || []), ...secondaryTicketIds])
     );
 
-    setIssues((prev) =>
-      prev.map((item) => {
-        if (item.id === primaryTicketId) {
-          return {
-            ...item,
-            workTime: (item.workTime || 0) + addedWorkTime,
-            comments: [...item.comments, ...extraComments],
-            timeline: updatedPrimaryTimeline,
-            mergedTicketIds: updatedMergedTicketIds,
-          };
-        }
-        if (secondaryTicketIds.includes(item.id)) {
-          const secTimeline = [...item.timeline];
-          secTimeline.unshift({
-            id: `t-ms-${Date.now()}`,
-            time: 'الآن',
-            actor: currentUser.name,
-            title: `تم دمج التذكرة مع ${primaryTicketId} 🔗`,
-            details: `أغلقت كنسخة مدمجة مع التذكرة الرئيسية ${primaryTicketId}. ${options.mergeNote}`,
-            type: 'merge',
-          });
+    const nextIssues = issuesRef.current.map((item) => {
+      if (item.id === primaryTicketId) {
+        return {
+          ...item,
+          workTime: (item.workTime || 0) + addedWorkTime,
+          comments: [...item.comments, ...extraComments],
+          timeline: updatedPrimaryTimeline,
+          mergedTicketIds: updatedMergedTicketIds,
+        };
+      }
+      if (secondaryTicketIds.includes(item.id)) {
+        const secTimeline = [...item.timeline];
+        secTimeline.unshift({
+          id: `t-ms-${Date.now()}`,
+          time: 'الآن',
+          actor: currentUser.name,
+          title: `تم دمج التذكرة مع ${primaryTicketId} 🔗`,
+          details: `أغلقت كنسخة مدمجة مع التذكرة الرئيسية ${primaryTicketId}. ${options.mergeNote}`,
+          type: 'merge',
+        });
 
-          return {
-            ...item,
-            status: 'Resolved' as IssueStatus,
-            mergedIntoTicketId: primaryTicketId,
-            resolutionReason: `تم الدمج مع التذكرة الرئيسية ${primaryTicketId}`,
-            resolvedAt: nowIso,
-            isWorkingNow: false,
-            timeline: secTimeline,
-          };
-        }
-        return item;
-      })
-    );
+        return {
+          ...item,
+          status: 'Resolved' as IssueStatus,
+          mergedIntoTicketId: primaryTicketId,
+          resolutionReason: `تم الدمج مع التذكرة الرئيسية ${primaryTicketId}`,
+          resolvedAt: nowIso,
+          isWorkingNow: false,
+          timeline: secTimeline,
+        };
+      }
+      return item;
+    });
+    issuesRef.current = nextIssues;
+    setIssues(nextIssues);
+    try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(nextIssues)); } catch {}
+    syncFullStateToServer({ issues: nextIssues });
 
     if (detailIssue) {
       if (detailIssue.id === primaryTicketId) {
@@ -5178,6 +5426,7 @@ export default function App() {
             initialTab={adminSubTab}
             users={users}
             onAddUser={handleAddUser}
+            onUpdateUser={handleUpdateUser}
             onDeleteUser={handleDeleteUser}
             onUpdateUserPermissions={handleUpdateUserPermissions}
             onUpdateUserPassword={handleUpdateUserPassword}
@@ -5198,6 +5447,8 @@ export default function App() {
             soundSettings={soundSettings}
             onUpdateSoundSettings={(nextSound) => {
               setSoundSettings(nextSound);
+              try { localStorage.setItem(STORAGE_KEY + '_SOUND', JSON.stringify(nextSound)); } catch {}
+              syncFullStateToServer({ soundSettings: nextSound });
               addNotification('تحديث إعدادات الصوت 🔊', 'تم حفظ إعدادات الصوت والتنبيهات بنجاح', undefined, 'info');
             }}
             supabaseConfig={supabaseConfig}
@@ -5215,6 +5466,8 @@ export default function App() {
             generalSettings={generalSettings}
             onUpdateGeneralSettings={(nextGeneral) => {
               setGeneralSettings(nextGeneral);
+              try { localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(nextGeneral)); } catch {}
+              syncFullStateToServer({ generalSettings: nextGeneral });
               addNotification('تحديث الإعدادات العامة ⚙️', 'تم حفظ وتطبيق الإعدادات العامة للمنظومة', undefined, 'success');
             }}
             onRestoreBackup={handleRestoreBackup}
