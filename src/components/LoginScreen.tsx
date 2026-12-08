@@ -24,6 +24,7 @@ import {
 import { AppUser, GeneralSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
+import toolBgImage from '../assets/tool-bg.jpg';
 
 interface LoginScreenProps {
   users: AppUser[];
@@ -519,7 +520,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Full-Screen Original Attached Background (Proportions Preserved Strictly) */}
       <div className="fixed inset-0 z-0 pointer-events-none select-none bg-[#00243A]" dir="ltr">
         <img
-          src="/assets/aistudio/Picture1_0fcef6f8.jpg"
+          src={toolBgImage}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"

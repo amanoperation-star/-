@@ -69,6 +69,7 @@ import { IssueManagementView } from './components/IssueMgmt/IssueManagementView'
 import { SavedPresentationRecord } from './types/presentation';
 import { PresentationCenterView } from './components/Presentation/PresentationCenterView';
 import { ImportedTicketDraft } from './components/IssuesSheetImportModal';
+import toolBgImage from './assets/tool-bg.jpg';
 
 const STORAGE_KEY = 'ENTERPRISE_ISSUE_TRACKER_PRO_V9';
 
@@ -5098,7 +5099,7 @@ export default function App() {
         {/* Fixed Internal TOOL Background matching Picture1_0fcef6f8.jpg */}
         <div className="hidden dark:block fixed inset-0 z-0 pointer-events-none select-none bg-[#00243A]" dir="ltr">
           <img
-            src="/assets/aistudio/Picture1_0fcef6f8.jpg"
+            src={toolBgImage}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
