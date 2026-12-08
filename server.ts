@@ -1898,8 +1898,8 @@ app.post('/api/auth/login', (req, res) => {
     if (!matchedUser) {
       res.status(401).json({
         status: 'error',
-        code: 'INVALID_CREDENTIALS',
-        error: 'Invalid username/email or password.',
+        code: 'USER_NOT_FOUND',
+        error: 'Username or email address was not found.',
       });
       return;
     }
@@ -1908,8 +1908,8 @@ app.post('/api/auth/login', (req, res) => {
     if (expectedPassword !== cleanPassword) {
       res.status(401).json({
         status: 'error',
-        code: 'INVALID_CREDENTIALS',
-        error: 'Invalid username/email or password.',
+        code: 'INVALID_PASSWORD',
+        error: 'Incorrect password.',
       });
       return;
     }

@@ -212,6 +212,49 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
     setIsLoading(true);
 
+    const authenticateLocally = () => {
+      const lowerId = cleanIdentifier.toLowerCase();
+      const matchedUser = users.find(
+        (u) =>
+          u.username.trim().toLowerCase() === lowerId ||
+          u.email.trim().toLowerCase() === lowerId
+      );
+
+      if (!matchedUser) {
+        setNotice({
+          type: 'error',
+          text: isEn
+            ? 'Incorrect username or email address. Please verify and try again.'
+            : 'اسم المستخدم أو البريد الإلكتروني غير صحيح، يرجى التحقق والمحاولة مرة أخرى.',
+        });
+        setIsLoading(false);
+        return;
+      }
+
+      const expectedPassword = matchedUser.password || (matchedUser.role === 'Admin' ? 'admin' : '123');
+      if (expectedPassword !== cleanPassword) {
+        setNotice({
+          type: 'error',
+          text: isEn
+            ? 'Incorrect password. Please verify and try again.'
+            : 'كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
+        });
+        setIsLoading(false);
+        return;
+      }
+
+      setNotice({
+        type: 'success',
+        text: isEn
+          ? 'Signed in successfully. Redirecting to workspace...'
+          : 'تم تسجيل الدخول بنجاح، جارٍ التوجيه إلى لوحة العمل...',
+      });
+      setTimeout(() => {
+        setIsLoading(false);
+        onLogin(matchedUser, rememberMe);
+      }, 420);
+    };
+
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
@@ -226,14 +269,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setNotice({
           type: 'connection',
           text: isEn
-            ? 'Unable to reach the authentication service. Please try again shortly.'
-            : 'حدث خطأ في الاتصال بخادم المصادقة، يرجى المحاولة بعد قليل.',
+            ? 'Unable to reach the authentication server. Please check your connection and try again.'
+            : 'تعذر الاتصال بخادم المصادقة، يرجى التحقق من الاتصال والمحاولة مرة أخرى.',
         });
         setIsLoading(false);
         return;
       }
 
-      const data = await response.json().catch(() => null);
+      const contentType = response.headers.get('content-type') || '';
+      const data = contentType.includes('application/json')
+        ? await response.json().catch(() => null)
+        : null;
 
       if (response.ok && data?.status === 'ok' && data.user) {
         setNotice({
@@ -249,67 +295,57 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         return;
       }
 
-      if (response.status === 401 || response.status === 400) {
-        setNotice({
-          type: 'error',
-          text: isEn
-            ? 'Incorrect username/email or password. Please verify and try again.'
-            : 'اسم المستخدم أو كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
-        });
+      if (response.status === 401 || response.status === 400 || response.status === 403 || response.status === 422 || data?.status === 'error') {
+        const code = data?.code;
+        if (code === 'INVALID_PASSWORD') {
+          setNotice({
+            type: 'error',
+            text: isEn
+              ? 'Incorrect password. Please verify and try again.'
+              : 'كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
+          });
+        } else if (code === 'USER_NOT_FOUND') {
+          setNotice({
+            type: 'error',
+            text: isEn
+              ? 'Incorrect username or email address. Please verify and try again.'
+              : 'اسم المستخدم أو البريد الإلكتروني غير صحيح، يرجى التحقق والمحاولة مرة أخرى.',
+          });
+        } else {
+          setNotice({
+            type: 'error',
+            text: isEn
+              ? 'Incorrect username/email or password. Please verify and try again.'
+              : 'اسم المستخدم أو كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
+          });
+        }
         setIsLoading(false);
         return;
       }
 
-      // If server isn't seeded yet ('client_fallback'), authenticate against hydrated client user list
-      if (data?.status === 'client_fallback') {
-        const lowerId = cleanIdentifier.toLowerCase();
-        const matchedUser = users.find(
-          (u) =>
-            u.username.trim().toLowerCase() === lowerId ||
-            u.email.trim().toLowerCase() === lowerId
-        );
-
-        if (!matchedUser) {
+      // If server isn't seeded yet ('client_fallback') or endpoint isn't JSON (e.g. static preview), validate against hydrated users
+      if (data?.status === 'client_fallback' || response.status === 404 || response.status === 405 || !data) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setNotice({
-            type: 'error',
+            type: 'connection',
             text: isEn
-              ? 'Incorrect username/email or password. Please verify and try again.'
-              : 'اسم المستخدم أو كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
+              ? 'No internet connection. Please check your network and try again.'
+              : 'لا يوجد اتصال بالشبكة، يرجى التحقق من الاتصال والمحاولة مرة أخرى.',
           });
           setIsLoading(false);
           return;
         }
-
-        const expectedPassword = matchedUser.password || (matchedUser.role === 'Admin' ? 'admin' : '123');
-        if (expectedPassword !== cleanPassword) {
-          setNotice({
-            type: 'error',
-            text: isEn
-              ? 'Incorrect username/email or password. Please verify and try again.'
-              : 'اسم المستخدم أو كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
-          });
-          setIsLoading(false);
+        if (users.length > 0) {
+          authenticateLocally();
           return;
         }
-
-        setNotice({
-          type: 'success',
-          text: isEn
-            ? 'Signed in successfully. Redirecting to workspace...'
-            : 'تم تسجيل الدخول بنجاح، جارٍ التوجيه إلى لوحة العمل...',
-        });
-        setTimeout(() => {
-          setIsLoading(false);
-          onLogin(matchedUser, rememberMe);
-        }, 420);
-        return;
       }
 
       setNotice({
         type: 'connection',
         text: isEn
-          ? 'Unexpected authentication response. Please check your connection.'
-          : 'استجابة غير متوقعة من خادم المصادقة، يرجى التحقق من الاتصال.',
+          ? 'Unable to reach the authentication server. Please check your connection.'
+          : 'تعذر الاتصال بخادم المصادقة، يرجى التحقق من الاتصال.',
       });
       setIsLoading(false);
     } catch {
