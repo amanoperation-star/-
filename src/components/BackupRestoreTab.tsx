@@ -65,7 +65,7 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
         version: '8.5',
         exportedAt: new Date().toISOString(),
         exportedBy: 'مدير المنظومة (Admin)',
-        systemName: generalSettings.appName || 'منظومة تتبع وإدارة المشاكل',
+        systemName: generalSettings.appName || 'TOOL',
         issues,
         users,
         categories,
@@ -82,7 +82,7 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
       const link = document.createElement('a');
       
       const dateSlug = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const sanitizedName = (generalSettings.appName || 'ticketing_system')
+      const sanitizedName = (generalSettings.appName || 'TOOL')
         .replace(/\s+/g, '_')
         .replace(/[^\w\u0621-\u064A_-]/gi, '');
 

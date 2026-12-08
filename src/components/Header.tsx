@@ -57,6 +57,7 @@ import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync'
 import { hasPermission } from '../utils/permissions';
 import { CloudAlertHub, LiveEventPacket } from './CloudAlertHub';
 import { useLanguage } from '../context/LanguageContext';
+import { ToolLogoMark } from './ToolLogoMark';
 
 interface HeaderProps {
   currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
@@ -375,7 +376,7 @@ export const Header: React.FC<HeaderProps> = ({
   const style = getCardStyle();
 
   const getLogoIcon = () => {
-    const iconName = generalSettings?.appLogoIcon || 'Headset';
+    const iconName = generalSettings?.appLogoIcon || 'ToolLogo';
     switch (iconName) {
       case 'ShieldCheck': return <ShieldCheck className="w-5 h-5" />;
       case 'Briefcase': return <Briefcase className="w-5 h-5" />;
@@ -383,9 +384,10 @@ export const Header: React.FC<HeaderProps> = ({
       case 'LifeBuoy': return <LifeBuoy className="w-5 h-5" />;
       case 'Sparkles': return <Sparkles className="w-5 h-5" />;
       case 'Layers': return <Layers className="w-5 h-5" />;
-      case 'Headset':
+      case 'Headset': return <Headset className="w-5 h-5" />;
+      case 'ToolLogo':
       default:
-        return <Headset className="w-5 h-5" />;
+        return <ToolLogoMark className="w-7 h-6 drop-shadow-[0_4px_10px_rgba(8,102,255,0.35)]" />;
     }
   };
 
@@ -433,7 +435,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenMobileSidebar}
-                className="lg:hidden p-1.5 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-slate-200 border border-slate-700/60 transition cursor-pointer"
+                className="lg:hidden p-1.5 rounded-lg bg-[#002B43]/80 hover:bg-[#003452] text-slate-100 border border-[#00B4C7]/25 transition cursor-pointer"
                 title="فتح القائمة الجانبية"
               >
                 <i className="fa-solid fa-bars text-xs"></i>
@@ -445,12 +447,31 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onToggleSidebarCollapse}
-                className="hidden lg:flex p-1.5 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-slate-200 border border-slate-700/60 transition cursor-pointer"
+                className="hidden lg:flex p-1.5 rounded-lg bg-[#002B43]/80 hover:bg-[#003452] text-slate-100 border border-[#00B4C7]/25 transition cursor-pointer"
                 title={isSidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
               >
-                <i className={`fa-solid fa-angles-right text-xs transition-transform ${isSidebarCollapsed ? 'rotate-180 text-indigo-400' : 'text-slate-400'}`}></i>
+                <i className={`fa-solid fa-angles-right text-xs transition-transform ${isSidebarCollapsed ? 'rotate-180 text-[#00B4C7]' : 'text-slate-300'}`}></i>
               </button>
             )}
+
+            {/* TOOL Brand Lockup */}
+            <button
+              type="button"
+              onClick={() => setCurrentTab('home')}
+              className="flex items-center gap-2 px-2 py-1 rounded-xl bg-[#00243A]/90 border border-[#00B4C7]/30 hover:border-[#00B4C7]/60 transition cursor-pointer shrink-0 active:scale-95"
+              title={generalSettings?.appSubtitle || 'Track • Optimize • Operate • Lead'}
+            >
+              {(generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo' ? (
+                <ToolLogoMark className="w-6 h-5 shrink-0" />
+              ) : (
+                <span className={`w-6 h-6 rounded-lg bg-gradient-to-tr ${getGradientClass()} flex items-center justify-center text-white shrink-0`}>
+                  {getLogoIcon()}
+                </span>
+              )}
+              <span className="text-sm font-black tracking-[0.06em] text-white whitespace-nowrap">
+                {generalSettings?.appName || 'TOOL'}
+              </span>
+            </button>
 
             {/* Back Button (الرجوع للصفحة السابقة) */}
             {onGoBack && (() => {
@@ -515,26 +536,26 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={handleSyncClick}
-              className="flex items-center gap-1.5 bg-slate-800/60 hover:bg-slate-800 text-slate-200 border border-slate-700/60 px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 whitespace-nowrap"
+              className="flex items-center gap-1.5 bg-[#002B43]/80 hover:bg-[#003452] text-slate-100 border border-[#00B4C7]/25 px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 whitespace-nowrap"
               title={language === 'en' ? 'Fetch and sync cloud data' : 'جلب ومزامنة بيانات السحابة'}
             >
-              <i className={`fa-solid fa-arrows-rotate text-cyan-400 text-xs ${isSyncing ? 'fa-spin' : ''}`}></i>
+              <i className={`fa-solid fa-arrows-rotate text-[#00B4C7] text-xs ${isSyncing ? 'fa-spin' : ''}`}></i>
               <span className="hidden sm:inline">{language === 'en' ? 'Sync Data' : 'جلب البيانات'}</span>
             </button>
 
-            {/* Top Navigation Tabs: الرئيسية & سجل المشاكل & تقارير الأداء (Recharts) */}
-            <div className="flex flex-wrap items-center gap-0.5 bg-slate-900/80 border border-slate-800 p-0.5 rounded-xl max-w-full">
+            {/* Top Navigation Tabs */}
+            <div className="flex flex-wrap items-center gap-0.5 bg-[#00243A]/85 border border-[#00B4C7]/25 p-0.5 rounded-xl max-w-full">
               <button
                 type="button"
                 onClick={() => setCurrentTab('home')}
                 className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                   currentTab === 'home'
-                    ? 'bg-slate-700 text-white shadow-xs'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                    ? 'bg-gradient-to-r from-[#00B4C7] to-[#0866FF] text-white shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-[#002B43]'
                 }`}
                 title={language === 'en' ? 'Home & Welcome Screen' : 'الصفحة الرئيسية وشاشة الترحيب'}
               >
-                <i className="fa-solid fa-house text-[11px] text-indigo-400"></i>
+                <i className={`fa-solid fa-house text-[11px] ${currentTab === 'home' ? 'text-white' : 'text-[#00B4C7]'}`}></i>
                 <span className="hidden sm:inline">{t('nav_home')}</span>
               </button>
 
@@ -626,13 +647,13 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex-1 min-w-[160px] max-w-xl mx-0.5">
             <div
               onClick={() => setIsSearchOpen(true)}
-              className="command-search rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-slate-400 text-xs cursor-pointer w-full whitespace-nowrap"
+              className="command-search rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-slate-300 text-xs cursor-pointer w-full whitespace-nowrap"
             >
               <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-                <i className="fa-solid fa-magnifying-glass text-indigo-400 text-xs shrink-0"></i>
-                <span className="truncate text-slate-300 text-xs">{t('search_placeholder')}</span>
+                <i className="fa-solid fa-magnifying-glass text-[#00B4C7] text-xs shrink-0"></i>
+                <span className="truncate text-slate-200 text-xs">{t('search_placeholder')}</span>
               </div>
-              <kbd className="bg-slate-800 border border-slate-700 text-slate-300 px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0">CTRL + K</kbd>
+              <kbd className="bg-[#00243A] border border-[#00B4C7]/30 text-cyan-200 px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0">CTRL + K</kbd>
             </div>
           </div>
 
@@ -640,7 +661,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full ms-auto">
             {/* Language Switcher: Flag + Language Name */}
             <div className={`relative ${showLangDropdown ? 'z-50' : 'z-20'}`} ref={langMenuRef}>
-              <div className="bg-slate-900/80 border border-slate-800 hover:border-slate-700 rounded-xl p-0.5 flex items-center transition shadow-sm">
+              <div className="bg-[#002B43]/85 border border-[#00B4C7]/25 hover:border-[#00B4C7]/55 rounded-xl p-0.5 flex items-center transition shadow-sm">
                 <button
                   type="button"
                   onClick={() => setShowLangDropdown(!showLangDropdown)}
@@ -944,17 +965,17 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setShowUserDropdown(!showUserDropdown)}
-                className="flex items-center gap-1.5 bg-slate-900/80 border border-slate-800 hover:border-slate-700 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95"
+                className="flex items-center gap-1.5 bg-[#002B43]/85 border border-[#00B4C7]/25 hover:border-[#00B4C7]/55 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95"
                 title={language === 'en' ? 'Switch user or log out' : 'تبديل المستخدم أو تسجيل الخروج'}
               >
-                <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-indigo-500 to-blue-600 text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-[#00B4C7] via-[#0866FF] to-[#8B24FF] text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">
                   {currentUser.avatar || currentUser.name.charAt(0) || 'أ'}
                 </div>
                 <div className="hidden sm:flex flex-col text-right pl-0.5">
                   <span className="text-xs font-bold text-white leading-tight truncate max-w-[85px]">{currentUser.name || 'أحمد العتيبي'}</span>
-                  <span className="text-[8px] text-indigo-400 font-bold leading-tight uppercase">{currentUser.role || 'Admin'}</span>
+                  <span className="text-[8px] text-[#38DFF2] font-bold leading-tight uppercase">{currentUser.role || 'Admin'}</span>
                 </div>
-                <i className={`fa-solid fa-chevron-down text-[8px] text-slate-500 px-0.5 transition-transform duration-150 ${showUserDropdown ? 'rotate-180 text-cyan-400' : ''}`}></i>
+                <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 px-0.5 transition-transform duration-150 ${showUserDropdown ? 'rotate-180 text-[#00B4C7]' : ''}`}></i>
               </button>
 
               {showUserDropdown && (

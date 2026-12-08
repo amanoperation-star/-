@@ -3,15 +3,26 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  .dark {
+    --color-slate-950: #001B2D;
+    --color-slate-900: #00243A;
+    --color-slate-800: #003554;
+    --color-slate-700: #0B4F73;
+    --color-indigo-600: #0866FF;
+    --color-indigo-500: #00B4C7;
+  }
   html {
     font-family: 'Cairo', sans-serif;
   }
   body {
-    background-color: #020617;
-    background-image: 
-      radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.15) 0%, transparent 50%),
-      radial-gradient(circle at 80% 20%, rgba(14, 165, 233, 0.1) 0%, transparent 40%);
+    background-color: #f4f8fb;
     font-family: 'Cairo', sans-serif;
+  }
+  .dark body {
+    background-color: #00243A;
+    background-image:
+      radial-gradient(circle at 18% 25%, rgba(0, 180, 199, 0.14) 0%, transparent 48%),
+      radial-gradient(circle at 80% 80%, rgba(8, 102, 255, 0.1) 0%, transparent 45%);
   }
 }
 
@@ -31,7 +42,7 @@
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #164e63;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -39,81 +50,85 @@
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #0891b2;
 }
 
-/* Modern Floating Bar with Ambient Light Border */
+/* Modern Floating Bar with TOOL Navy & Cyan Ambient Border */
 .floating-nav {
-  background: rgba(15, 23, 42, 0.75);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(0, 43, 67, 0.1);
+  box-shadow: 0 12px 32px -12px rgba(0, 36, 58, 0.14);
+}
+.dark .floating-nav {
+  background: rgba(0, 36, 58, 0.84);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 
-    0 20px 40px -15px rgba(0, 0, 0, 0.7),
-    0 0 30px 0 rgba(79, 70, 229, 0.1);
+  border: 1px solid rgba(0, 180, 199, 0.24);
+  box-shadow:
+    0 20px 40px -15px rgba(0, 14, 26, 0.72),
+    0 0 28px 0 rgba(0, 180, 199, 0.12);
 }
 
 /* Command Search Pill */
 .command-search {
-  background: rgba(30, 41, 59, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 43, 67, 0.72);
+  border: 1px solid rgba(0, 180, 199, 0.22);
   transition: all 0.2s ease;
 }
 
 .command-search:hover {
-  border-color: rgba(99, 102, 241, 0.4);
-  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(0, 180, 199, 0.55);
+  background: rgba(0, 43, 67, 0.92);
 }
 
-/* Premium Action Gradient Button */
+/* Premium Action Gradient Button (TOOL Cyan -> Electric Blue -> Purple) */
 .action-btn-glow {
-  background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
-  box-shadow: 0 0 20px rgba(99, 102, 241, 0.4);
+  background: linear-gradient(90deg, #00B4C7 0%, #0866FF 52%, #8B24FF 100%);
+  box-shadow: 0 6px 20px rgba(8, 102, 255, 0.42);
   transition: all 0.25s ease;
 }
 
 .action-btn-glow:hover {
-  box-shadow: 0 0 28px rgba(99, 102, 241, 0.7);
+  box-shadow: 0 10px 28px rgba(0, 180, 199, 0.52);
   transform: translateY(-1px);
 }
 
 /* Glassmorphism utility classes */
 .glass-card {
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.5);
 }
 .dark .glass-card {
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 36, 58, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(0, 180, 199, 0.2);
 }
 
-/* Skin-specific radial glowing background gradients */
+/* Skin-specific backgrounds harmonized to allow fixed TOOL canvas in dark mode */
 .skin-standard {
-  background-color: #f8fafc;
+  background-color: #f4f8fb;
 }
 .dark .skin-standard {
-  background-color: #0f172a !important;
+  background-color: transparent;
 }
 
 .skin-obsidian {
   background-color: #f1f5f9;
 }
 .dark .skin-obsidian {
-  background-color: #030712 !important;
-  background-image: radial-gradient(at 20% 20%, rgba(30, 41, 59, 0.4) 0px, transparent 60%),
-                    radial-gradient(at 80% 80%, rgba(15, 23, 42, 0.6) 0px, transparent 60%) !important;
+  background-color: transparent;
 }
 
 .skin-charcoal {
   background-color: #e2e8f0;
 }
 .dark .skin-charcoal {
-  background-color: #111827 !important;
-  background-image: radial-gradient(at 10% 10%, rgba(31, 41, 55, 0.5) 0px, transparent 50%) !important;
+  background-color: transparent;
 }
 
 .skin-emerald {
@@ -121,8 +136,7 @@
   background-image: radial-gradient(at 5% 5%, rgba(16, 185, 129, 0.08) 0px, transparent 45%);
 }
 .dark .skin-emerald {
-  background-color: #022c22 !important;
-  background-image: radial-gradient(at 10% 20%, rgba(16, 185, 129, 0.18) 0px, transparent 55%) !important;
+  background-color: transparent;
 }
 
 .skin-amethyst {
@@ -130,9 +144,7 @@
   background-image: radial-gradient(at 5% 5%, rgba(168, 85, 247, 0.08) 0px, transparent 45%);
 }
 .dark .skin-amethyst {
-  background-color: #070312 !important;
-  background-image: radial-gradient(at 10% 20%, rgba(139, 92, 246, 0.16) 0px, transparent 55%),
-                    radial-gradient(at 90% 80%, rgba(236, 72, 153, 0.1) 0px, transparent 55%) !important;
+  background-color: transparent;
 }
 
 .skin-cyberpunk {
@@ -140,9 +152,7 @@
   background-image: radial-gradient(at 5% 5%, rgba(244, 63, 94, 0.08) 0px, transparent 45%);
 }
 .dark .skin-cyberpunk {
-  background-color: #030308 !important;
-  background-image: radial-gradient(at 0% 0%, rgba(244, 63, 94, 0.16) 0px, transparent 45%),
-                    radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.12) 0px, transparent 45%) !important;
+  background-color: transparent;
 }
 
 .skin-ocean {
@@ -150,20 +160,16 @@
   background-image: radial-gradient(at 5% 5%, rgba(14, 165, 233, 0.08) 0px, transparent 45%);
 }
 .dark .skin-ocean {
-  background-color: #010817 !important;
-  background-image: radial-gradient(at 5% 5%, rgba(6, 182, 212, 0.18) 0px, transparent 50%),
-                    radial-gradient(at 95% 95%, rgba(59, 130, 246, 0.12) 0px, transparent 50%) !important;
+  background-color: transparent;
 }
 
 /* Glow effects for active themes */
-.skin-amethyst .glow-indigo {
-  box-shadow: 0 0 15px rgba(168, 85, 247, 0.35);
+.skin-amethyst .glow-indigo,
+.skin-ocean .glow-indigo {
+  box-shadow: 0 0 18px rgba(0, 180, 199, 0.35);
 }
 .skin-cyberpunk .glow-indigo {
   box-shadow: 0 0 15px rgba(244, 63, 94, 0.35);
-}
-.skin-ocean .glow-indigo {
-  box-shadow: 0 0 15px rgba(6, 182, 212, 0.35);
 }
 
 /* Custom Animations for Blob Movement */
@@ -196,10 +202,10 @@
 
 /* CAB Business Activity Cards Styling */
 .cab-activity-card {
-  background-color: #f8fafc; /* Slate-50 background */
-  border-radius: 0.75rem; /* Rounded-xl soft edges */
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05); /* Shadow-sm subtle shadow */
-  border: 1px solid #e2e8f0; /* Slate-200 subtle border */
+  background-color: #f8fafc;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  border: 1px solid #e2e8f0;
   transition: all 0.2s ease-in-out;
 }
 
@@ -209,23 +215,21 @@
 }
 
 .dark .cab-activity-card {
-  background-color: #0f172a !important; /* Dark Slate-900 */
-  border-color: #1e293b !important;
-  box-shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.4);
+  background-color: rgba(0, 36, 58, 0.84) !important;
+  backdrop-filter: blur(14px);
+  border-color: rgba(0, 180, 199, 0.22) !important;
+  box-shadow: 0 6px 20px 0 rgba(0, 14, 28, 0.45);
 }
 
 /* Glassmorphism details & glow buttons */
-.neon-btn-amethyst {
-  box-shadow: 0 0 10px rgba(168, 85, 247, 0.4);
-  text-shadow: 0 0 5px rgba(168, 85, 247, 0.5);
+.neon-btn-amethyst,
+.neon-btn-ocean {
+  box-shadow: 0 0 12px rgba(0, 180, 199, 0.42);
+  text-shadow: 0 0 5px rgba(0, 180, 199, 0.45);
 }
 .neon-btn-cyberpunk {
   box-shadow: 0 0 10px rgba(244, 63, 94, 0.45);
   text-shadow: 0 0 5px rgba(244, 63, 94, 0.5);
-}
-.neon-btn-ocean {
-  box-shadow: 0 0 10px rgba(6, 182, 212, 0.4);
-  text-shadow: 0 0 5px rgba(6, 182, 212, 0.5);
 }
 
 /* Dedicated Tab & Filter Dark-Mode Stability */
@@ -337,3 +341,43 @@
   box-shadow: none;
   filter: grayscale(35%);
 }
+
+/* TOOL Enterprise Login Page Subtle Compositor-Only Entrance */
+@keyframes toolFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tool-fade-up {
+  animation: toolFadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tool-fade-delay-1 {
+  animation-delay: 80ms;
+}
+
+.tool-fade-delay-2 {
+  animation-delay: 160ms;
+}
+
+.tool-fade-delay-3 {
+  animation-delay: 240ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-fade-up,
+  .tool-fade-delay-1,
+  .tool-fade-delay-2,
+  .tool-fade-delay-3 {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+

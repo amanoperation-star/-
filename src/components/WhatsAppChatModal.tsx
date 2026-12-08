@@ -32,7 +32,7 @@ export const WhatsAppChatModal: React.FC<WhatsAppChatModalProps> = ({
   onClose,
   issue,
   currentUser,
-  companyName = 'منظومة الدعم الفني',
+  companyName = 'TOOL',
   onUpdatePhone,
 }) => {
   const [phoneInput, setPhoneInput] = useState('');

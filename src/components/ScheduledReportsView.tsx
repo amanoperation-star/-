@@ -349,7 +349,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
 
   // Handle Send Test Email / Mailto Dispatch
   const handleSendEmailSimulation = (schedule: ScheduledReport) => {
-    const subject = encodeURIComponent(`[تقرير دوري] ${schedule.title} - ${generalSettings?.appName || 'منظومة التذاكر'}`);
+    const subject = encodeURIComponent(`[تقرير دوري] ${schedule.title} - ${generalSettings?.appName || 'TOOL'}`);
     const body = encodeURIComponent(
       `ملخص تقرير الأداء الدوري:\n\n` +
       `العنوان: ${schedule.title}\n` +
@@ -373,7 +373,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
   // Copy Executive Text Summary
   const handleCopySummary = () => {
     const summaryText = 
-      `📊 ملخص تقرير الأداء الدوري (${generalSettings?.appName || 'منظومة الدعم'})\n` +
+      `📊 ملخص تقرير الأداء الدوري (${generalSettings?.appName || 'TOOL'})\n` +
       `📅 التاريخ: ${new Date().toLocaleDateString('ar-EG')}\n` +
       `-----------------------------------------\n` +
       `⚡ متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة\n` +
@@ -1073,7 +1073,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                   </span>
                   <h2 className="text-base font-black mt-1">{previewReport.title}</h2>
                   <p className="text-xs text-slate-300 mt-0.5">
-                    الجهة: {generalSettings?.appName || 'منظومة إدارة البلاغات والتذاكر'} • الفترة الحالية
+                    الجهة: {generalSettings?.appName || 'TOOL'} • الفترة الحالية
                   </p>
                 </div>
                 <div className="text-left font-mono text-xs text-slate-400">

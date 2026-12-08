@@ -1866,6 +1866,289 @@ app.post('/api/supabase-config', (req, res) => {
   res.json({ status: 'ok', supabaseConfig: state.supabaseConfig });
 });
 
+// API: Authentication Verification against server state
+app.post('/api/auth/login', (req, res) => {
+  try {
+    const { identifier, password } = req.body || {};
+    const cleanIdentifier = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
+    const cleanPassword = typeof password === 'string' ? password.trim() : '';
+
+    if (!cleanIdentifier || !cleanPassword) {
+      res.status(400).json({
+        status: 'error',
+        code: 'MISSING_FIELDS',
+        error: 'Username/email and password are required.',
+      });
+      return;
+    }
+
+    const registeredUsers = Array.isArray(state.users) ? state.users : [];
+    if (registeredUsers.length === 0) {
+      // Server state hasn't been seeded by a client yet — let client check its local/seed users
+      res.json({ status: 'client_fallback' });
+      return;
+    }
+
+    const matchedUser = registeredUsers.find(
+      (u) =>
+        (typeof u.username === 'string' && u.username.trim().toLowerCase() === cleanIdentifier) ||
+        (typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanIdentifier)
+    );
+
+    if (!matchedUser) {
+      res.status(401).json({
+        status: 'error',
+        code: 'INVALID_CREDENTIALS',
+        error: 'Invalid username/email or password.',
+      });
+      return;
+    }
+
+    const expectedPassword = matchedUser.password || (matchedUser.role === 'Admin' ? 'admin' : '123');
+    if (expectedPassword !== cleanPassword) {
+      res.status(401).json({
+        status: 'error',
+        code: 'INVALID_CREDENTIALS',
+        error: 'Invalid username/email or password.',
+      });
+      return;
+    }
+
+    res.json({
+      status: 'ok',
+      user: matchedUser,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      code: 'SERVER_ERROR',
+      error: err?.message || 'Authentication server error.',
+    });
+  }
+});
+
+// API: Forgot Password Request (dispatches an Admin alert & audit log)
+app.post('/api/auth/forgot-password', (req, res) => {
+  try {
+    const { identifier } = req.body || {};
+    const cleanIdentifier = typeof identifier === 'string' ? identifier.trim() : '';
+    if (!cleanIdentifier) {
+      res.status(400).json({
+        status: 'error',
+        error: 'Please provide a username or email address.',
+      });
+      return;
+    }
+
+    const matchedUser = (state.users || []).find(
+      (u) =>
+        (typeof u.username === 'string' && u.username.toLowerCase() === cleanIdentifier.toLowerCase()) ||
+        (typeof u.email === 'string' && u.email.toLowerCase() === cleanIdentifier.toLowerCase())
+    );
+
+    const requestLabel = matchedUser ? `${matchedUser.name} (@${matchedUser.username})` : cleanIdentifier;
+    const newLog = {
+      id: `a-${Date.now()}`,
+      time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      user: requestLabel,
+      action: 'طلب إعادة تعيين كلمة المرور',
+      details: `طلب المستخدم (${requestLabel}) إعادة تعيين كلمة المرور من صفحة تسجيل الدخول.`,
+    };
+    state.auditLogs = [newLog, ...(state.auditLogs || []).slice(0, 99)];
+
+    processAndBroadcastTeamAlert(
+      {
+        id: `pwd-reset-${Date.now()}`,
+        title: 'طلب إعادة تعيين كلمة مرور 🔐',
+        desc: `المستخدم (${requestLabel}) يطلب إعادة تعيين كلمة المرور عبر مسؤول النظام.`,
+        type: 'warning',
+      },
+      requestLabel
+    );
+
+    saveDatabase();
+    res.json({
+      status: 'ok',
+      matched: Boolean(matchedUser),
+      message: 'Password reset request logged for system administrators.',
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      error: err?.message || 'Failed to submit password reset request.',
+    });
+  }
+});
+
+// Helper: Read Microsoft Entra ID OAuth config from server environment
+const getMicrosoftEntraConfig = (req?: express.Request) => {
+  const clientId = (process.env.MICROSOFT_CLIENT_ID || process.env.AZURE_AD_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.MICROSOFT_CLIENT_SECRET || process.env.AZURE_AD_CLIENT_SECRET || '').trim();
+  const tenantId = (process.env.MICROSOFT_TENANT_ID || process.env.AZURE_AD_TENANT_ID || 'common').trim();
+  const baseUrl = (
+    process.env.APP_URL ||
+    (req ? `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers.host}` : '')
+  ).replace(/\/$/, '');
+  const redirectUri = baseUrl ? `${baseUrl}/api/auth/microsoft/callback` : '';
+
+  const missingVars: string[] = [];
+  if (!clientId) missingVars.push('MICROSOFT_CLIENT_ID');
+  if (!clientSecret) missingVars.push('MICROSOFT_CLIENT_SECRET');
+  if (!process.env.MICROSOFT_TENANT_ID && !process.env.AZURE_AD_TENANT_ID) {
+    missingVars.push('MICROSOFT_TENANT_ID');
+  }
+
+  return {
+    configured: Boolean(clientId && clientSecret && redirectUri),
+    clientId,
+    clientSecret,
+    tenantId,
+    redirectUri,
+    missingVars,
+  };
+};
+
+// API: Check Microsoft Entra ID / OAuth integration readiness
+app.get('/api/auth/microsoft/status', (req, res) => {
+  const cfg = getMicrosoftEntraConfig(req);
+  res.json({
+    configured: cfg.configured,
+    tenantId: cfg.tenantId,
+    redirectUri: cfg.redirectUri,
+    missingVars: cfg.missingVars,
+  });
+});
+
+// API: Start Microsoft Entra ID OAuth authorization flow
+app.get('/api/auth/microsoft/login', (req, res) => {
+  const cfg = getMicrosoftEntraConfig(req);
+  if (!cfg.configured) {
+    res.status(501).json({
+      status: 'not_configured',
+      error: 'Microsoft Entra ID OAuth is not configured on this environment yet.',
+      missingVars: cfg.missingVars,
+      redirectUri: cfg.redirectUri,
+    });
+    return;
+  }
+
+  const params = new URLSearchParams({
+    client_id: cfg.clientId,
+    response_type: 'code',
+    redirect_uri: cfg.redirectUri,
+    response_mode: 'query',
+    scope: 'openid profile email User.Read',
+    prompt: 'select_account',
+  });
+
+  res.redirect(`https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/authorize?${params.toString()}`);
+});
+
+// API: Microsoft Entra ID OAuth callback handler
+app.get('/api/auth/microsoft/callback', async (req, res) => {
+  const cfg = getMicrosoftEntraConfig(req);
+  const escapeHtml = (str: string) =>
+    str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  if (!cfg.configured) {
+    res.status(501).send('Microsoft Entra ID OAuth is not configured.');
+    return;
+  }
+
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const oauthError = typeof req.query.error_description === 'string'
+    ? req.query.error_description
+    : typeof req.query.error === 'string'
+    ? req.query.error
+    : '';
+
+  if (oauthError || !code) {
+    const safeErr = escapeHtml(oauthError || 'Authorization code missing.');
+    res.status(400).send(`
+      <!doctype html><html><body style="font-family:sans-serif;background:#00243A;color:#fff;padding:32px;text-align:center;">
+        <h3>Microsoft Sign-In Failed</h3>
+        <p>${safeErr}</p>
+        <script>
+          if (window.opener) {
+            window.opener.postMessage({ type: 'TOOL_MICROSOFT_AUTH_ERROR', error: ${JSON.stringify(oauthError || 'Authorization failed')} }, window.location.origin);
+          }
+        </script>
+      </body></html>
+    `);
+    return;
+  }
+
+  try {
+    const tokenRes = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        code,
+        redirect_uri: cfg.redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+
+    const tokenJson: any = await tokenRes.json();
+    if (!tokenRes.ok || !tokenJson.access_token) {
+      throw new Error(tokenJson.error_description || 'Token exchange failed');
+    }
+
+    const meRes = await fetch('https://graph.microsoft.com/v1.0/me', {
+      headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+    });
+    const meJson: any = await meRes.json();
+    const msEmail = String(meJson.mail || meJson.userPrincipalName || '').trim().toLowerCase();
+
+    const matchedUser = (state.users || []).find(
+      (u) => typeof u.email === 'string' && u.email.trim().toLowerCase() === msEmail
+    );
+
+    if (!matchedUser) {
+      res.status(403).send(`
+        <!doctype html><html><body style="font-family:sans-serif;background:#00243A;color:#fff;padding:32px;text-align:center;">
+          <h3>Account Not Registered in TOOL</h3>
+          <p>No TOOL account matches ${escapeHtml(msEmail || 'this Microsoft account')}. Contact your system administrator.</p>
+          <script>
+            if (window.opener) {
+              window.opener.postMessage({ type: 'TOOL_MICROSOFT_AUTH_ERROR', error: 'Microsoft account email is not registered in TOOL.' }, window.location.origin);
+            }
+          </script>
+        </body></html>
+      `);
+      return;
+    }
+
+    res.send(`
+      <!doctype html><html><body style="font-family:sans-serif;background:#00243A;color:#fff;padding:32px;text-align:center;">
+        <h3>Microsoft Sign-In Complete</h3>
+        <p>Returning to TOOL...</p>
+        <script>
+          if (window.opener) {
+            window.opener.postMessage({ type: 'TOOL_MICROSOFT_AUTH_SUCCESS', user: ${JSON.stringify(matchedUser)} }, window.location.origin);
+            window.close();
+          }
+        </script>
+      </body></html>
+    `);
+  } catch (err: any) {
+    const safeMsg = escapeHtml(err?.message || 'OAuth verification failed.');
+    res.status(500).send(`
+      <!doctype html><html><body style="font-family:sans-serif;background:#00243A;color:#fff;padding:32px;text-align:center;">
+        <h3>Microsoft Authentication Error</h3>
+        <p>${safeMsg}</p>
+        <script>
+          if (window.opener) {
+            window.opener.postMessage({ type: 'TOOL_MICROSOFT_AUTH_ERROR', error: ${JSON.stringify(err?.message || 'OAuth verification failed')} }, window.location.origin);
+          }
+        </script>
+      </body></html>
+    `);
+  }
+});
+
 // Create HTTP server
 const server = http.createServer(app);
 

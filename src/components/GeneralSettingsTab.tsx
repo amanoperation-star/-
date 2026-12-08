@@ -23,6 +23,7 @@ import { GeneralSettings, BadgeStyleType, Priority, IssueStatus } from '../types
 import { INITIAL_GENERAL_SETTINGS } from '../utils/mockData';
 import { PriorityBadge, StatusBadge } from './Badges';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { ToolLogoMark } from './ToolLogoMark';
 
 interface GeneralSettingsTabProps {
   generalSettings: GeneralSettings;
@@ -30,6 +31,7 @@ interface GeneralSettingsTabProps {
 }
 
 const AVAILABLE_ICONS = [
+  { id: 'ToolLogo', label: 'شعار TOOL الرسمي', icon: ToolLogoMark },
   { id: 'Headset', label: 'دعم فني (سماعة)', icon: Headset },
   { id: 'ShieldCheck', label: 'أمان وتدقيق', icon: ShieldCheck },
   { id: 'Briefcase', label: 'أعمال ومؤسسي', icon: Briefcase },
@@ -138,7 +140,8 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
     setTimeout(() => setSavedSuccess(false), 3000);
   };
 
-  const SelectedIconComponent = AVAILABLE_ICONS.find(i => i.id === formData.appLogoIcon)?.icon || Headset;
+  const isToolLogo = (formData.appLogoIcon || 'ToolLogo') === 'ToolLogo';
+  const SelectedIconComponent = AVAILABLE_ICONS.find(i => i.id === formData.appLogoIcon)?.icon || ToolLogoMark;
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -190,13 +193,17 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
 
         <div className="pt-2 flex flex-wrap items-center justify-between gap-4 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800/80">
           <div className="flex items-center gap-3">
-            <div className={`w-11 h-11 rounded-2xl bg-gradient-to-tr ${COLOR_PRESETS.find(c => c.id === formData.headerColorPreset)?.preview || 'from-indigo-600 to-emerald-500'} flex items-center justify-center text-white shadow-lg shrink-0`}>
-              <SelectedIconComponent className="w-5 h-5" />
+            <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shadow-lg shrink-0 ${
+              isToolLogo
+                ? 'bg-[#00243A] border border-[#00B4C7]/35'
+                : `bg-gradient-to-tr ${COLOR_PRESETS.find(c => c.id === formData.headerColorPreset)?.preview || 'from-indigo-600 to-emerald-500'} text-white`
+            }`}>
+              <SelectedIconComponent className={isToolLogo ? 'w-8 h-7' : 'w-5 h-5'} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-base font-black text-slate-900 dark:text-white">
-                  {formData.appName || 'منظومة تتبع وإدارة المشاكل'}
+                <span className="text-base font-black tracking-wide text-slate-900 dark:text-white">
+                  {formData.appName || 'TOOL'}
                 </span>
                 {formData.showBadge && formData.appBadge && (
                   <span className="bg-indigo-50 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full">
@@ -206,7 +213,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
               </div>
               {formData.showSubtitle && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                  {formData.appSubtitle || 'SLA Watcher • CSAT Metrics • Accurate Work Timer & Activity Trail'}
+                  {formData.appSubtitle || 'Track • Optimize • Operate • Lead'}
                 </p>
               )}
             </div>
@@ -242,7 +249,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 type="text"
                 value={formData.appName}
                 onChange={(e) => setFormData({ ...formData, appName: e.target.value })}
-                placeholder="مثال: منظومة تتبع وإدارة المشاكل أو نظام خدمة العملاء"
+                placeholder="مثال: TOOL"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-hidden transition"
                 required
               />
@@ -334,8 +341,14 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                           : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 text-slate-700 dark:text-slate-300'
                       }`}
                     >
-                      <div className={`p-1.5 rounded-xl ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>
-                        <Icon className="w-4 h-4" />
+                      <div className={`p-1.5 rounded-xl ${
+                        item.id === 'ToolLogo'
+                          ? 'bg-[#00243A] border border-[#00B4C7]/35'
+                          : isSelected
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                      }`}>
+                        <Icon className={item.id === 'ToolLogo' ? 'w-5 h-4' : 'w-4 h-4'} />
                       </div>
                       <span className="text-[11px] font-bold truncate">{item.label}</span>
                     </button>
@@ -980,9 +993,9 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 onClick={() => {
                   setFormData((prev) => ({
                     ...prev,
-                    welcomeBannerBadge: 'لوحة التحكم الاحترافية الممتازة',
+                    welcomeBannerBadge: 'TOOL • T.O.O.L',
                     welcomeBannerTitlePrefix: 'مرحباً بك مجدداً، أ.',
-                    welcomeBannerDesc: 'هذا نموذج المعاينة الخاص بالتصميم الجديد لمنظومة مستر أشرف السقا 2025. تم تصميم الهيدر خصيصاً ليتوافق مع أحدث معايير تجربة المستخدم (UI/UX) مع تحسين المظهر البصري لبيانات الحالة ومؤشرات الأداء.',
+                    welcomeBannerDesc: INITIAL_GENERAL_SETTINGS.welcomeBannerDesc,
                     welcomeBannerPrimaryBtnText: 'تقارير وسجل المشاكل',
                     welcomeBannerSecondaryBtnText: 'فتح سجل البلاغات فوراً',
                     welcomeBannerShowSecondaryBtn: true,
@@ -1003,9 +1016,9 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 </label>
                 <input
                   type="text"
-                  value={formData.welcomeBannerBadge ?? 'لوحة التحكم الاحترافية الممتازة'}
+                  value={formData.welcomeBannerBadge ?? 'TOOL • T.O.O.L'}
                   onChange={(e) => setFormData({ ...formData, welcomeBannerBadge: e.target.value })}
-                  placeholder="مثال: لوحة التحكم الاحترافية الممتازة"
+                  placeholder="مثال: TOOL • T.O.O.L"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-cyan-500 outline-hidden transition"
                 />
                 <span className="text-[10px] text-slate-400 block mt-1">تظهر في أعلى البانر ككبسولة متوهجة ومميزة.</span>
@@ -1031,7 +1044,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 </label>
                 <textarea
                   rows={3}
-                  value={formData.welcomeBannerDesc ?? 'هذا نموذج المعاينة الخاص بالتصميم الجديد لمنظومة مستر أشرف السقا 2025. تم تصميم الهيدر خصيصاً ليتوافق مع أحدث معايير تجربة المستخدم (UI/UX) مع تحسين المظهر البصري لبيانات الحالة ومؤشرات الأداء.'}
+                  value={formData.welcomeBannerDesc ?? INITIAL_GENERAL_SETTINGS.welcomeBannerDesc}
                   onChange={(e) => setFormData({ ...formData, welcomeBannerDesc: e.target.value })}
                   placeholder="اكتب هنا النص التعريفي والرسالة الترحيبية..."
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-medium focus:ring-2 focus:ring-cyan-500 outline-hidden transition leading-relaxed"
@@ -1086,14 +1099,14 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
               <div className="relative overflow-hidden rounded-2xl bg-[#060c1d] border border-cyan-950/70 p-5 text-white shadow-md">
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#08152e] border border-cyan-500/40 text-cyan-400 mb-2">
                   <Sparkles className="w-3 h-3 text-cyan-400" />
-                  <span>{formData.welcomeBannerBadge || 'لوحة التحكم الاحترافية الممتازة'}</span>
+                  <span>{formData.welcomeBannerBadge || 'TOOL • T.O.O.L'}</span>
                 </span>
                 <h3 className="text-base font-black text-white flex items-center gap-1.5">
                   <span>{formData.welcomeBannerTitlePrefix || 'مرحباً بك مجدداً، أ.'} أحمد العتيبي</span>
                   <span>👋</span>
                 </h3>
                 <p className="text-[11px] text-slate-300 mt-1 max-w-2xl leading-relaxed">
-                  {formData.welcomeBannerDesc || 'هذا نموذج المعاينة الخاص بالتصميم الجديد لمنظومة مستر أشرف السقا 2025.'}
+                  {formData.welcomeBannerDesc || INITIAL_GENERAL_SETTINGS.welcomeBannerDesc}
                 </p>
                 <div className="mt-3 flex items-center gap-2">
                   <span className="px-4 py-2 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white font-black text-[11px] shadow-[0_4px_16px_rgba(37,99,235,0.45)] border border-blue-400/40">

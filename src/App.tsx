@@ -72,6 +72,41 @@ import { ImportedTicketDraft } from './components/IssuesSheetImportModal';
 
 const STORAGE_KEY = 'ENTERPRISE_ISSUE_TRACKER_PRO_V9';
 
+const LEGACY_APP_NAMES = new Set([
+  'منظومة تتبع وإدارة المشاكل',
+  'منظومة متابعة وتتبع المشاكل والطلبات المؤسسية',
+  'منظومة إدارة البلاغات',
+]);
+
+const normalizeLegacyBranding = (raw: GeneralSettings): GeneralSettings => {
+  const next = { ...INITIAL_GENERAL_SETTINGS, ...raw };
+  if (!raw.appName || LEGACY_APP_NAMES.has(raw.appName.trim())) {
+    next.appName = 'TOOL';
+  }
+  if (!raw.appLogoIcon || raw.appLogoIcon === 'Headset') {
+    next.appLogoIcon = 'ToolLogo';
+  }
+  if (!raw.appBadge || raw.appBadge === 'Enterprise Pro') {
+    next.appBadge = 'T.O.O.L';
+  }
+  if (!raw.appSubtitle || raw.appSubtitle.includes('SLA Watcher')) {
+    next.appSubtitle = 'Track • Optimize • Operate • Lead';
+  }
+  if (!raw.companyName || raw.companyName === 'منظومة الدعم والعمليات الذكية') {
+    next.companyName = 'TOOL';
+  }
+  if (!raw.customFooterNote || raw.customFooterNote === 'نظام إدارة البلاغات والتذاكر المؤسسي الموحد') {
+    next.customFooterNote = 'TOOL — Smarter Operations. Greater Impact.';
+  }
+  if (!raw.welcomeBannerBadge || raw.welcomeBannerBadge === 'لوحة التحكم الاحترافية الممتازة') {
+    next.welcomeBannerBadge = 'TOOL • T.O.O.L';
+  }
+  if (!raw.welcomeBannerDesc || raw.welcomeBannerDesc.includes('مستر أشرف السقا')) {
+    next.welcomeBannerDesc = INITIAL_GENERAL_SETTINGS.welcomeBannerDesc;
+  }
+  return next;
+};
+
 export default function App() {
   const { language, direction } = useLanguage();
   // Core states
@@ -210,7 +245,7 @@ export default function App() {
   const [generalSettings, setGeneralSettings] = useState<GeneralSettings>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_GENERAL');
-      return saved ? JSON.parse(saved) : INITIAL_GENERAL_SETTINGS;
+      return saved ? normalizeLegacyBranding(JSON.parse(saved)) : INITIAL_GENERAL_SETTINGS;
     } catch {
       return INITIAL_GENERAL_SETTINGS;
     }
@@ -395,9 +430,9 @@ export default function App() {
   const [appSkin, setAppSkin] = useState<'standard' | 'amethyst' | 'cyberpunk' | 'ocean'>(() => {
     try {
       const saved = localStorage.getItem('ENTERPRISE_SKIN');
-      return (saved === 'standard' || saved === 'cyberpunk' || saved === 'ocean') ? saved : 'amethyst';
+      return (saved === 'standard' || saved === 'cyberpunk' || saved === 'amethyst') ? saved : 'ocean';
     } catch {
-      return 'amethyst';
+      return 'ocean';
     }
   });
 
@@ -1144,10 +1179,11 @@ export default function App() {
           } catch {}
         }
         if (serverState.generalSettings) {
-          generalSettingsRef.current = serverState.generalSettings;
-          setGeneralSettings(serverState.generalSettings);
+          const normalized = normalizeLegacyBranding(serverState.generalSettings);
+          generalSettingsRef.current = normalized;
+          setGeneralSettings(normalized);
           try {
-            localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(serverState.generalSettings));
+            localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(normalized));
           } catch {}
         }
         if (serverState.soundSettings) {
@@ -1551,8 +1587,9 @@ export default function App() {
           setCannedResponses(data);
         }
       } else if (key === 'general_settings' && data && typeof data === 'object') {
-        if (JSON.stringify(generalSettingsRef.current) !== JSON.stringify(data)) {
-          setGeneralSettings(data);
+        const normalized = normalizeLegacyBranding(data as GeneralSettings);
+        if (JSON.stringify(generalSettingsRef.current) !== JSON.stringify(normalized)) {
+          setGeneralSettings(normalized);
         }
       } else if (key === 'sound_settings' && data && typeof data === 'object') {
         if (JSON.stringify(soundSettingsRef.current) !== JSON.stringify(data)) {
@@ -1811,8 +1848,9 @@ export default function App() {
               setCannedResponses(row.data);
               try { localStorage.setItem(STORAGE_KEY + '_CANNED', JSON.stringify(row.data)); } catch {}
             } else if (row.key === 'general_settings' && row.data && typeof row.data === 'object') {
-              setGeneralSettings(row.data);
-              try { localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(row.data)); } catch {}
+              const normalized = normalizeLegacyBranding(row.data as GeneralSettings);
+              setGeneralSettings(normalized);
+              try { localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(normalized)); } catch {}
             } else if (row.key === 'sound_settings' && row.data && typeof row.data === 'object') {
               setSoundSettings(row.data);
               try { localStorage.setItem(STORAGE_KEY + '_SOUND', JSON.stringify(row.data)); } catch {}
@@ -3836,7 +3874,7 @@ export default function App() {
   };
 
   // User Management
-  const handleLogin = (user: AppUser) => {
+  const handleLogin = (user: AppUser, rememberMe?: boolean) => {
     setCurrentUser(user);
     tabHistoryRef.current = [];
     setTabHistory([]);
@@ -3850,6 +3888,13 @@ export default function App() {
       sessionStorage.setItem(STORAGE_KEY + '_IS_AUTHENTICATED', 'true');
       sessionStorage.setItem(STORAGE_KEY + '_CURRENT_USER_ID', user.id);
       localStorage.setItem(STORAGE_KEY + '_CURRENT_USER_ID', user.id);
+      if (rememberMe) {
+        localStorage.setItem(STORAGE_KEY + '_REMEMBER_ME', 'true');
+        localStorage.setItem(STORAGE_KEY + '_REMEMBERED_IDENTIFIER', user.username || user.email || '');
+      } else if (rememberMe === false) {
+        localStorage.removeItem(STORAGE_KEY + '_REMEMBER_ME');
+        localStorage.removeItem(STORAGE_KEY + '_REMEMBERED_IDENTIFIER');
+      }
     } catch (e) {
       console.error(e);
     }
@@ -4456,9 +4501,10 @@ export default function App() {
               localStorage.setItem(STORAGE_KEY + '_CANNED', JSON.stringify(row.data));
             } catch {}
           } else if (row.key === 'general_settings' && row.data && typeof row.data === 'object') {
-            setGeneralSettings(row.data);
+            const normalized = normalizeLegacyBranding(row.data as GeneralSettings);
+            setGeneralSettings(normalized);
             try {
-              localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(row.data));
+              localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(normalized));
             } catch {}
           } else if (row.key === 'sound_settings' && row.data && typeof row.data === 'object') {
             setSoundSettings(row.data);
@@ -4514,9 +4560,10 @@ export default function App() {
       } catch {}
     }
     if (importedData.generalSettings) {
-      setGeneralSettings(importedData.generalSettings);
+      const normalized = normalizeLegacyBranding(importedData.generalSettings);
+      setGeneralSettings(normalized);
       try {
-        localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(importedData.generalSettings));
+        localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(normalized));
       } catch {}
     }
     addAuditLog('استيراد بيانات السحابة', `تم استيراد وتطبيق ${importedData.issues?.length || 0} تذكرة و ${importedData.users?.length || 0} مستخدم من Supabase`);
@@ -5047,7 +5094,25 @@ export default function App() {
   return (
     <BadgeStyleProvider style={generalSettings.badgeStyle || 'clean-arabic'}>
       <style dangerouslySetInnerHTML={{ __html: getDynamicStyles() }} />
-      <div className={`min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-['Cairo',sans-serif] transition-all duration-300 skin-${appSkin} relative overflow-x-hidden`} dir={direction}>
+      <div className={`min-h-screen bg-[#f4f8fb] dark:bg-[#00243A] text-slate-900 dark:text-slate-100 flex font-['Cairo',sans-serif] transition-all duration-300 skin-${appSkin} relative overflow-x-hidden`} dir={direction}>
+        {/* Fixed Internal TOOL Background matching Picture1_0fcef6f8.jpg */}
+        <div className="hidden dark:block fixed inset-0 z-0 pointer-events-none select-none bg-[#00243A]" dir="ltr">
+          <img
+            src="/assets/aistudio/Picture1_0fcef6f8.jpg"
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-right"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(0, 26, 44, 0.55) 0%, rgba(0, 36, 58, 0.32) 55%, rgba(0, 28, 46, 0.42) 100%), radial-gradient(circle at 18% 22%, rgba(0, 180, 199, 0.12) 0%, transparent 48%)',
+            }}
+          />
+        </div>
+
         {/* Dedicated Modern Sidebar Navigation */}
         <Sidebar
           currentTab={currentTab}
@@ -5079,7 +5144,7 @@ export default function App() {
         />
 
         {/* Workspace Canvas (Fluid responsive container with right margin for the sidebar) */}
-        <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
+        <div className={`flex-1 flex flex-col min-w-0 relative z-10 transition-all duration-300 ${
           !isSidebarVisible ? 'mr-0' : isSidebarCollapsed ? 'lg:mr-20' : 'lg:mr-72'
         }`}>
           {/* Main Header */}
@@ -5240,7 +5305,7 @@ export default function App() {
           const currLabel = language === 'en' ? tabNames[currentTab].en : tabNames[currentTab].ar;
 
           return (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-slate-900/80 border border-cyan-500/20 shadow-[0_8px_24px_-8px_rgba(6,182,212,0.2)] backdrop-blur-md">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-white/90 dark:bg-[#00243A]/82 border border-slate-200 dark:border-[#00B4C7]/25 shadow-[0_8px_24px_-8px_rgba(0,180,199,0.22)] backdrop-blur-xl">
               <div className="flex items-center gap-3 flex-wrap">
                 <button
                   type="button"

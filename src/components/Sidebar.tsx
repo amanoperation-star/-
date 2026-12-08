@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Home,
   ListTodo, 
@@ -33,6 +33,7 @@ import { AppUser, Issue, CabBusinessActivity, GeneralSettings } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
 import { hasPermission } from '../utils/permissions';
 import { useLanguage } from '../context/LanguageContext';
+import { ToolLogoMark } from './ToolLogoMark';
 
 export interface SidebarProps {
   currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
@@ -74,6 +75,29 @@ interface NavItemDef {
   permission?: string;
 }
 
+type SidebarGroupId = 'core' | 'operations' | 'monitoring' | 'admin';
+
+const getGroupForTab = (tab: SidebarProps['currentTab']): SidebarGroupId => {
+  switch (tab) {
+    case 'home':
+      return 'core';
+    case 'issues':
+    case 'issue-mgmt':
+    case 'presentations':
+    case 'customer':
+    case 'cab':
+      return 'operations';
+    case 'dashboard':
+    case 'sla':
+    case 'analytics':
+      return 'monitoring';
+    case 'admin':
+      return 'admin';
+    default:
+      return 'core';
+  }
+};
+
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   setCurrentTab,
@@ -106,6 +130,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [targetUser, setTargetUser] = useState<AppUser | null>(null);
   const [switchPasswordInput, setSwitchPasswordInput] = useState('');
   const [switchPasswordError, setSwitchPasswordError] = useState('');
+  const [expandedGroupId, setExpandedGroupId] = useState<SidebarGroupId | null>(() => getGroupForTab(currentTab));
+
+  useEffect(() => {
+    setExpandedGroupId(getGroupForTab(currentTab));
+  }, [currentTab]);
 
   const activeTicketsCount = issues.filter(
     (i) => i.status !== 'Resolved' && i.status !== 'Closed'
@@ -116,24 +145,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ).length;
 
   const navGroups: {
+    id: SidebarGroupId;
     groupTitle: string;
+    groupIcon: any;
     items: NavItemDef[];
   }[] = [
     {
+      id: 'core',
       groupTitle: language === 'en' ? 'Core & Discovery' : 'الرئيسية والاستكشاف',
+      groupIcon: Home,
       items: [
         {
           id: 'home',
           title: language === 'en' ? 'Home Overview' : 'الصفحة الرئيسية',
           subtitle: language === 'en' ? 'Welcome & system KPIs' : 'شاشة الترحيب ومؤشرات المنظومة',
           icon: Home,
-          color: 'blue',
-          activeColorClass: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black shadow-md shadow-blue-600/30 border border-blue-400/30',
+          color: 'cyan',
+          activeColorClass: 'bg-gradient-to-r from-[#00B4C7] via-[#0866FF] to-[#8B24FF] text-white font-black shadow-md shadow-[#0866FF]/30 border border-[#00B4C7]/40',
         },
       ],
     },
     {
+      id: 'operations',
       groupTitle: language === 'en' ? 'Operations & Tickets' : 'العمليات والتشغيل',
+      groupIcon: Briefcase,
       items: [
         {
           id: 'issues',
@@ -183,7 +218,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
+      id: 'monitoring',
       groupTitle: language === 'en' ? 'Monitoring & SLA' : 'المتابعة والحوكمة',
+      groupIcon: BarChart3,
       items: [
         {
           id: 'dashboard',
@@ -215,7 +252,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
+      id: 'admin',
       groupTitle: language === 'en' ? 'Administration' : 'الإدارة والتحكم',
+      groupIcon: ShieldCheck,
       items: [
         {
           id: 'admin',
@@ -231,7 +270,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const getLogoIcon = () => {
-    const iconName = generalSettings?.appLogoIcon || 'Headset';
+    const iconName = generalSettings?.appLogoIcon || 'ToolLogo';
     switch (iconName) {
       case 'ShieldCheck': return <ShieldCheck className="w-5 h-5" />;
       case 'Briefcase': return <Briefcase className="w-5 h-5" />;
@@ -239,9 +278,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'LifeBuoy': return <LifeBuoy className="w-5 h-5" />;
       case 'Sparkles': return <Sparkles className="w-5 h-5" />;
       case 'Layers': return <Layers className="w-5 h-5" />;
-      case 'Headset':
+      case 'Headset': return <Headset className="w-5 h-5" />;
+      case 'ToolLogo':
       default:
-        return <Headset className="w-5 h-5" />;
+        return <ToolLogoMark className="w-8 h-7 drop-shadow-[0_4px_10px_rgba(8,102,255,0.35)]" />;
     }
   };
 
@@ -260,7 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         return 'from-amber-600 via-amber-500 to-yellow-400 shadow-amber-500/30';
       case 'indigo-emerald':
       default:
-        return 'from-indigo-600 via-indigo-500 to-emerald-500 shadow-indigo-600/30';
+        return 'from-[#00B4C7] via-[#0866FF] to-[#8B24FF] shadow-[#0866FF]/35';
     }
   };
 
@@ -298,7 +338,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Main Sidebar Shell (Right-aligned for RTL) */}
       <aside
-        className={`fixed top-0 bottom-0 right-0 z-50 flex flex-col bg-white dark:bg-[#090f1d] border-l border-slate-200 dark:border-slate-800/90 shadow-2xl lg:shadow-xs transition-all duration-300 ease-in-out select-none ${
+        className={`fixed top-0 bottom-0 right-0 z-50 flex flex-col bg-white dark:bg-[#001C2E]/88 dark:backdrop-blur-2xl border-l border-slate-200 dark:border-[#00B4C7]/20 shadow-2xl lg:shadow-xs transition-all duration-300 ease-in-out select-none ${
           isCollapsed ? 'w-20' : 'w-72'
         } ${
           isMobileOpen
@@ -310,23 +350,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
         dir="rtl"
       >
         {/* Sidebar Header: Brand & Collapse Toggle */}
-        <div className="h-16 px-4 border-b border-slate-200/90 dark:border-slate-800/80 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-slate-950/40">
+        <div className="h-16 px-4 border-b border-slate-200/90 dark:border-[#00B4C7]/15 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-[#001626]/70">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-10 h-10 rounded-2xl bg-gradient-to-tr ${getGradientClass()} flex items-center justify-center text-white shadow-md shrink-0`}
+              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                (generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo'
+                  ? 'bg-[#00243A] dark:bg-[#002B43]/95 border border-[#00B4C7]/35 shadow-md shadow-[#00B4C7]/15'
+                  : `bg-gradient-to-tr ${getGradientClass()} text-white shadow-md`
+              }`}
             >
               {getLogoIcon()}
             </div>
             {!isCollapsed && (
               <div className="min-w-0 flex-1 truncate">
                 <div className="flex items-center gap-1.5">
-                  <h2 className="text-sm font-black tracking-tight text-slate-900 dark:text-white truncate">
-                    {generalSettings?.appName || 'منظومة إدارة البلاغات'}
+                  <h2 className="text-base font-black tracking-[0.06em] text-slate-900 dark:text-white truncate">
+                    {generalSettings?.appName || 'TOOL'}
                   </h2>
                 </div>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/80 px-1.5 py-0.2 rounded border border-indigo-200/60 dark:border-indigo-800/60">
-                    {generalSettings?.appBadge || 'Enterprise Pro'}
+                  <span className="text-[10px] font-bold text-[#00B4C7] dark:text-[#38DFF2] bg-[#002B43]/10 dark:bg-[#002B43]/80 px-1.5 py-0.2 rounded border border-[#00B4C7]/30">
+                    {generalSettings?.appBadge || 'T.O.O.L'}
                   </span>
                   <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">v9.4</span>
                 </div>
@@ -374,11 +418,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Quick Launch CTA Button */}
-        <div className="p-3 border-b border-slate-100 dark:border-slate-800/60 shrink-0">
+        <div className="p-3 border-b border-slate-100 dark:border-[#00B4C7]/15 shrink-0">
           <button
             type="button"
             onClick={onOpenNewTicketModal}
-            className={`w-full rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white font-bold text-xs transition shadow-md shadow-indigo-600/25 active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
+            className={`w-full rounded-2xl bg-gradient-to-r from-[#00B4C7] via-[#0866FF] to-[#8B24FF] hover:brightness-110 text-white font-bold text-xs transition shadow-md shadow-[#0866FF]/30 active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
               isCollapsed ? 'h-11 px-0' : 'py-2.5 px-3'
             }`}
             title={language === 'en' ? 'Create new ticket' : 'تسجيل تذكرة وبلاغ فني جديد'}
@@ -389,8 +433,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Scrollable Navigation Groups */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-5 text-xs">
-          {navGroups.map((group, gIdx) => {
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2.5 text-xs">
+          {navGroups.map((group) => {
             const visibleItems = group.items.filter((item) => {
               if (item.adminOnly && currentUser.role !== 'Admin') return false;
               if (item.permission && !hasPermission(currentUser, item.permission)) return false;
@@ -399,109 +443,169 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             if (visibleItems.length === 0) return null;
 
+            const GroupIcon = group.groupIcon;
+            const isExpanded = isCollapsed || expandedGroupId === group.id;
+            const hasActiveChild = visibleItems.some((item) => item.id === currentTab);
+            const hasBreachAlert = group.id === 'monitoring' && breachedCount > 0;
+
             return (
-              <div key={gIdx} className="space-y-1">
-                {/* Group Label */}
+              <div key={group.id} className="space-y-1">
+                {/* Accordion Group Header (Expanded Sidebar) or Divider (Collapsed Sidebar) */}
                 {!isCollapsed ? (
-                  <div className="px-3 pb-1 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
-                    <span>{group.groupTitle}</span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700"></span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedGroupId((prev) => (prev === group.id ? null : group.id))
+                    }
+                    aria-expanded={isExpanded}
+                    aria-controls={`sidebar-group-${group.id}`}
+                    className={`w-full min-h-[42px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500 ${
+                      isExpanded || hasActiveChild
+                        ? 'bg-slate-100/90 dark:bg-slate-800/65 border-slate-200/90 dark:border-slate-700/70 text-slate-900 dark:text-white'
+                        : 'bg-transparent border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/45 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <GroupIcon
+                        className={`w-4 h-4 shrink-0 ${
+                          isExpanded || hasActiveChild
+                            ? 'text-indigo-600 dark:text-cyan-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      />
+                      <span className="truncate">{group.groupTitle}</span>
+                    </span>
+
+                    <span className="flex items-center gap-2 shrink-0">
+                      {!isExpanded && hasBreachAlert && (
+                        <span
+                          className="text-rose-600 dark:text-rose-400 flex items-center"
+                          title={language === 'en' ? `${breachedCount} SLA breached` : `${breachedCount} تذاكر متأخرة`}
+                        >
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-200 motion-reduce:transition-none ${
+                          isExpanded ? 'rotate-180 text-indigo-600 dark:text-cyan-400' : ''
+                        }`}
+                      />
+                    </span>
+                  </button>
                 ) : (
                   <div className="h-px bg-slate-200 dark:bg-slate-800/80 my-2 mx-2" />
                 )}
 
-                {/* Items */}
-                <div className="space-y-1">
-                  {visibleItems.map((item) => {
-                    const isActive = currentTab === item.id;
-                    const IconComponent = item.icon;
+                {/* Collapsible Items Container */}
+                <div
+                  id={`sidebar-group-${group.id}`}
+                  aria-hidden={!isExpanded}
+                  className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+                    isExpanded
+                      ? 'grid-rows-[1fr] opacity-100'
+                      : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div className={`space-y-1 ${!isCollapsed ? 'pt-1 pb-1.5' : ''}`}>
+                      {visibleItems.map((item) => {
+                        const isActive = currentTab === item.id;
+                        const IconComponent = item.icon;
 
-                    return (
-                      <div key={item.id} className="relative group">
-                        <button
-                          type="button"
-                          onClick={() => handleItemClick(item.id)}
-                          className={`w-full rounded-2xl transition-all duration-150 flex items-center gap-3 cursor-pointer ${
-                            isCollapsed
-                              ? 'justify-center p-2.5 h-12'
-                              : 'px-3 py-2.5'
-                          } ${
-                            isActive
-                              ? `${item.activeColorClass} font-black`
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white font-bold'
-                          }`}
-                        >
-                          <div
-                            className={`shrink-0 flex items-center justify-center ${
-                              isActive ? 'text-white' : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
-                            }`}
-                          >
-                            <IconComponent className="w-5 h-5" />
-                          </div>
-
-                          {!isCollapsed && (
-                            <div className="flex-1 text-right min-w-0">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <span className="truncate text-xs leading-tight">
-                                  {item.title}
-                                </span>
-                                {item.badge && (
-                                  <span
-                                    className={`text-[10px] font-mono font-black px-1.5 py-0.2 rounded-full shrink-0 ${
-                                      item.badgeType === 'danger'
-                                        ? 'bg-rose-500 text-white animate-pulse'
-                                        : item.badgeType === 'info'
-                                        ? isActive ? 'bg-white/20 text-white' : 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
-                                        : isActive ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                    }`}
-                                  >
-                                    {item.badge}
-                                  </span>
-                                )}
-                              </div>
-                              <p
-                                className={`text-[10px] truncate mt-0.5 ${
+                        return (
+                          <div key={item.id} className="relative group">
+                            <button
+                              type="button"
+                              tabIndex={isExpanded ? 0 : -1}
+                              onClick={() => handleItemClick(item.id)}
+                              className={`w-full rounded-2xl transition-all duration-150 flex items-center gap-3 cursor-pointer ${
+                                isCollapsed
+                                  ? 'justify-center p-2.5 h-12'
+                                  : 'px-3 py-2.5'
+                              } ${
+                                isActive
+                                  ? `${item.activeColorClass} font-black`
+                                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white font-bold'
+                              }`}
+                            >
+                              <div
+                                className={`shrink-0 flex items-center justify-center ${
                                   isActive
-                                    ? 'text-white/80'
-                                    : 'text-slate-400 dark:text-slate-500'
+                                    ? 'text-white'
+                                    : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
                                 }`}
                               >
-                                {item.subtitle}
-                              </p>
-                            </div>
-                          )}
+                                <IconComponent className="w-5 h-5" />
+                              </div>
 
-                          {/* Collapsed Active Indicator Dot */}
-                          {isCollapsed && isActive && (
-                            <span className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full bg-white"></span>
-                          )}
-
-                          {/* Collapsed Badge Indicator */}
-                          {isCollapsed && item.badge && (
-                            <span className="absolute top-1.5 left-1.5 w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
-                          )}
-                        </button>
-
-                        {/* Floating Tooltip in Collapsed Mode */}
-                        {isCollapsed && (
-                          <div className="absolute top-1/2 -translate-y-1/2 left-[calc(100%+10px)] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-50 w-52 bg-slate-900 text-white p-2.5 rounded-2xl shadow-2xl border border-slate-700/80 text-right">
-                            <div className="flex items-center justify-between gap-1.5 mb-1">
-                              <span className="font-bold text-xs text-white">{item.title}</span>
-                              {item.badge && (
-                                <span className="bg-rose-500 text-white text-[9px] font-mono font-bold px-1.5 py-0.2 rounded-full">
-                                  {item.badge}
-                                </span>
+                              {!isCollapsed && (
+                                <div className="flex-1 text-right min-w-0">
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <span className="truncate text-xs leading-tight">
+                                      {item.title}
+                                    </span>
+                                    {item.badge && (
+                                      <span
+                                        className={`text-[10px] font-mono tabular-nums font-black px-1.5 py-0.2 rounded-full shrink-0 ${
+                                          item.badgeType === 'danger'
+                                            ? 'bg-rose-500 text-white'
+                                            : item.badgeType === 'info'
+                                            ? isActive
+                                              ? 'bg-white/20 text-white'
+                                              : 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                                            : isActive
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        {item.badge}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p
+                                    className={`text-[10px] truncate mt-0.5 ${
+                                      isActive
+                                        ? 'text-white/80'
+                                        : 'text-slate-400 dark:text-slate-500'
+                                    }`}
+                                  >
+                                    {item.subtitle}
+                                  </p>
+                                </div>
                               )}
-                            </div>
-                            <p className="text-[10px] text-slate-300 leading-tight">
-                              {item.subtitle}
-                            </p>
+
+                              {/* Collapsed Active Indicator Dot */}
+                              {isCollapsed && isActive && (
+                                <span className="absolute right-1 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full bg-white"></span>
+                              )}
+
+                              {/* Collapsed Badge Indicator */}
+                              {isCollapsed && item.badge && (
+                                <span className="absolute top-1.5 left-1.5 w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+                              )}
+                            </button>
+
+                            {/* Floating Tooltip in Collapsed Mode */}
+                            {isCollapsed && (
+                              <div className="absolute top-1/2 -translate-y-1/2 left-[calc(100%+10px)] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-50 w-52 bg-slate-900 text-white p-2.5 rounded-2xl shadow-2xl border border-slate-700/80 text-right">
+                                <div className="flex items-center justify-between gap-1.5 mb-1">
+                                  <span className="font-bold text-xs text-white">{item.title}</span>
+                                  {item.badge && (
+                                    <span className="bg-rose-500 text-white text-[9px] font-mono tabular-nums font-bold px-1.5 py-0.2 rounded-full">
+                                      {item.badge}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-300 leading-tight">
+                                  {item.subtitle}
+                                </p>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               </div>
             );
@@ -541,9 +645,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Realtime Status Indicator Card */}
-        <div className="px-3 py-2 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/20 shrink-0">
+        <div className="px-3 py-2 border-t border-slate-100 dark:border-[#00B4C7]/15 bg-slate-50/50 dark:bg-[#001829]/45 shrink-0">
           {!isCollapsed ? (
-            <div className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs text-[11px]">
+            <div className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#00243A]/85 border border-slate-200/80 dark:border-[#00B4C7]/20 shadow-2xs text-[11px]">
               <div className="flex items-center gap-2">
                 <span className="relative flex h-2.5 w-2.5">
                   <span
@@ -557,11 +661,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }`}
                   ></span>
                 </span>
-                <span className="font-bold text-slate-700 dark:text-slate-300">
+                <span className="font-bold text-slate-700 dark:text-slate-200">
                   {realtimeStatus === 'connected' ? 'السحابة متصلة لحظياً' : 'جاري الاتصال...'}
                 </span>
               </div>
-              <span className="text-[10px] font-mono font-bold text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+              <span className="text-[10px] font-mono tabular-nums font-bold text-slate-500 dark:text-[#38DFF2] bg-slate-100 dark:bg-[#002B43] px-1.5 py-0.5 rounded">
                 {totalConnections} متصل
               </span>
             </div>
@@ -578,7 +682,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Sidebar Footer: User Card & Quick Controls */}
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800/90 bg-slate-50 dark:bg-slate-950/60 shrink-0 relative">
+        <div className="p-3 border-t border-slate-200 dark:border-[#00B4C7]/20 bg-slate-50 dark:bg-[#001626]/75 shrink-0 relative">
           <div className="flex items-center justify-between gap-2">
             {/* User Info Capsule */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">

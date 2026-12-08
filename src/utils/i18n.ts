@@ -97,7 +97,7 @@ export const translations: Translations = {
 
   // Sections Hub
   sections_hub: { ar: 'دليل الأقسام والخدمات', en: 'Services & Modules Directory' },
-  sections_hub_desc: { ar: 'استكشف كافة أقسام منظومة خدمة العملاء والدعم الفني المتاحة لك', en: 'Explore all available customer service and technical support modules' },
+  sections_hub_desc: { ar: 'استكشف كافة أقسام منظومة TOOL المتاحة لك', en: 'Explore all available TOOL platform modules' },
   access_section: { ar: 'الدخول للقسم', en: 'Access Module' },
   quick_jump: { ar: 'انتقال سريع', en: 'Quick Jump' },
 
@@ -109,8 +109,8 @@ export const translations: Translations = {
   login_time: { ar: 'وقت الدخول', en: 'Login Time' },
   logout_time: { ar: 'وقت الخروج', en: 'Logout Time' },
   session_duration: { ar: 'مدة الجلسة', en: 'Session Duration' },
-  system_brand: { ar: 'منظومة خدمة العملاء والدعم الفني الموحدة', en: 'Unified Helpdesk & Customer Support System' },
-  system_subtitle: { ar: 'إدارة التذاكر، اتفاقيات مستوى الخدمة SLA، والرقابة الفورية', en: 'Ticketing, SLA Management, and Real-time Supervision' },
+  system_brand: { ar: 'منظومة TOOL الموحدة لإدارة العمليات والدعم', en: 'TOOL Unified Operations & Support Platform' },
+  system_subtitle: { ar: 'تتبع • حسّن • شغّل • قُد', en: 'Track • Optimize • Operate • Lead' },
 };
 
 export const getTranslation = (key: string, lang: Language): string => {
