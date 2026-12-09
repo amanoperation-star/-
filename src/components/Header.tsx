@@ -435,7 +435,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenMobileSidebar}
-                className="lg:hidden p-1.5 rounded-lg bg-[#002B43]/80 hover:bg-[#003452] text-slate-100 border border-[#00B4C7]/25 transition cursor-pointer"
+                className="lg:hidden p-1.5 rounded-lg bg-sky-100 hover:bg-sky-200/80 text-sky-800 border border-sky-300 dark:bg-[#002B43]/80 dark:hover:bg-[#003452] dark:text-slate-100 dark:border-[#00B4C7]/25 transition cursor-pointer"
                 title="فتح القائمة الجانبية"
               >
                 <i className="fa-solid fa-bars text-xs"></i>
@@ -447,10 +447,10 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onToggleSidebarCollapse}
-                className="hidden lg:flex p-1.5 rounded-lg bg-[#002B43]/80 hover:bg-[#003452] text-slate-100 border border-[#00B4C7]/25 transition cursor-pointer"
+                className="hidden lg:flex p-1.5 rounded-lg bg-sky-100 hover:bg-sky-200/80 text-sky-800 border border-sky-300 dark:bg-[#002B43]/80 dark:hover:bg-[#003452] dark:text-slate-100 dark:border-[#00B4C7]/25 transition cursor-pointer"
                 title={isSidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
               >
-                <i className={`fa-solid fa-angles-right text-xs transition-transform ${isSidebarCollapsed ? 'rotate-180 text-[#00B4C7]' : 'text-slate-300'}`}></i>
+                <i className={`fa-solid fa-angles-right text-xs transition-transform ${isSidebarCollapsed ? 'rotate-180 text-sky-700 dark:text-[#00B4C7]' : 'text-sky-700 dark:text-slate-300'}`}></i>
               </button>
             )}
 
@@ -458,7 +458,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => setCurrentTab('home')}
-              className="flex items-center gap-2 px-2 py-1 rounded-xl bg-[#00243A]/90 border border-[#00B4C7]/30 hover:border-[#00B4C7]/60 transition cursor-pointer shrink-0 active:scale-95"
+              className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#00243A]/90 dark:hover:bg-[#00243A] dark:border-[#00B4C7]/30 dark:hover:border-[#00B4C7]/60 transition cursor-pointer shrink-0 active:scale-95"
               title={generalSettings?.appSubtitle || 'Track • Optimize • Operate • Lead'}
             >
               {(generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo' ? (
@@ -468,7 +468,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {getLogoIcon()}
                 </span>
               )}
-              <span className="text-sm font-black tracking-[0.06em] text-white whitespace-nowrap">
+              <span className="text-sm font-black tracking-[0.06em] text-slate-900 dark:text-white whitespace-nowrap">
                 {generalSettings?.appName || 'TOOL'}
               </span>
             </button>
@@ -536,96 +536,112 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={handleSyncClick}
-              className="flex items-center gap-1.5 bg-[#002B43]/80 hover:bg-[#003452] text-slate-100 border border-[#00B4C7]/25 px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 whitespace-nowrap"
+              className="flex items-center gap-1.5 bg-white hover:bg-sky-100 text-slate-700 hover:text-sky-800 border border-sky-300/80 dark:bg-[#002B43]/80 dark:hover:bg-[#003452] dark:text-slate-100 dark:border-[#00B4C7]/25 px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 whitespace-nowrap shadow-2xs"
               title={language === 'en' ? 'Fetch and sync cloud data' : 'جلب ومزامنة بيانات السحابة'}
             >
-              <i className={`fa-solid fa-arrows-rotate text-[#00B4C7] text-xs ${isSyncing ? 'fa-spin' : ''}`}></i>
+              <i className={`fa-solid fa-arrows-rotate text-sky-600 dark:text-[#00B4C7] text-xs ${isSyncing ? 'fa-spin' : ''}`}></i>
               <span className="hidden sm:inline">{language === 'en' ? 'Sync Data' : 'جلب البيانات'}</span>
             </button>
 
             {/* Top Navigation Tabs */}
-            <div className="flex flex-wrap items-center gap-0.5 bg-[#00243A]/85 border border-[#00B4C7]/25 p-0.5 rounded-xl max-w-full">
-              <button
-                type="button"
-                onClick={() => setCurrentTab('home')}
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                  currentTab === 'home'
-                    ? 'bg-gradient-to-r from-[#00B4C7] to-[#0866FF] text-white shadow-xs'
-                    : 'text-slate-300 hover:text-white hover:bg-[#002B43]'
-                }`}
-                title={language === 'en' ? 'Home & Welcome Screen' : 'الصفحة الرئيسية وشاشة الترحيب'}
-              >
-                <i className={`fa-solid fa-house text-[11px] ${currentTab === 'home' ? 'text-white' : 'text-[#00B4C7]'}`}></i>
-                <span className="hidden sm:inline">{t('nav_home')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCurrentTab('issues')}
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                  currentTab === 'issues'
-                    ? 'bg-blue-600 text-white shadow-xs shadow-blue-600/30'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
-                }`}
-                title={language === 'en' ? 'Go to Tickets & Issues Log' : 'الانتقال إلى سجل المشاكل والبلاغات'}
-              >
-                <i className="fa-solid fa-list-check text-[11px] text-cyan-400"></i>
-                <span className="hidden sm:inline">{language === 'en' ? 'Tickets' : 'سجل المشاكل'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCurrentTab('analytics')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
-                  currentTab === 'analytics'
-                    ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-[0_0_12px_rgba(14,165,233,0.4)] border border-sky-400/40'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
-                }`}
-                title={language === 'en' ? 'Executive analytics and issue trends' : 'لوحة تحكم تحليلية للمشاكل المسجلة باستخدام مكتبة Recharts'}
-              >
-                <i className={`fa-solid fa-chart-pie text-[11px] ${currentTab === 'analytics' ? 'text-white' : 'text-cyan-400'}`}></i>
-                <span className="font-bold">{language === 'en' ? 'Analytics' : 'تقارير الأداء'}</span>
-                {currentTab === 'analytics' && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 shadow-[0_0_6px_#22d3ee]"></span>
+            {(hasPermission(currentUser, 'page.home') ||
+              hasPermission(currentUser, 'page.issues') ||
+              hasPermission(currentUser, 'page.analytics') ||
+              hasPermission(currentUser, 'page.issue_mgmt') ||
+              hasPermission(currentUser, 'page.presentations')) && (
+              <div className="flex flex-wrap items-center gap-0.5 bg-sky-100/80 border border-sky-300/80 dark:bg-[#00243A]/85 dark:border-[#00B4C7]/25 p-0.5 rounded-xl max-w-full">
+                {hasPermission(currentUser, 'page.home') && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('home')}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                      currentTab === 'home'
+                        ? 'bg-gradient-to-r from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:to-[#0866FF] text-white shadow-xs'
+                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#002B43]'
+                    }`}
+                    title={language === 'en' ? 'Home & Welcome Screen' : 'الصفحة الرئيسية وشاشة الترحيب'}
+                  >
+                    <i className={`fa-solid fa-house text-[11px] ${currentTab === 'home' ? 'text-white' : 'text-sky-600 dark:text-[#00B4C7]'}`}></i>
+                    <span className="hidden sm:inline">{t('nav_home')}</span>
+                  </button>
                 )}
-              </button>
 
-              <button
-                type="button"
-                onClick={() => setCurrentTab('issue-mgmt')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
-                  currentTab === 'issue-mgmt'
-                    ? 'bg-emerald-600 text-white shadow-xs shadow-emerald-600/30'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
-                }`}
-                title={language === 'en' ? 'Issue Management & Excel Import' : 'إدارة المشاكل واستيراد إكسل'}
-              >
-                <i className={`fa-solid fa-file-excel text-[11px] ${currentTab === 'issue-mgmt' ? 'text-white' : 'text-emerald-400'}`}></i>
-                <span className="font-bold">{language === 'en' ? 'Issue Mgmt' : 'إدارة المشاكل'}</span>
-              </button>
+                {hasPermission(currentUser, 'page.issues') && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('issues')}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                      currentTab === 'issues'
+                        ? 'bg-sky-600 dark:bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/80'
+                    }`}
+                    title={language === 'en' ? 'Go to Tickets & Issues Log' : 'الانتقال إلى سجل المشاكل والبلاغات'}
+                  >
+                    <i className={`fa-solid fa-list-check text-[11px] ${currentTab === 'issues' ? 'text-white' : 'text-sky-600 dark:text-cyan-400'}`}></i>
+                    <span className="hidden sm:inline">{language === 'en' ? 'Tickets' : 'سجل المشاكل'}</span>
+                  </button>
+                )}
 
-              <button
-                type="button"
-                onClick={() => setCurrentTab('presentations')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
-                  currentTab === 'presentations'
-                    ? 'bg-[#00AEC7] text-slate-950 shadow-xs'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
-                }`}
-                title={language === 'en' ? 'Presentation Center (PPTX / PDF)' : 'مركز العروض التقديمية (PPTX / PDF)'}
-              >
-                <Presentation className={`w-3.5 h-3.5 ${currentTab === 'presentations' ? 'text-slate-950' : 'text-[#00AEC7]'}`} />
-                <span className="font-bold">{language === 'en' ? 'Presentations' : 'العروض التقديمية'}</span>
-              </button>
-            </div>
+                {hasPermission(currentUser, 'page.analytics') && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('analytics')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
+                      currentTab === 'analytics'
+                        ? 'bg-sky-600 dark:bg-gradient-to-r dark:from-sky-500 dark:to-indigo-600 text-white shadow-xs border border-sky-500/60 dark:border-sky-400/40'
+                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
+                    }`}
+                    title={language === 'en' ? 'Executive analytics and issue trends' : 'لوحة تحكم تحليلية للمشاكل المسجلة باستخدام مكتبة Recharts'}
+                  >
+                    <i className={`fa-solid fa-chart-pie text-[11px] ${currentTab === 'analytics' ? 'text-white' : 'text-sky-600 dark:text-cyan-400'}`}></i>
+                    <span className="font-bold">{language === 'en' ? 'Analytics' : 'تقارير الأداء'}</span>
+                    {currentTab === 'analytics' && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-white dark:bg-cyan-300"></span>
+                    )}
+                  </button>
+                )}
+
+                {hasPermission(currentUser, 'page.issue_mgmt') && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('issue-mgmt')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
+                      currentTab === 'issue-mgmt'
+                        ? 'bg-sky-600 dark:bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
+                    }`}
+                    title={language === 'en' ? 'Issue Management & Excel Import' : 'إدارة المشاكل واستيراد إكسل'}
+                  >
+                    <i className={`fa-solid fa-file-excel text-[11px] ${currentTab === 'issue-mgmt' ? 'text-white' : 'text-sky-600 dark:text-emerald-400'}`}></i>
+                    <span className="font-bold">{language === 'en' ? 'Issue Mgmt' : 'إدارة المشاكل'}</span>
+                  </button>
+                )}
+
+                {hasPermission(currentUser, 'page.presentations') && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('presentations')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
+                      currentTab === 'presentations'
+                        ? 'bg-sky-600 text-white dark:bg-[#00AEC7] dark:text-slate-950 shadow-xs'
+                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
+                    }`}
+                    title={language === 'en' ? 'Presentation Center (PPTX / PDF)' : 'مركز العروض التقديمية (PPTX / PDF)'}
+                  >
+                    <Presentation className={`w-3.5 h-3.5 ${currentTab === 'presentations' ? 'text-white dark:text-slate-950' : 'text-sky-600 dark:text-[#00AEC7]'}`} />
+                    <span className="font-bold">{language === 'en' ? 'Presentations' : 'العروض التقديمية'}</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Live Cloud Status Pill */}
             <div
               onClick={onTriggerDemoToast}
-              className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 cursor-pointer select-none whitespace-nowrap"
+              className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 dark:text-emerald-400 dark:bg-emerald-500/10 dark:border-emerald-500/20 cursor-pointer select-none whitespace-nowrap"
               title="السحابة متصلة ومزامنة تلقائياً (انقر لتجربة التنبيه)"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-ping"></span>
               <span>السحابة متصلة</span>
             </div>
 
@@ -634,10 +650,10 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentTab('sla')}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20 transition cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 dark:text-rose-400 dark:bg-rose-500/10 dark:border-rose-500/20 dark:hover:bg-rose-500/20 transition cursor-pointer whitespace-nowrap"
                 title="تذاكر متأخرة عن موعد الـ SLA"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping"></span>
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 dark:bg-rose-400 animate-ping"></span>
                 <span>{breachedCount} متأخرة</span>
               </button>
             )}
@@ -647,13 +663,13 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex-1 min-w-[160px] max-w-xl mx-0.5">
             <div
               onClick={() => setIsSearchOpen(true)}
-              className="command-search rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-slate-300 text-xs cursor-pointer w-full whitespace-nowrap"
+              className="command-search rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-slate-500 dark:text-slate-300 text-xs cursor-pointer w-full whitespace-nowrap"
             >
               <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-                <i className="fa-solid fa-magnifying-glass text-[#00B4C7] text-xs shrink-0"></i>
-                <span className="truncate text-slate-200 text-xs">{t('search_placeholder')}</span>
+                <i className="fa-solid fa-magnifying-glass text-sky-600 dark:text-[#00B4C7] text-xs shrink-0"></i>
+                <span className="truncate text-slate-600 dark:text-slate-200 text-xs">{t('search_placeholder')}</span>
               </div>
-              <kbd className="bg-[#00243A] border border-[#00B4C7]/30 text-cyan-200 px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0">CTRL + K</kbd>
+              <kbd className="bg-white border border-sky-300 text-sky-700 dark:bg-[#00243A] dark:border-[#00B4C7]/30 dark:text-cyan-200 px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0">CTRL + K</kbd>
             </div>
           </div>
 
@@ -661,11 +677,11 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full ms-auto">
             {/* Language Switcher: Flag + Language Name */}
             <div className={`relative ${showLangDropdown ? 'z-50' : 'z-20'}`} ref={langMenuRef}>
-              <div className="bg-[#002B43]/85 border border-[#00B4C7]/25 hover:border-[#00B4C7]/55 rounded-xl p-0.5 flex items-center transition shadow-sm">
+              <div className="bg-white border border-sky-300/80 hover:border-sky-400 dark:bg-[#002B43]/85 dark:border-[#00B4C7]/25 dark:hover:border-[#00B4C7]/55 rounded-xl p-0.5 flex items-center transition shadow-2xs">
                 <button
                   type="button"
                   onClick={() => setShowLangDropdown(!showLangDropdown)}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-200 hover:text-white hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-700 hover:text-sky-800 hover:bg-sky-100/80 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
                   title={language === 'ar' ? 'تبديل اللغة إلى الإنجليزية (Switch to English)' : 'Switch language to Arabic (التبديل إلى العربية)'}
                 >
                   <span className="text-sm leading-none" role="img" aria-label="Flag">
@@ -674,16 +690,16 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="inline text-[11px] font-bold">
                     {language === 'ar' ? 'العربية' : 'English'}
                   </span>
-                  <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 transition-transform ${showLangDropdown ? 'rotate-180 text-emerald-400' : ''}`}></i>
+                  <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 transition-transform ${showLangDropdown ? 'rotate-180 text-sky-600 dark:text-emerald-400' : ''}`}></i>
                 </button>
               </div>
 
               {/* Language Dropdown Popover */}
               {showLangDropdown && (
-                <div className={`absolute top-full mt-2 w-40 bg-slate-900/98 border border-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-1 backdrop-blur-xl ${language === 'ar' ? 'left-0' : 'right-0'}`}>
-                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 border-b border-slate-800 flex items-center justify-between">
+                <div className={`absolute top-full mt-2 w-40 bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-1 backdrop-blur-xl ${language === 'ar' ? 'left-0' : 'right-0'}`}>
+                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                     <span>{language === 'ar' ? 'اختر لغة المنظومة:' : 'System Language:'}</span>
-                    <span className="text-[9px] text-slate-500 font-mono">i18n</span>
+                    <span className="text-[9px] text-slate-400 dark:text-slate-500 font-mono">i18n</span>
                   </div>
                   <button
                     type="button"
@@ -693,15 +709,15 @@ export const Header: React.FC<HeaderProps> = ({
                     }}
                     className={`w-full px-2.5 py-1.5 rounded-lg font-bold flex items-center justify-between transition cursor-pointer ${
                       language === 'ar'
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        ? 'bg-sky-100 text-sky-800 border border-sky-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
+                        : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
                     }`}
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-base leading-none">🇸🇦</span>
                       <span>العربية</span>
                     </div>
-                    {language === 'ar' && <i className="fa-solid fa-check text-emerald-400 text-xs"></i>}
+                    {language === 'ar' && <i className="fa-solid fa-check text-sky-600 dark:text-emerald-400 text-xs"></i>}
                   </button>
 
                   <button
@@ -712,15 +728,15 @@ export const Header: React.FC<HeaderProps> = ({
                     }}
                     className={`w-full px-2.5 py-1.5 rounded-lg font-bold flex items-center justify-between transition cursor-pointer ${
                       language === 'en'
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        ? 'bg-sky-100 text-sky-800 border border-sky-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
+                        : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
                     }`}
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-base leading-none">🇬🇧</span>
                       <span>English</span>
                     </div>
-                    {language === 'en' && <i className="fa-solid fa-check text-emerald-400 text-xs"></i>}
+                    {language === 'en' && <i className="fa-solid fa-check text-sky-600 dark:text-emerald-400 text-xs"></i>}
                   </button>
                 </div>
               )}
@@ -728,31 +744,31 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Theme & Mode Selector Group */}
             <div className={`relative ${showSkinDropdown ? 'z-50' : 'z-20'}`} ref={skinMenuRef}>
-              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-0.5 flex items-center gap-0.5">
+              <div className="bg-white border border-sky-300/80 dark:bg-slate-900/80 dark:border-slate-800 rounded-xl p-0.5 flex items-center gap-0.5 shadow-2xs">
                 {/* Theme Dropdown */}
                 <button
                   type="button"
                   onClick={() => setShowSkinDropdown(!showSkinDropdown)}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-sky-800 hover:bg-sky-100/80 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
                 >
-                  <i className="fa-solid fa-gem text-cyan-400 text-[11px]"></i>
+                  <i className="fa-solid fa-gem text-sky-600 dark:text-cyan-400 text-[11px]"></i>
                   <span className="hidden sm:inline">
                     {appSkin === 'amethyst' && 'الياقوت'}
                     {appSkin === 'standard' && 'الكلاسيكي'}
                     {appSkin === 'cyberpunk' && 'السايبربانك'}
                     {appSkin === 'ocean' && 'المحيط'}
                   </span>
-                  <i className={`fa-solid fa-chevron-down text-[8px] text-slate-500 transition-transform ${showSkinDropdown ? 'rotate-180 text-cyan-400' : ''}`}></i>
+                  <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 dark:text-slate-500 transition-transform ${showSkinDropdown ? 'rotate-180 text-sky-600 dark:text-cyan-400' : ''}`}></i>
                 </button>
 
-                <div className="h-3.5 w-[1px] bg-slate-800"></div>
+                <div className="h-3.5 w-[1px] bg-sky-200 dark:bg-slate-800"></div>
 
                 {/* Day Mode Toggle */}
                 <button
                   type="button"
                   onClick={onToggleTheme}
                   className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                    theme === 'dark' ? 'text-amber-400 hover:bg-amber-400/10' : 'text-indigo-400 hover:bg-indigo-400/10'
+                    theme === 'dark' ? 'text-amber-400 hover:bg-amber-400/10' : 'text-sky-700 hover:bg-sky-100'
                   }`}
                   title={theme === 'dark' ? 'التحويل إلى الوضع النهاري' : 'التحويل إلى الوضع الليلي'}
                 >
@@ -763,13 +779,13 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* Skin Dropdown Popover */}
               {showSkinDropdown && (
-                <div className="absolute left-0 top-full mt-2 w-48 bg-slate-900/98 border border-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-1 backdrop-blur-xl">
-                  <div className="px-3 py-1 text-[10px] font-bold text-slate-400 border-b border-slate-800">اختر مظهر المنظومة:</div>
+                <div className="absolute left-0 top-full mt-2 w-48 bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-1 backdrop-blur-xl">
+                  <div className="px-3 py-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">اختر مظهر المنظومة:</div>
                   {[
-                    { id: 'amethyst', label: 'الياقوت النيون 💎', color: 'text-cyan-400' },
-                    { id: 'standard', label: 'الكلاسيكي 🏢', color: 'text-slate-200' },
-                    { id: 'cyberpunk', label: 'السايبربانك 💖', color: 'text-pink-400' },
-                    { id: 'ocean', label: 'المحيط الهادئ 🌊', color: 'text-sky-400' },
+                    { id: 'amethyst', label: 'الياقوت النيون 💎', color: 'text-sky-700 dark:text-cyan-400' },
+                    { id: 'standard', label: 'الكلاسيكي 🏢', color: 'text-slate-700 dark:text-slate-200' },
+                    { id: 'cyberpunk', label: 'السايبربانك 💖', color: 'text-rose-600 dark:text-pink-400' },
+                    { id: 'ocean', label: 'المحيط الهادئ 🌊', color: 'text-sky-700 dark:text-sky-400' },
                   ].map((s) => (
                     <button
                       key={s.id}
@@ -780,12 +796,12 @@ export const Header: React.FC<HeaderProps> = ({
                       }}
                       className={`w-full text-right px-3 py-1.5 rounded-lg font-bold flex items-center justify-between transition cursor-pointer ${
                         appSkin === s.id
-                          ? 'bg-indigo-500/20 text-cyan-300 border border-indigo-500/40'
-                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                          ? 'bg-sky-100 text-sky-800 border border-sky-300 dark:bg-indigo-500/20 dark:text-cyan-300 dark:border-indigo-500/40'
+                          : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
                       }`}
                     >
                       <span className={s.color}>{s.label}</span>
-                      {appSkin === s.id && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>}
+                      {appSkin === s.id && <span className="w-1.5 h-1.5 rounded-full bg-sky-600 dark:bg-cyan-400"></span>}
                     </button>
                   ))}
                 </div>
@@ -817,26 +833,26 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setShowNotifications(!showNotifications)}
-                className={`h-8 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center transition relative cursor-pointer active:scale-95 ${
+                className={`h-8 rounded-xl bg-white border border-sky-300/80 text-slate-700 hover:text-sky-800 hover:bg-sky-100/80 dark:bg-slate-900/80 dark:border-slate-800 dark:text-slate-300 dark:hover:text-white flex items-center justify-center transition relative cursor-pointer active:scale-95 shadow-2xs ${
                   notifications.length > 0 ? 'px-2.5 gap-1.5' : 'w-8'
                 }`}
                 title="الإشعارات والتنبيهات المباشرة"
               >
-                <i className={`fa-regular fa-bell text-xs ${notifications.length > 0 ? 'text-cyan-300' : ''}`}></i>
+                <i className={`fa-regular fa-bell text-xs ${notifications.length > 0 ? 'text-sky-600 dark:text-cyan-300' : ''}`}></i>
                 {notifications.length > 0 ? (
-                  <span className="bg-gradient-to-r from-cyan-500 to-indigo-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-[0_0_8px_#22d3ee]">
+                  <span className="bg-gradient-to-r from-sky-500 to-sky-600 dark:from-cyan-500 dark:to-indigo-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-xs">
                     {notifications.length > 99 ? '99+' : notifications.length}
                   </span>
                 ) : (
-                  <span className="absolute top-2 left-2 w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+                  <span className="absolute top-2 left-2 w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-600"></span>
                 )}
               </button>
 
               {showNotifications && (
-                <div className="absolute left-0 top-full mt-2 w-80 sm:w-84 max-w-[calc(100vw-2rem)] bg-slate-900/98 border border-slate-800 rounded-2xl shadow-2xl p-3 z-50 text-xs space-y-2 backdrop-blur-xl">
-                  <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                    <span className="font-bold text-white flex items-center gap-2">
-                      <i className="fa-regular fa-bell text-indigo-400"></i>
+                <div className="absolute left-0 top-full mt-2 w-80 sm:w-84 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-800 rounded-2xl shadow-2xl p-3 z-50 text-xs space-y-2 backdrop-blur-xl">
+                  <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2">
+                    <span className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <i className="fa-regular fa-bell text-sky-600 dark:text-indigo-400"></i>
                       <span>التنبيهات المباشرة ({notifications.length})</span>
                     </span>
                     <div className="flex items-center gap-2">
@@ -844,10 +860,10 @@ export const Header: React.FC<HeaderProps> = ({
                         <button
                           type="button"
                           onClick={onTriggerDemoToast}
-                          className="text-emerald-400 hover:bg-emerald-950/60 border border-emerald-500/40 px-2 py-0.5 rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+                          className="text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-transparent hover:bg-emerald-100 dark:hover:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/40 px-2 py-0.5 rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
                           title="تجربة ظهور التنبيه السحابي الفوري"
                         >
-                          <i className="fa-solid fa-signal animate-pulse text-emerald-400"></i>
+                          <i className="fa-solid fa-signal animate-pulse text-emerald-600 dark:text-emerald-400"></i>
                           <span>تجربة التنبيه 🌐</span>
                         </button>
                       )}
@@ -855,7 +871,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <button
                           type="button"
                           onClick={onClearNotifications}
-                          className="text-rose-400 hover:underline text-[10px] font-bold cursor-pointer"
+                          className="text-rose-600 dark:text-rose-400 hover:underline text-[10px] font-bold cursor-pointer"
                         >
                           مسح الكل
                         </button>
@@ -865,12 +881,12 @@ export const Header: React.FC<HeaderProps> = ({
                   <div className="max-h-80 overflow-y-auto space-y-2 pr-0.5 custom-scrollbar">
                     {notifications.length === 0 ? (
                       <div className="py-8 px-3 text-center space-y-2.5">
-                        <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-800/60 flex items-center justify-center text-slate-400 shadow-inner">
+                        <div className="w-12 h-12 mx-auto rounded-2xl bg-sky-100 dark:bg-slate-800/60 border border-sky-200 dark:border-transparent flex items-center justify-center text-sky-600 dark:text-slate-400 shadow-inner">
                           <i className="fa-regular fa-bell-slash text-lg"></i>
                         </div>
                         <div className="space-y-1">
-                          <p className="font-bold text-slate-200 text-xs">لا توجد إشعارات حالياً</p>
-                          <p className="text-[11px] text-slate-400 leading-relaxed max-w-[240px] mx-auto">
+                          <p className="font-bold text-slate-800 dark:text-slate-200 text-xs">لا توجد إشعارات حالياً</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed max-w-[240px] mx-auto">
                             ستظهر هنا التنبيهات الفورية تلقائياً لأي نشاط أو تعديل تجريه في المنظومة وبلاغات التيم المباشرة.
                           </p>
                         </div>
@@ -889,37 +905,37 @@ export const Header: React.FC<HeaderProps> = ({
                             }}
                             className={`p-2.5 rounded-xl border space-y-1.5 transition-all duration-150 relative ${
                               ticketMatch
-                                ? 'cursor-pointer hover:border-indigo-400 hover:bg-slate-800/80 hover:shadow-xs group'
+                                ? 'cursor-pointer hover:border-sky-500 hover:bg-sky-100/80 dark:hover:border-indigo-400 dark:hover:bg-slate-800/80 hover:shadow-xs group'
                                 : ''
                             } ${
                               n.type === 'danger'
-                                ? 'bg-rose-950/30 border-rose-900/60'
+                                ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60'
                                 : n.type === 'warning'
-                                ? 'bg-amber-950/30 border-amber-900/60'
+                                ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60'
                                 : n.type === 'success'
-                                ? 'bg-emerald-950/30 border-emerald-900/60'
-                                : 'bg-slate-800/50 border-slate-700/60'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
+                                : 'bg-sky-100/55 dark:bg-slate-800/50 border-sky-200 dark:border-slate-700/60'
                             }`}
                           >
                             <div className="flex justify-between items-start gap-2">
                               <span
                                 className={`font-bold flex items-center gap-1.5 text-xs leading-snug ${
                                   n.type === 'danger'
-                                    ? 'text-rose-400'
+                                    ? 'text-rose-700 dark:text-rose-400'
                                     : n.type === 'warning'
-                                    ? 'text-amber-400'
+                                    ? 'text-amber-700 dark:text-amber-400'
                                     : n.type === 'success'
-                                    ? 'text-emerald-400'
-                                    : 'text-indigo-400'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-sky-800 dark:text-indigo-400'
                                 }`}
                               >
                                 {ticketMatch && (
-                                  <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse inline-block shrink-0"></span>
+                                  <span className="w-2 h-2 rounded-full bg-sky-600 dark:bg-indigo-500 animate-pulse inline-block shrink-0"></span>
                                 )}
                                 <span>{n.title}</span>
                               </span>
                               <div className="flex items-center gap-1 shrink-0">
-                                <span className="text-[10px] text-slate-400 font-mono bg-slate-800/80 px-1.5 py-0.5 rounded">{n.time}</span>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent px-1.5 py-0.5 rounded">{n.time}</span>
                                 {onClearSingleNotification && (
                                   <button
                                     type="button"
@@ -927,7 +943,7 @@ export const Header: React.FC<HeaderProps> = ({
                                       e.stopPropagation();
                                       onClearSingleNotification(n.id);
                                     }}
-                                    className="p-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/50 rounded-md transition cursor-pointer"
+                                    className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-md transition cursor-pointer"
                                     title="مسح هذا التنبيه"
                                   >
                                     <i className="fa-solid fa-xmark text-xs"></i>
@@ -935,17 +951,17 @@ export const Header: React.FC<HeaderProps> = ({
                                 )}
                               </div>
                             </div>
-                            <p className="text-slate-300 text-[11px] leading-relaxed">
+                            <p className="text-slate-600 dark:text-slate-300 text-[11px] leading-relaxed">
                               {n.desc}
                             </p>
 
                             {/* Ticket Quick Link Badge */}
                             {ticketMatch && (
-                              <div className="pt-1.5 mt-1 border-t border-slate-700/60 flex items-center justify-between text-[10px]">
-                                <span className="font-mono font-bold bg-indigo-950/80 text-indigo-300 px-1.5 py-0.5 rounded border border-indigo-800">
+                              <div className="pt-1.5 mt-1 border-t border-sky-200 dark:border-slate-700/60 flex items-center justify-between text-[10px]">
+                                <span className="font-mono font-bold bg-sky-100 dark:bg-indigo-950/80 text-sky-800 dark:text-indigo-300 px-1.5 py-0.5 rounded border border-sky-300 dark:border-indigo-800">
                                   {ticketMatch}
                                 </span>
-                                <span className="text-indigo-400 font-bold group-hover:underline flex items-center gap-1">
+                                <span className="text-sky-700 dark:text-indigo-400 font-bold group-hover:underline flex items-center gap-1">
                                   <span>انقر لفتح التذكرة مباشرة</span>
                                   <i className="fa-solid fa-arrow-left text-[10px]"></i>
                                 </span>
@@ -965,22 +981,22 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setShowUserDropdown(!showUserDropdown)}
-                className="flex items-center gap-1.5 bg-[#002B43]/85 border border-[#00B4C7]/25 hover:border-[#00B4C7]/55 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95"
+                className="flex items-center gap-1.5 bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#002B43]/85 dark:border-[#00B4C7]/25 dark:hover:border-[#00B4C7]/55 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95"
                 title={language === 'en' ? 'Switch user or log out' : 'تبديل المستخدم أو تسجيل الخروج'}
               >
-                <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-[#00B4C7] via-[#0866FF] to-[#8B24FF] text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:via-[#0866FF] dark:to-[#8B24FF] text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">
                   {currentUser.avatar || currentUser.name.charAt(0) || 'أ'}
                 </div>
                 <div className="hidden sm:flex flex-col text-right pl-0.5">
-                  <span className="text-xs font-bold text-white leading-tight truncate max-w-[85px]">{currentUser.name || 'أحمد العتيبي'}</span>
-                  <span className="text-[8px] text-[#38DFF2] font-bold leading-tight uppercase">{currentUser.role || 'Admin'}</span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate max-w-[85px]">{currentUser.name || 'أحمد العتيبي'}</span>
+                  <span className="text-[8px] text-sky-700 dark:text-[#38DFF2] font-bold leading-tight uppercase">{currentUser.role || 'Admin'}</span>
                 </div>
-                <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 px-0.5 transition-transform duration-150 ${showUserDropdown ? 'rotate-180 text-[#00B4C7]' : ''}`}></i>
+                <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 px-0.5 transition-transform duration-150 ${showUserDropdown ? 'rotate-180 text-sky-600 dark:text-[#00B4C7]' : ''}`}></i>
               </button>
 
               {showUserDropdown && (
-                <div className="absolute left-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] bg-slate-900/98 border border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs space-y-1 backdrop-blur-xl">
-                  <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 border-b border-slate-800 flex items-center justify-between">
+                <div className="absolute left-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs space-y-1 backdrop-blur-xl">
+                  <div className="px-3 py-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                     <span>{language === 'en' ? 'Switch User Account:' : 'تبديل حساب المستخدم:'}</span>
                     <i className="fa-solid fa-lock text-slate-400 text-xs"></i>
                   </div>
@@ -1001,31 +1017,31 @@ export const Header: React.FC<HeaderProps> = ({
                       }}
                       className={`w-full text-right px-3 py-2 rounded-xl flex items-center justify-between transition cursor-pointer ${
                         currentUser.id === u.id
-                          ? 'bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/40'
-                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                          ? 'bg-sky-100 text-sky-800 font-bold border border-sky-300 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/40'
+                          : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]">
+                        <span className="w-6 h-6 rounded-lg bg-sky-600 dark:bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]">
                           {u.avatar || u.name.charAt(0)}
                         </span>
                         <span>{u.name}</span>
                       </div>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-bold">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 font-bold">
                         {u.role}
                       </span>
                     </button>
                   ))}
 
                   {onLogout && (
-                    <div className="pt-1.5 border-t border-slate-800">
+                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800">
                       <button
                         type="button"
                         onClick={() => {
                           setShowUserDropdown(false);
                           onLogout();
                         }}
-                        className="w-full text-right px-3 py-2 rounded-xl flex items-center justify-between text-rose-400 hover:bg-rose-950/40 transition font-bold cursor-pointer"
+                        className="w-full text-right px-3 py-2 rounded-xl flex items-center justify-between text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition font-bold cursor-pointer"
                       >
                         <div className="flex items-center gap-2">
                           <i className="fa-solid fa-arrow-right-from-bracket text-xs"></i>
@@ -1046,27 +1062,27 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Smart Command & Search Modal (CTRL + K) */}
       {isSearchOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-start justify-center pt-20 px-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 backdrop-blur-md flex items-start justify-center pt-20 px-4"
           onClick={() => setIsSearchOpen(false)}
         >
           <div
-            className="w-full max-w-xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden animate-scaleUp"
+            className="w-full max-w-xl bg-white dark:bg-slate-900 border border-sky-300 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden animate-scaleUp"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 border-b border-slate-800 flex items-center gap-3">
-              <i className="fa-solid fa-magnifying-glass text-indigo-400 text-lg"></i>
+            <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3">
+              <i className="fa-solid fa-magnifying-glass text-sky-600 dark:text-indigo-400 text-lg"></i>
               <input
                 type="text"
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ابحث عن رقم التذكرة (INC-...)، اسم العميل، المشكلة..."
-                className="w-full bg-transparent text-white placeholder-slate-500 text-sm focus:outline-none"
+                className="w-full bg-transparent text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setIsSearchOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
@@ -1074,11 +1090,11 @@ export const Header: React.FC<HeaderProps> = ({
 
             <div className="p-3 max-h-96 overflow-y-auto space-y-2">
               {searchQuery.trim() === '' ? (
-                <div className="p-4 text-center text-slate-400 text-xs">
-                  اكتب للبحث السريع في التذاكر والعملاء، أو اضغط <kbd className="bg-slate-800 border border-slate-700 px-1.5 py-0.5 rounded text-[10px]">ESC</kbd> للإغلاق
+                <div className="p-4 text-center text-slate-500 dark:text-slate-400 text-xs">
+                  اكتب للبحث السريع في التذاكر والعملاء، أو اضغط <kbd className="bg-sky-100 border border-sky-300 text-sky-800 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 px-1.5 py-0.5 rounded text-[10px]">ESC</kbd> للإغلاق
                 </div>
               ) : filteredSearchTickets.length === 0 ? (
-                <div className="p-4 text-center text-slate-400 text-xs">
+                <div className="p-4 text-center text-slate-500 dark:text-slate-400 text-xs">
                   لم يتم العثور على أي نتائج مطابقة لـ "{searchQuery}"
                 </div>
               ) : (
@@ -1089,16 +1105,16 @@ export const Header: React.FC<HeaderProps> = ({
                       if (onSelectTicket) onSelectTicket(ticket.id);
                       setIsSearchOpen(false);
                     }}
-                    className="p-3 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 cursor-pointer flex items-center justify-between transition"
+                    className="p-3 rounded-xl bg-slate-50 hover:bg-sky-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/60 cursor-pointer flex items-center justify-between transition"
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-xs text-indigo-400">{ticket.id}</span>
-                        <span className="text-white text-xs font-bold">{ticket.tag || ticket.desc}</span>
+                        <span className="font-mono font-bold text-xs text-sky-700 dark:text-indigo-400">{ticket.id}</span>
+                        <span className="text-slate-900 dark:text-white text-xs font-bold">{ticket.tag || ticket.desc}</span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-1">{ticket.client || 'عميل'} • {ticket.status}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{ticket.client || 'عميل'} • {ticket.status}</p>
                     </div>
-                    <i className="fa-solid fa-arrow-left text-xs text-slate-500"></i>
+                    <i className="fa-solid fa-arrow-left text-xs text-slate-400 dark:text-slate-500"></i>
                   </div>
                 ))
               )}
@@ -1109,23 +1125,25 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Secondary Dedicated Navigation Bar (شريط التبويبات الفاخر - يتم إخفاؤه تلقائياً عند تفعيل القائمة الجانبية الفاخرة) */}
       {!hideSecondaryNav && (
-        <div className="bg-[#090f1d]/95 dark:bg-[#070c18]/95 border-t border-b border-slate-800/80 px-4 py-2 select-none">
+        <div className="bg-white/95 dark:bg-[#070c18]/95 border-t border-b border-slate-200 dark:border-slate-800/80 px-4 py-2 select-none shadow-xs">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
             {/* Main Navigation Tabs - Single Line Overflow Scroll Without Wrapping */}
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
               {/* 1. Issues / Tickets List */}
-              <button
-                type="button"
-                onClick={() => setCurrentTab('issues')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
-                  currentTab === 'issues'
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'
-                }`}
-              >
-                <ListTodo className={`w-3.5 h-3.5 ${currentTab === 'issues' ? 'text-white' : 'text-blue-400'}`} />
-                <span className="whitespace-nowrap">سجل المشاكل والبلاغات</span>
-              </button>
+              {hasPermission(currentUser, 'page.issues') && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('issues')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
+                    currentTab === 'issues'
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
+                  }`}
+                >
+                  <ListTodo className={`w-3.5 h-3.5 ${currentTab === 'issues' ? 'text-white' : 'text-blue-500 dark:text-blue-400'}`} />
+                  <span className="whitespace-nowrap">سجل المشاكل والبلاغات</span>
+                </button>
+              )}
 
               {/* 2. Dashboard (Controlled by page.dashboard permission) */}
               {hasPermission(currentUser, 'page.dashboard') && (
@@ -1135,49 +1153,53 @@ export const Header: React.FC<HeaderProps> = ({
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
                     currentTab === 'dashboard'
                       ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30 ring-1 ring-indigo-400/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
                   }`}
                 >
-                  <LayoutDashboard className={`w-3.5 h-3.5 ${currentTab === 'dashboard' ? 'text-white' : 'text-indigo-400'}`} />
+                  <LayoutDashboard className={`w-3.5 h-3.5 ${currentTab === 'dashboard' ? 'text-white' : 'text-indigo-500 dark:text-indigo-400'}`} />
                   <span className="whitespace-nowrap">لوحة المؤشرات العامة</span>
                 </button>
               )}
 
               {/* 3. SLA Management */}
-              <button
-                type="button"
-                onClick={() => setCurrentTab('sla')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 relative ${
-                  currentTab === 'sla'
-                    ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30 ring-1 ring-amber-400/40'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${currentTab === 'sla' ? 'text-white' : 'text-amber-400'}`} />
-                <span className="whitespace-nowrap">إدارة اتفاقيات SLA</span>
-                {breachedCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500 text-white font-mono font-black animate-pulse">
-                    {breachedCount}
-                  </span>
-                )}
-              </button>
+              {hasPermission(currentUser, 'page.sla') && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('sla')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 relative ${
+                    currentTab === 'sla'
+                      ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30 ring-1 ring-amber-400/40'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
+                  }`}
+                >
+                  <Clock className={`w-3.5 h-3.5 ${currentTab === 'sla' ? 'text-white' : 'text-amber-500 dark:text-amber-400'}`} />
+                  <span className="whitespace-nowrap">إدارة اتفاقيات SLA</span>
+                  {breachedCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500 text-white font-mono font-black animate-pulse">
+                      {breachedCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               {/* Vertical Separator Divider */}
-              <div className="h-4 w-px bg-slate-800 mx-1 shrink-0" />
+              <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-1 shrink-0" />
 
               {/* 4. Customer Portal */}
-              <button
-                type="button"
-                onClick={() => setCurrentTab('customer')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
-                  currentTab === 'customer'
-                    ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30 ring-1 ring-purple-400/40'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'
-                }`}
-              >
-                <Globe className={`w-3.5 h-3.5 ${currentTab === 'customer' ? 'text-white' : 'text-purple-400'}`} />
-                <span className="whitespace-nowrap">بوابة متابعة العميل</span>
-              </button>
+              {hasPermission(currentUser, 'page.customer') && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('customer')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
+                    currentTab === 'customer'
+                      ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30 ring-1 ring-purple-400/40'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
+                  }`}
+                >
+                  <Globe className={`w-3.5 h-3.5 ${currentTab === 'customer' ? 'text-white' : 'text-purple-500 dark:text-purple-400'}`} />
+                  <span className="whitespace-nowrap">بوابة متابعة العميل</span>
+                </button>
+              )}
 
               {/* 5. CAB Board (Controlled by page.cab_board permission) */}
               {hasPermission(currentUser, 'page.cab_board') && (
@@ -1187,29 +1209,31 @@ export const Header: React.FC<HeaderProps> = ({
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
                     currentTab === 'cab'
                       ? 'bg-cyan-600 text-white shadow-md shadow-cyan-600/30 ring-1 ring-cyan-400/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
                   }`}
                 >
-                  <Layers className={`w-3.5 h-3.5 ${currentTab === 'cab' ? 'text-white' : 'text-cyan-400'}`} />
+                  <Layers className={`w-3.5 h-3.5 ${currentTab === 'cab' ? 'text-white' : 'text-cyan-500 dark:text-cyan-400'}`} />
                   <span className="whitespace-nowrap">اعتماد التغييرات (CAB)</span>
                 </button>
               )}
 
               {/* Vertical Separator Divider */}
-              {currentUser.role === 'Admin' && <div className="h-4 w-px bg-slate-800 mx-1 shrink-0" />}
+              {(hasPermission(currentUser, 'page.analytics') || currentUser.role === 'Admin') && (
+                <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-1 shrink-0" />
+              )}
 
-              {/* 6. Analytics (Admin only) */}
-              {currentUser.role === 'Admin' && (
+              {/* 6. Analytics (Controlled by page.analytics permission) */}
+              {hasPermission(currentUser, 'page.analytics') && (
                 <button
                   type="button"
                   onClick={() => setCurrentTab('analytics')}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
                     currentTab === 'analytics'
                       ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30 ring-1 ring-sky-400/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
                   }`}
                 >
-                  <BarChart3 className={`w-3.5 h-3.5 ${currentTab === 'analytics' ? 'text-white' : 'text-sky-400'}`} />
+                  <BarChart3 className={`w-3.5 h-3.5 ${currentTab === 'analytics' ? 'text-white' : 'text-sky-500 dark:text-sky-400'}`} />
                   <span className="whitespace-nowrap">التحليلات والرسوم البيانية</span>
                 </button>
               )}
@@ -1222,10 +1246,10 @@ export const Header: React.FC<HeaderProps> = ({
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
                     currentTab === 'admin'
                       ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30 ring-1 ring-emerald-400/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
                   }`}
                 >
-                  <ShieldCheck className={`w-3.5 h-3.5 ${currentTab === 'admin' ? 'text-white' : 'text-emerald-400'}`} />
+                  <ShieldCheck className={`w-3.5 h-3.5 ${currentTab === 'admin' ? 'text-white' : 'text-emerald-500 dark:text-emerald-400'}`} />
                   <span className="whitespace-nowrap">لوحة الإدارة الشاملة</span>
                 </button>
               )}
@@ -1240,13 +1264,24 @@ export const Header: React.FC<HeaderProps> = ({
                     if (onOpenSectionsHubModal) onOpenSectionsHubModal();
                     else setShowSectionsHub(true);
                   }}
-                  className="px-3.5 py-1.5 rounded-xl bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-200 text-xs font-bold transition flex items-center gap-2 border border-indigo-700/60 shadow-sm cursor-pointer active:scale-95 whitespace-nowrap"
+                  className="px-3.5 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200/80 text-sky-800 border-sky-300 dark:bg-indigo-950/80 dark:hover:bg-indigo-900/90 dark:text-indigo-200 dark:border-indigo-700/60 text-xs font-bold transition flex items-center gap-2 border shadow-sm cursor-pointer active:scale-95 whitespace-nowrap"
                   title="عرض خريطة ودليل الأقسام الشامل لكافة خدمات المنظومة"
                 >
-                  <Compass className="w-4 h-4 text-indigo-400 animate-spin-slow" />
+                  <Compass className="w-4 h-4 text-sky-600 dark:text-indigo-400 animate-spin-slow" />
                   <span>دليل وخريطة الأقسام</span>
-                  <span className="bg-indigo-600 text-white text-[10px] px-1.5 py-0.2 rounded-md font-mono font-black">
-                    {currentUser.role === 'Admin' ? '7 أقسام' : '4 أقسام'}
+                  <span className="bg-sky-600 dark:bg-indigo-600 text-white text-[10px] px-1.5 py-0.2 rounded-md font-mono font-black">
+                    {[
+                      hasPermission(currentUser, 'page.issues'),
+                      hasPermission(currentUser, 'page.issue_mgmt'),
+                      hasPermission(currentUser, 'page.analytics'),
+                      hasPermission(currentUser, 'page.presentations'),
+                      hasPermission(currentUser, 'page.dashboard'),
+                      hasPermission(currentUser, 'page.sla'),
+                      hasPermission(currentUser, 'page.customer'),
+                      hasPermission(currentUser, 'page.cab_board'),
+                      currentUser.role === 'Admin',
+                    ].filter(Boolean).length}{' '}
+                    أقسام
                   </span>
                 </button>
               </div>
@@ -1410,17 +1445,17 @@ export const Header: React.FC<HeaderProps> = ({
       )}
       {/* Sections Directory & Workspaces Hub Modal (نافذة مدمجة مصغرة جداً تناسب الشاشة تماماً بدون شريط علوي) */}
       {showSectionsHub && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3 animate-fadeIn">
-          <div className="bg-[#080e1a] border border-slate-800 w-full max-w-3xl rounded-2xl shadow-2xl p-2.5 space-y-2 text-right my-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3 animate-fadeIn">
+          <div className="bg-white dark:bg-[#080e1a] border border-sky-300 dark:border-slate-800 w-full max-w-3xl rounded-2xl shadow-2xl p-2.5 space-y-2 text-right my-auto">
             {/* Modal Simple Header */}
-            <div className="flex items-center justify-between pb-1.5 border-b border-slate-800/90 gap-2">
+            <div className="flex items-center justify-between pb-1.5 border-b border-sky-200 dark:border-slate-800/90 gap-2">
               <div className="flex items-center gap-1.5">
-                <div className="w-5 h-5 rounded-md bg-blue-600/20 text-blue-400 flex items-center justify-center border border-blue-500/30 shrink-0">
+                <div className="w-5 h-5 rounded-md bg-sky-100 dark:bg-blue-600/20 text-sky-700 dark:text-blue-400 flex items-center justify-center border border-sky-300 dark:border-blue-500/30 shrink-0">
                   <Compass className="w-3 h-3 animate-spin-slow" />
                 </div>
-                <h3 className="font-extrabold text-[11px] sm:text-xs text-white flex items-center gap-1.5">
-                  <span>بطاقات التنقل وخريطة الأقسام ({SYSTEM_SECTIONS.length} أقسام)</span>
-                  <span className="text-[8.5px] bg-blue-950 text-blue-300 border border-blue-800/80 px-1.5 py-0.2 rounded-full font-mono font-bold">
+                <h3 className="font-extrabold text-[11px] sm:text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <span>بطاقات التنقل وخريطة الأقسام (9 أقسام)</span>
+                  <span className="text-[8.5px] bg-sky-100 dark:bg-blue-950 text-sky-800 dark:text-blue-300 border border-sky-300 dark:border-blue-800/80 px-1.5 py-0.2 rounded-full font-mono font-bold">
                     مصغر ذكي ⚡
                   </span>
                 </h3>
@@ -1429,7 +1464,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSectionsHub(false)}
-                className="w-5 h-5 rounded-md bg-slate-800/80 hover:bg-slate-700 flex items-center justify-center text-slate-300 hover:text-white transition cursor-pointer border border-slate-700/60 text-xs font-bold shrink-0"
+                className="w-5 h-5 rounded-md bg-slate-100 hover:bg-sky-100 dark:bg-slate-800/80 dark:hover:bg-slate-700 flex items-center justify-center text-slate-500 hover:text-sky-700 dark:text-slate-300 dark:hover:text-white transition cursor-pointer border border-slate-200 dark:border-slate-700/60 text-xs font-bold shrink-0"
                 title="إغلاق"
               >
                 <X className="w-3 h-3" />
@@ -1443,69 +1478,98 @@ export const Header: React.FC<HeaderProps> = ({
                   id: 'issues' as const,
                   title: 'سجل المشاكل والبلاغات',
                   badgeText: `${activeTicketsCount} تذكرة`,
-                  badgeStyle: 'bg-[#13284f] border-[#1e40af]/60 text-blue-300',
-                  iconBoxStyle: 'bg-[#132c54] border-[#1d4ed8]/50 text-blue-400',
+                  badgeStyle: 'bg-sky-100 border-sky-300 text-sky-800 dark:bg-[#13284f] dark:border-[#1e40af]/60 dark:text-blue-300',
+                  iconBoxStyle: 'bg-sky-100 border-sky-300 text-sky-700 dark:bg-[#132c54] dark:border-[#1d4ed8]/50 dark:text-blue-400',
                   icon: ListTodo,
+                  permission: 'page.issues',
+                  adminOnly: false,
+                },
+                {
+                  id: 'issue-mgmt' as const,
+                  title: 'إدارة المشاكل (Excel)',
+                  badgeText: 'متابعة الحالات',
+                  badgeStyle: 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-[#112d28] dark:border-emerald-800/50 dark:text-emerald-300',
+                  iconBoxStyle: 'bg-emerald-100 border-emerald-200 text-emerald-600 dark:bg-[#112d28] dark:border-emerald-700/50 dark:text-emerald-400',
+                  icon: FolderKanban,
+                  permission: 'page.issue_mgmt',
                   adminOnly: false,
                 },
                 {
                   id: 'analytics' as const,
                   title: 'التحليلات والرسوم',
                   badgeText: 'محدث اليوم',
-                  badgeStyle: 'bg-[#182235] border-slate-700/70 text-slate-300',
-                  iconBoxStyle: 'bg-[#241738] border-purple-800/50 text-purple-400',
+                  badgeStyle: 'bg-slate-100 border-slate-200 text-slate-700 dark:bg-[#182235] dark:border-slate-700/70 dark:text-slate-300',
+                  iconBoxStyle: 'bg-purple-100 border-purple-200 text-purple-600 dark:bg-[#241738] dark:border-purple-800/50 dark:text-purple-400',
                   icon: BarChart3,
-                  adminOnly: true,
+                  permission: 'page.analytics',
+                  adminOnly: false,
+                },
+                {
+                  id: 'presentations' as const,
+                  title: 'العروض التقديمية',
+                  badgeText: 'PPTX / PDF',
+                  badgeStyle: 'bg-cyan-50 border-cyan-200 text-cyan-700 dark:bg-[#12283a] dark:border-cyan-800/50 dark:text-cyan-300',
+                  iconBoxStyle: 'bg-cyan-100 border-cyan-200 text-cyan-600 dark:bg-[#0f2938] dark:border-cyan-700/50 dark:text-cyan-400',
+                  icon: Presentation,
+                  permission: 'page.presentations',
+                  adminOnly: false,
                 },
                 {
                   id: 'dashboard' as const,
                   title: 'لوحة المؤشرات العامة',
-                  badgeText: '98.5% أداء',
-                  badgeStyle: 'bg-[#14292e] border-teal-800/50 text-teal-300',
-                  iconBoxStyle: 'bg-[#112d28] border-emerald-700/50 text-emerald-400',
+                  badgeText: 'KPI',
+                  badgeStyle: 'bg-teal-50 border-teal-200 text-teal-700 dark:bg-[#14292e] dark:border-teal-800/50 dark:text-teal-300',
+                  iconBoxStyle: 'bg-emerald-100 border-emerald-200 text-emerald-600 dark:bg-[#112d28] dark:border-emerald-700/50 dark:text-emerald-400',
                   icon: LayoutDashboard,
-                  adminOnly: true,
+                  permission: 'page.dashboard',
+                  adminOnly: false,
                 },
                 {
                   id: 'sla' as const,
                   title: 'إدارة اتفاقيات SLA',
                   badgeText: breachedCount > 0 ? `${breachedCount} متأخرة` : '100% التزام',
-                  badgeStyle: breachedCount > 0 ? 'bg-[#3b1515] border-rose-800/60 text-rose-300' : 'bg-[#2c1d10] border-amber-800/50 text-amber-300',
-                  iconBoxStyle: breachedCount > 0 ? 'bg-[#3b1515] border-rose-700/50 text-rose-400' : 'bg-[#33200d] border-amber-700/50 text-amber-400',
+                  badgeStyle: breachedCount > 0 ? 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-[#3b1515] dark:border-rose-800/60 dark:text-rose-300' : 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-[#2c1d10] dark:border-amber-800/50 dark:text-amber-300',
+                  iconBoxStyle: breachedCount > 0 ? 'bg-rose-100 border-rose-200 text-rose-600 dark:bg-[#3b1515] dark:border-rose-700/50 dark:text-rose-400' : 'bg-amber-100 border-amber-200 text-amber-600 dark:bg-[#33200d] dark:border-amber-700/50 dark:text-amber-400',
                   icon: Clock,
+                  permission: 'page.sla',
                   adminOnly: false,
                 },
                 {
                   id: 'customer' as const,
                   title: 'بوابة العميل',
                   badgeText: 'خدمة ذاتية',
-                  badgeStyle: 'bg-[#26153b] border-purple-800/50 text-purple-300',
-                  iconBoxStyle: 'bg-[#2b1338] border-pink-700/50 text-pink-400',
+                  badgeStyle: 'bg-purple-50 border-purple-200 text-purple-700 dark:bg-[#26153b] dark:border-purple-800/50 dark:text-purple-300',
+                  iconBoxStyle: 'bg-pink-100 border-pink-200 text-pink-600 dark:bg-[#2b1338] dark:border-pink-700/50 dark:text-pink-400',
                   icon: Globe,
+                  permission: 'page.customer',
                   adminOnly: false,
                 },
                 {
                   id: 'cab' as const,
                   title: 'اعتماد التغييرات (CAB)',
                   badgeText: 'إدارة مخاطر',
-                  badgeStyle: 'bg-[#12283a] border-cyan-800/50 text-cyan-300',
-                  iconBoxStyle: 'bg-[#0f2938] border-cyan-700/50 text-cyan-400',
+                  badgeStyle: 'bg-sky-100 border-sky-300 text-sky-800 dark:bg-[#12283a] dark:border-cyan-800/50 dark:text-cyan-300',
+                  iconBoxStyle: 'bg-sky-100 border-sky-300 text-sky-700 dark:bg-[#0f2938] dark:border-cyan-700/50 dark:text-cyan-400',
                   icon: Layers,
+                  permission: 'page.cab_board',
                   adminOnly: false,
                 },
                 {
                   id: 'admin' as const,
                   title: 'لوحة الإدارة والضبط',
                   badgeText: 'تحكم كامل',
-                  badgeStyle: 'bg-[#162a22] border-emerald-800/50 text-emerald-300',
-                  iconBoxStyle: 'bg-[#132e22] border-emerald-700/50 text-emerald-400',
+                  badgeStyle: 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-[#162a22] dark:border-emerald-800/50 dark:text-emerald-300',
+                  iconBoxStyle: 'bg-emerald-100 border-emerald-200 text-emerald-600 dark:bg-[#132e22] dark:border-emerald-700/50 dark:text-emerald-400',
                   icon: ShieldCheck,
+                  permission: '',
                   adminOnly: true,
                 },
               ].map((card) => {
                 const isCurrent = currentTab === card.id;
                 const IconComponent = card.icon;
-                const isRestricted = card.adminOnly && currentUser.role !== 'Admin';
+                const isRestricted = card.adminOnly
+                  ? currentUser.role !== 'Admin'
+                  : Boolean(card.permission && !hasPermission(currentUser, card.permission));
 
                 return (
                   <div
@@ -1515,12 +1579,12 @@ export const Header: React.FC<HeaderProps> = ({
                       setCurrentTab(card.id);
                       setShowSectionsHub(false);
                     }}
-                    className={`p-1.5 rounded-lg transition-all duration-150 flex flex-col justify-between select-none relative ${
+                    className={`p-1.5 rounded-lg transition-all duration-150 flex flex-col justify-between select-none relative group ${
                       isRestricted
-                        ? 'opacity-50 bg-[#080d19] border border-slate-800/80 cursor-not-allowed'
+                        ? 'opacity-50 bg-slate-50 dark:bg-[#080d19] border border-slate-200 dark:border-slate-800/80 cursor-not-allowed'
                         : isCurrent
-                        ? 'bg-[#0e1b33] border-2 border-blue-500 shadow-xs ring-1 ring-blue-500/50 cursor-pointer'
-                        : 'bg-[#0c1322] border border-slate-800/90 hover:border-slate-700 hover:bg-[#0e1628] cursor-pointer'
+                        ? 'bg-sky-100 dark:bg-[#0e1b33] border-2 border-sky-600 dark:border-blue-500 shadow-xs ring-1 ring-sky-500/40 dark:ring-blue-500/50 cursor-pointer'
+                        : 'bg-sky-100/55 dark:bg-[#0c1322] border border-sky-200 dark:border-slate-800/90 hover:border-sky-400 hover:bg-sky-100/90 dark:hover:border-slate-700 dark:hover:bg-[#0e1628] cursor-pointer'
                     }`}
                   >
                     {/* Header Row: Badge on Left, Icon Box on Right */}
@@ -1535,22 +1599,22 @@ export const Header: React.FC<HeaderProps> = ({
 
                     {/* Body: Title */}
                     <div className="mb-1 text-right">
-                      <h4 className="text-[10px] font-extrabold text-white group-hover:text-blue-400 transition-colors truncate">
+                      <h4 className="text-[10px] font-extrabold text-slate-900 dark:text-white group-hover:text-sky-700 dark:group-hover:text-blue-400 transition-colors truncate">
                         {card.title}
                       </h4>
                     </div>
 
                     {/* Footer Row: Action Text on Right, Arrow on Left */}
-                    <div className="flex items-center justify-between text-[8px] font-bold pt-1 border-t border-slate-800/70">
+                    <div className="flex items-center justify-between text-[8px] font-bold pt-1 border-t border-sky-200/80 dark:border-slate-800/70">
                       {isRestricted ? (
-                        <span className="text-rose-400 text-[8px] flex items-center gap-1">
+                        <span className="text-rose-500 dark:text-rose-400 text-[8px] flex items-center gap-1">
                           <Lock className="w-2 h-2" />
-                          <span>يتطلب Admin</span>
+                          <span>بدون صلاحية</span>
                         </span>
                       ) : (
                         <>
-                          <ArrowLeft className={`w-2 h-2 rtl:rotate-0 transition-transform ${isCurrent ? 'text-blue-400 -translate-x-0.5' : 'text-slate-400 group-hover:text-white'}`} />
-                          <span className={isCurrent ? 'text-blue-400 font-bold' : 'text-slate-400 group-hover:text-white'}>
+                          <ArrowLeft className={`w-2 h-2 rtl:rotate-0 transition-transform ${isCurrent ? 'text-sky-700 dark:text-blue-400 -translate-x-0.5' : 'text-slate-400 group-hover:text-sky-700 dark:group-hover:text-white'}`} />
+                          <span className={isCurrent ? 'text-sky-700 dark:text-blue-400 font-bold' : 'text-slate-500 dark:text-slate-400 group-hover:text-sky-800 dark:group-hover:text-white'}>
                             {isCurrent ? 'القسم الحالي' : 'انتقال'}
                           </span>
                         </>
@@ -1562,12 +1626,12 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="pt-1 border-t border-slate-800 flex items-center justify-between text-[9px] text-slate-400">
+            <div className="pt-1 border-t border-sky-200 dark:border-slate-800 flex items-center justify-between text-[9px] text-slate-500 dark:text-slate-400">
               <span>💡 انقر على أي قسم للانتقال المباشر.</span>
               <button
                 type="button"
                 onClick={() => setShowSectionsHub(false)}
-                className="px-2.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-lg transition cursor-pointer border border-slate-700/60 text-[10px]"
+                className="px-2.5 py-0.5 bg-sky-100 hover:bg-sky-200 text-sky-800 border border-sky-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-white dark:border-slate-700/60 font-bold rounded-lg transition cursor-pointer text-[10px]"
               >
                 إغلاق
               </button>

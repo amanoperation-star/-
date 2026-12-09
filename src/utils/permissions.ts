@@ -87,6 +87,55 @@ export const ALL_PERMISSIONS: PermissionItem[] = [
 
   // 4. عناصر الصفحة والواجهة (Page Display & UI Permissions)
   {
+    id: 'page.home',
+    name: 'الصفحة الرئيسية ونبذة المنظومة (Home)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'عرض الصفحة الرئيسية، ملخص مؤشرات الأداء، وبطاقات الأقسام المتاحة',
+    iconName: 'layout',
+  },
+  {
+    id: 'page.issues',
+    name: 'سجل المشاكل والبلاغات (Issues Log)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'إظهار تبويب وشاشة سجل التذاكر والمشاكل والبلاغات الفنية ومتابعتها',
+    iconName: 'file',
+  },
+  {
+    id: 'page.issue_mgmt',
+    name: 'إدارة المشاكل واستيراد إكسل (Issue Management)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'إظهار قسم إدارة المشاكل، رفع شيت Excel، ومتابعة السجل التاريخي',
+    iconName: 'grid',
+  },
+  {
+    id: 'page.analytics',
+    name: 'تقارير الأداء والتحليلات (Analytics)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'إظهار تبويب وشاشة تقارير الأداء والرسوم البيانية التحليلية للمشاكل',
+    iconName: 'report',
+  },
+  {
+    id: 'page.presentations',
+    name: 'مركز العروض التقديمية (Presentations)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'إظهار قسم إنشاء وتصدير العروض التقديمية بصيغة PowerPoint و PDF',
+    iconName: 'file',
+  },
+  {
+    id: 'page.sla',
+    name: 'إدارة اتفاقيات مستوى الخدمة (SLA)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'إظهار تبويب وشاشة مراقبة اتفاقيات SLA والتنبيهات والمواعيد',
+    iconName: 'clock',
+  },
+  {
+    id: 'page.customer',
+    name: 'بوابة متابعة العملاء (Customer Portal)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'إظهار قسم بوابة الخدمة الذاتية للعملاء وتقييمات الرضا CSAT',
+    iconName: 'eye',
+  },
+  {
     id: 'page.dashboard',
     name: 'لوحة المؤشرات والتحليلات (Dashboard)',
     category: 'عناصر الصفحة والواجهة',
@@ -179,6 +228,13 @@ export const getDefaultPermissionsForRole = (role: UserRole): string[] => {
         'tickets.comment',
         'reports.export',
         'admin.sla_settings',
+        'page.home',
+        'page.issues',
+        'page.issue_mgmt',
+        'page.analytics',
+        'page.presentations',
+        'page.sla',
+        'page.customer',
         'page.dashboard',
         'page.sections_hub',
         'page.cab_board',
@@ -198,6 +254,10 @@ export const getDefaultPermissionsForRole = (role: UserRole): string[] => {
         'tickets.resolve',
         'timer.manage',
         'tickets.comment',
+        'page.home',
+        'page.issues',
+        'page.sla',
+        'page.customer',
         'page.sections_hub',
         'page.knowledge_base',
         'ui.stats_cards',
@@ -218,6 +278,15 @@ export const hasPermission = (user: AppUser | null | undefined, permissionId: st
     ? user.permissions
     : getDefaultPermissionsForRole(user.role);
 
-  return userPerms.includes(permissionId);
+  if (userPerms.includes(permissionId)) return true;
+
+  // Legacy compatibility: older saved users without any `page.*` flags keep Home + Issues accessible
+  // while gated modules (issue_mgmt, analytics, presentations, sla, customer, dashboard, cab_board) remain opt-in.
+  const hasAnyPagePerm = userPerms.some((p) => p.startsWith('page.'));
+  if (!hasAnyPagePerm && (permissionId === 'page.home' || permissionId === 'page.issues')) {
+    return true;
+  }
+
+  return false;
 };
 

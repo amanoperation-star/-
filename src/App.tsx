@@ -738,16 +738,61 @@ export default function App() {
     addNotification('حذف نشاط CAB 🗑️', `تم حذف نشاط التغيير ${id}`, undefined, 'warning');
   };
 
-  // Enforce access control based on granular permissions
-  useEffect(() => {
-    if (currentTab === 'dashboard' && !hasPermission(currentUser, 'page.dashboard')) {
-      setCurrentTab('issues');
-    } else if (currentTab === 'cab' && !hasPermission(currentUser, 'page.cab_board')) {
-      setCurrentTab('issues');
-    } else if (currentTab === 'admin' && currentUser.role !== 'Admin') {
-      setCurrentTab('issues');
+  const canAccessTab = useCallback((user: AppUser, tab: AppTabId): boolean => {
+    switch (tab) {
+      case 'home':
+        return hasPermission(user, 'page.home');
+      case 'issues':
+        return hasPermission(user, 'page.issues');
+      case 'issue-mgmt':
+        return hasPermission(user, 'page.issue_mgmt');
+      case 'analytics':
+        return hasPermission(user, 'page.analytics');
+      case 'presentations':
+        return hasPermission(user, 'page.presentations');
+      case 'sla':
+        return hasPermission(user, 'page.sla');
+      case 'customer':
+        return hasPermission(user, 'page.customer');
+      case 'dashboard':
+        return hasPermission(user, 'page.dashboard');
+      case 'cab':
+        return hasPermission(user, 'page.cab_board');
+      case 'admin':
+        return user.role === 'Admin';
+      default:
+        return true;
     }
-  }, [currentUser, currentTab]);
+  }, []);
+
+  const getFirstAllowedTab = useCallback((user: AppUser): AppTabId => {
+    const order: AppTabId[] = [
+      'home',
+      'issues',
+      'issue-mgmt',
+      'analytics',
+      'presentations',
+      'sla',
+      'customer',
+      'dashboard',
+      'cab',
+      'admin',
+    ];
+    for (const tab of order) {
+      if (canAccessTab(user, tab)) return tab;
+    }
+    return 'home';
+  }, [canAccessTab]);
+
+  // Enforce access control based on granular permissions across all tabs
+  useEffect(() => {
+    if (!canAccessTab(currentUser, currentTab)) {
+      const fallback = getFirstAllowedTab(currentUser);
+      if (fallback !== currentTab) {
+        setCurrentTabState(fallback);
+      }
+    }
+  }, [currentUser, currentTab, canAccessTab, getFirstAllowedTab]);
 
   // Modals state
   const [showIssueModal, setShowIssueModal] = useState(false);
@@ -3879,11 +3924,7 @@ export default function App() {
     setCurrentUser(user);
     tabHistoryRef.current = [];
     setTabHistory([]);
-    if (user.role !== 'Admin') {
-      setCurrentTabState('issues');
-    } else {
-      setCurrentTabState('home');
-    }
+    setCurrentTabState(getFirstAllowedTab(user));
     setIsAuthenticated(true);
     try {
       sessionStorage.setItem(STORAGE_KEY + '_IS_AUTHENTICATED', 'true');
@@ -5042,10 +5083,10 @@ export default function App() {
   const getDynamicStyles = () => {
     if (theme === 'dark') return '';
     
-    let pageBg = '';
+    let pageBg = '#EBF4FC';
     if (generalSettings.lightThemeBgColor === 'pure_white') pageBg = '#ffffff';
     else if (generalSettings.lightThemeBgColor === 'soft_gray') pageBg = '#f1f5f9';
-    else if (generalSettings.lightThemeBgColor === 'warm_beige') pageBg = '#fafaf9';
+    else if (generalSettings.lightThemeBgColor === 'warm_beige') pageBg = '#fffbf7';
     else if (generalSettings.lightThemeBgColor === 'ice_blue') pageBg = '#f0f9ff';
     else if (generalSettings.lightThemeBgColor === 'soft_mint') pageBg = '#f0fdf4';
     else if (generalSettings.lightThemeBgColor === 'custom' && generalSettings.customLightBgHex) {
@@ -5062,17 +5103,18 @@ export default function App() {
       headerBg = generalSettings.customHeaderBgHex;
     }
 
-    let styles = '';
-    if (pageBg) {
-      styles += `
-        :root:not(.dark) .min-h-screen,
-        :root:not(.dark) body,
-        :root:not(.dark) .skin-standard {
-          background-color: ${pageBg} !important;
-          background-image: none !important;
-        }
-      `;
-    }
+    let styles = `
+      :root:not(.dark) .min-h-screen,
+      :root:not(.dark) body,
+      :root:not(.dark) .skin-standard,
+      :root:not(.dark) .skin-ocean,
+      :root:not(.dark) .skin-amethyst,
+      :root:not(.dark) .skin-emerald,
+      :root:not(.dark) .skin-cyberpunk {
+        background-color: ${pageBg} !important;
+        background-image: radial-gradient(circle at 85% 8%, rgba(2, 132, 199, 0.11) 0%, transparent 45%) !important;
+      }
+    `;
     if (cardBg) {
       styles += `
         :root:not(.dark) .bg-white,
@@ -5083,8 +5125,8 @@ export default function App() {
     }
     if (headerBg) {
       styles += `
-        :root:not(.dark) header,
-        :root:not(.dark) .sticky {
+        :root:not(.dark) header .floating-nav,
+        :root:not(.dark) .sticky .floating-nav {
           background-color: ${headerBg} !important;
         }
       `;
@@ -5095,7 +5137,7 @@ export default function App() {
   return (
     <BadgeStyleProvider style={generalSettings.badgeStyle || 'clean-arabic'}>
       <style dangerouslySetInnerHTML={{ __html: getDynamicStyles() }} />
-      <div className={`min-h-screen bg-[#f4f8fb] dark:bg-[#00243A] text-slate-900 dark:text-slate-100 flex font-['Cairo',sans-serif] transition-all duration-300 skin-${appSkin} relative overflow-x-hidden`} dir={direction}>
+      <div className={`min-h-screen bg-[#EBF4FC] dark:bg-[#00243A] text-slate-900 dark:text-slate-100 flex font-['Cairo',sans-serif] transition-all duration-300 skin-${appSkin} relative overflow-x-hidden`} dir={direction}>
         {/* Fixed Internal TOOL Background matching Picture1_0fcef6f8.jpg */}
         <div className="hidden dark:block fixed inset-0 z-0 pointer-events-none select-none bg-[#00243A]" dir="ltr">
           <img
@@ -5343,7 +5385,7 @@ export default function App() {
         })()}
 
         {/* Dedicated الصفحة الرئيسية View with Welcome Hero Banner */}
-        {currentTab === 'home' && (
+        {hasPermission(currentUser, 'page.home') && currentTab === 'home' && (
           <HomeView
             currentUser={currentUser}
             issues={issues}
@@ -5353,12 +5395,14 @@ export default function App() {
             onNavigateToSla={() => setCurrentTab('sla')}
             onNavigateToCustomer={() => setCurrentTab('customer')}
             onNavigateToAdmin={() => setCurrentTab('admin')}
+            onNavigateToTab={(tab) => setCurrentTab(tab)}
             onSelectTicket={(ticket) => handleOpenTicketDetails(ticket)}
             onOpenNewTicketModal={() => {
               setEditingIssue(null);
               setShowIssueModal(true);
             }}
             onlineCount={totalConnections || 1}
+            managedIssuesCount={managedIssues.length}
           />
         )}
 
@@ -5376,7 +5420,7 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'issues' && (
+        {hasPermission(currentUser, 'page.issues') && currentTab === 'issues' && (
           <IssuesView
             issues={issues}
             tags={tags}
@@ -5408,7 +5452,7 @@ export default function App() {
         )}
 
         {/* Dedicated SLA Management View */}
-        {currentTab === 'sla' && (
+        {hasPermission(currentUser, 'page.sla') && currentTab === 'sla' && (
           <SlaManagementView
             issues={issues}
             categories={categories}
@@ -5423,7 +5467,7 @@ export default function App() {
         )}
 
         {/* Dedicated Customer Portal View */}
-        {currentTab === 'customer' && (
+        {hasPermission(currentUser, 'page.customer') && currentTab === 'customer' && (
           <CustomerPortalView
             issues={issues}
             onSelectTicket={handleSelectTicketById}
@@ -5435,7 +5479,7 @@ export default function App() {
         )}
 
         {/* Dedicated CAB Business Activity View */}
-        {currentTab === 'cab' && (
+        {hasPermission(currentUser, 'page.cab_board') && currentTab === 'cab' && (
           <CabBusinessActivityView
             activities={cabActivities}
             onAddActivity={handleAddCabActivity}
@@ -5448,7 +5492,7 @@ export default function App() {
         )}
 
         {/* Dedicated Analytics & Recharts Distribution View */}
-        {currentTab === 'analytics' && (
+        {hasPermission(currentUser, 'page.analytics') && currentTab === 'analytics' && (
           <div className="space-y-6">
             <AdminAnalyticsDashboard
               issues={issues}
@@ -5458,7 +5502,7 @@ export default function App() {
         )}
 
         {/* Dedicated Issue Management & Excel Import View */}
-        {currentTab === 'issue-mgmt' && (
+        {hasPermission(currentUser, 'page.issue_mgmt') && currentTab === 'issue-mgmt' && (
           <IssueManagementView
             issues={managedIssues}
             onAddIssue={handleAddManagedIssue}
@@ -5467,15 +5511,17 @@ export default function App() {
             onDeleteIssue={handleDeleteManagedIssue}
             onClearAll={handleClearAllManaged}
             onGeneratePresentation={() => {
-              setOpenPresentationWizard(true);
-              setCurrentTab('presentations');
+              if (hasPermission(currentUser, 'page.presentations')) {
+                setOpenPresentationWizard(true);
+                setCurrentTab('presentations');
+              }
             }}
             currentUserName={currentUser.name}
           />
         )}
 
         {/* Dedicated Presentation Center & PowerPoint / PDF Exporter */}
-        {currentTab === 'presentations' && (
+        {hasPermission(currentUser, 'page.presentations') && currentTab === 'presentations' && (
           <PresentationCenterView
             issues={managedIssues}
             presentations={savedPresentations}
@@ -5555,7 +5601,7 @@ export default function App() {
 
       {/* Footer with Dynamic Copyright & Custom Note */}
       {generalSettings.showFooterCopyright !== false && (
-        <footer className="border-t border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-950/80 py-4 px-4 text-center text-xs text-slate-500 dark:text-slate-400 transition-colors duration-150">
+        <footer className="border-t border-sky-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/80 py-4 px-4 text-center text-xs text-slate-500 dark:text-slate-400 transition-colors duration-150">
           <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-2">
             <div className="flex items-center gap-2 text-right">
               <span className="font-bold text-slate-700 dark:text-slate-300">

@@ -161,7 +161,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           subtitle: language === 'en' ? 'Welcome & system KPIs' : 'شاشة الترحيب ومؤشرات المنظومة',
           icon: Home,
           color: 'cyan',
-          activeColorClass: 'bg-gradient-to-r from-[#00B4C7] via-[#0866FF] to-[#8B24FF] text-white font-black shadow-md shadow-[#0866FF]/30 border border-[#00B4C7]/40',
+          activeColorClass: 'bg-gradient-to-r from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:via-[#0866FF] dark:to-[#8B24FF] text-white font-black shadow-md shadow-sky-600/30 dark:shadow-[#0866FF]/30 border border-sky-400/60 dark:border-[#00B4C7]/40',
+          permission: 'page.home',
         },
       ],
     },
@@ -179,6 +180,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           activeColorClass: 'bg-blue-600 text-white shadow-md shadow-blue-600/30',
           badge: activeTicketsCount > 0 ? activeTicketsCount : null,
           badgeType: 'info',
+          permission: 'page.issues',
         },
         {
           id: 'issue-mgmt',
@@ -187,6 +189,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: FolderKanban,
           color: 'emerald',
           activeColorClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
+          permission: 'page.issue_mgmt',
         },
         {
           id: 'presentations',
@@ -195,6 +198,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: Presentation,
           color: 'cyan',
           activeColorClass: 'bg-[#062A46] text-[#00AEC7] border border-[#00AEC7]/40 shadow-md',
+          permission: 'page.presentations',
         },
         {
           id: 'customer',
@@ -203,6 +207,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: Globe,
           color: 'purple',
           activeColorClass: 'bg-purple-600 text-white shadow-md shadow-purple-600/30',
+          permission: 'page.customer',
         },
         {
           id: 'cab',
@@ -240,6 +245,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           activeColorClass: 'bg-amber-600 text-white shadow-md shadow-amber-600/30',
           badge: breachedCount > 0 ? (language === 'en' ? `${breachedCount} Breached` : `${breachedCount} متأخرة`) : null,
           badgeType: 'danger',
+          permission: 'page.sla',
         },
         {
           id: 'analytics',
@@ -248,6 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: BarChart3,
           color: 'sky',
           activeColorClass: 'bg-sky-600 text-white shadow-md shadow-sky-600/30',
+          permission: 'page.analytics',
         },
       ],
     },
@@ -338,7 +345,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Main Sidebar Shell (Right-aligned for RTL) */}
       <aside
-        className={`fixed top-0 bottom-0 right-0 z-50 flex flex-col bg-white dark:bg-[#001C2E]/88 dark:backdrop-blur-2xl border-l border-slate-200 dark:border-[#00B4C7]/20 shadow-2xl lg:shadow-xs transition-all duration-300 ease-in-out select-none ${
+        className={`fixed top-0 bottom-0 right-0 z-50 flex flex-col bg-white dark:bg-[#001C2E]/88 dark:backdrop-blur-2xl border-l border-sky-200 dark:border-[#00B4C7]/20 shadow-2xl lg:shadow-xs transition-all duration-300 ease-in-out select-none ${
           isCollapsed ? 'w-20' : 'w-72'
         } ${
           isMobileOpen
@@ -350,12 +357,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         dir="rtl"
       >
         {/* Sidebar Header: Brand & Collapse Toggle */}
-        <div className="h-16 px-4 border-b border-slate-200/90 dark:border-[#00B4C7]/15 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-[#001626]/70">
+        <div className="h-16 px-4 border-b border-sky-200/80 dark:border-[#00B4C7]/15 flex items-center justify-between shrink-0 bg-sky-100/60 dark:bg-[#001626]/70">
           <div className="flex items-center gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
                 (generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo'
-                  ? 'bg-[#00243A] dark:bg-[#002B43]/95 border border-[#00B4C7]/35 shadow-md shadow-[#00B4C7]/15'
+                  ? 'bg-white dark:bg-[#002B43]/95 border border-sky-300 dark:border-[#00B4C7]/35 shadow-sm shadow-sky-600/15 dark:shadow-[#00B4C7]/15'
                   : `bg-gradient-to-tr ${getGradientClass()} text-white shadow-md`
               }`}
             >
@@ -369,7 +376,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </h2>
                 </div>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[10px] font-bold text-[#00B4C7] dark:text-[#38DFF2] bg-[#002B43]/10 dark:bg-[#002B43]/80 px-1.5 py-0.2 rounded border border-[#00B4C7]/30">
+                  <span className="text-[10px] font-bold text-sky-700 dark:text-[#38DFF2] bg-sky-100 dark:bg-[#002B43]/80 px-1.5 py-0.2 rounded border border-sky-300 dark:border-[#00B4C7]/30">
                     {generalSettings?.appBadge || 'T.O.O.L'}
                   </span>
                   <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">v9.4</span>
@@ -418,11 +425,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Quick Launch CTA Button */}
-        <div className="p-3 border-b border-slate-100 dark:border-[#00B4C7]/15 shrink-0">
+        <div className="p-3 border-b border-sky-200/80 dark:border-[#00B4C7]/15 shrink-0">
           <button
             type="button"
             onClick={onOpenNewTicketModal}
-            className={`w-full rounded-2xl bg-gradient-to-r from-[#00B4C7] via-[#0866FF] to-[#8B24FF] hover:brightness-110 text-white font-bold text-xs transition shadow-md shadow-[#0866FF]/30 active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
+            className={`w-full rounded-2xl bg-gradient-to-r from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:via-[#0866FF] dark:to-[#8B24FF] hover:brightness-105 text-white font-bold text-xs transition shadow-md shadow-sky-600/30 dark:shadow-[#0866FF]/30 active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
               isCollapsed ? 'h-11 px-0' : 'py-2.5 px-3'
             }`}
             title={language === 'en' ? 'Create new ticket' : 'تسجيل تذكرة وبلاغ فني جديد'}
@@ -459,17 +466,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }
                     aria-expanded={isExpanded}
                     aria-controls={`sidebar-group-${group.id}`}
-                    className={`w-full min-h-[42px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500 ${
+                    className={`w-full min-h-[42px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-sky-600 dark:focus-visible:outline-indigo-500 ${
                       isExpanded || hasActiveChild
-                        ? 'bg-slate-100/90 dark:bg-slate-800/65 border-slate-200/90 dark:border-slate-700/70 text-slate-900 dark:text-white'
-                        : 'bg-transparent border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/45 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-sky-100/85 dark:bg-slate-800/65 border-sky-300/85 dark:border-slate-700/70 text-slate-900 dark:text-white'
+                        : 'bg-transparent border-transparent text-slate-600 dark:text-slate-300 hover:bg-sky-100/65 dark:hover:bg-slate-800/45 hover:text-sky-800 dark:hover:text-white'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <GroupIcon
                         className={`w-4 h-4 shrink-0 ${
                           isExpanded || hasActiveChild
-                            ? 'text-indigo-600 dark:text-cyan-400'
+                            ? 'text-sky-700 dark:text-cyan-400'
                             : 'text-slate-400 dark:text-slate-500'
                         }`}
                       />
@@ -487,13 +494,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                       <ChevronDown
                         className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-200 motion-reduce:transition-none ${
-                          isExpanded ? 'rotate-180 text-indigo-600 dark:text-cyan-400' : ''
+                          isExpanded ? 'rotate-180 text-sky-700 dark:text-cyan-400' : ''
                         }`}
                       />
                     </span>
                   </button>
                 ) : (
-                  <div className="h-px bg-slate-200 dark:bg-slate-800/80 my-2 mx-2" />
+                  <div className="h-px bg-sky-200 dark:bg-slate-800/80 my-2 mx-2" />
                 )}
 
                 {/* Collapsible Items Container */}
@@ -525,7 +532,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               } ${
                                 isActive
                                   ? `${item.activeColorClass} font-black`
-                                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white font-bold'
+                                  : 'text-slate-600 dark:text-slate-300 hover:bg-sky-100/70 dark:hover:bg-slate-800/70 hover:text-sky-800 dark:hover:text-white font-bold'
                               }`}
                             >
                               <div
@@ -613,28 +620,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Quick System Directory Shortcut */}
           {hasPermission(currentUser, 'page.sections_hub') && onOpenSectionsHub && (
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="pt-2 border-t border-sky-200 dark:border-slate-800/80">
               <button
                 type="button"
                 onClick={() => {
                   onOpenSectionsHub();
                   if (isMobileOpen) onCloseMobile();
                 }}
-                className={`w-full rounded-2xl transition flex items-center gap-3 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 border border-indigo-200/50 dark:border-indigo-800/50 font-bold ${
+                className={`w-full rounded-2xl transition flex items-center gap-3 text-sky-800 dark:text-indigo-300 bg-sky-100/50 hover:bg-sky-100 dark:bg-transparent dark:hover:bg-indigo-950/50 border border-sky-300/80 dark:border-indigo-800/50 font-bold ${
                   isCollapsed ? 'justify-center p-2.5 h-12' : 'px-3 py-2.5'
                 }`}
                 title="عرض خريطة ودليل الأقسام الشامل"
               >
-                <Compass className="w-5 h-5 text-indigo-500 animate-spin-slow shrink-0" />
+                <Compass className="w-5 h-5 text-sky-600 dark:text-indigo-500 animate-spin-slow shrink-0" />
                 {!isCollapsed && (
                   <div className="flex-1 text-right min-w-0">
                     <div className="flex items-center justify-between">
                       <span className="text-xs">دليل وخريطة الأقسام</span>
-                      <span className="bg-indigo-600 text-white text-[9px] px-1.5 py-0.2 rounded-md font-mono font-bold">
+                      <span className="bg-sky-600 dark:bg-indigo-600 text-white text-[9px] px-1.5 py-0.2 rounded-md font-mono font-bold">
                         {currentUser.role === 'Admin' ? '7' : '4'}
                       </span>
                     </div>
-                    <span className="text-[10px] text-indigo-500/80 block truncate">
+                    <span className="text-[10px] text-sky-700/85 dark:text-indigo-500/80 block truncate">
                       استعراض كافة خدمات المنظومة
                     </span>
                   </div>
@@ -645,9 +652,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Realtime Status Indicator Card */}
-        <div className="px-3 py-2 border-t border-slate-100 dark:border-[#00B4C7]/15 bg-slate-50/50 dark:bg-[#001829]/45 shrink-0">
+        <div className="px-3 py-2 border-t border-sky-200 dark:border-[#00B4C7]/15 bg-sky-100/50 dark:bg-[#001829]/45 shrink-0">
           {!isCollapsed ? (
-            <div className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#00243A]/85 border border-slate-200/80 dark:border-[#00B4C7]/20 shadow-2xs text-[11px]">
+            <div className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#00243A]/85 border border-sky-200 dark:border-[#00B4C7]/20 shadow-2xs text-[11px]">
               <div className="flex items-center gap-2">
                 <span className="relative flex h-2.5 w-2.5">
                   <span
@@ -665,7 +672,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {realtimeStatus === 'connected' ? 'السحابة متصلة لحظياً' : 'جاري الاتصال...'}
                 </span>
               </div>
-              <span className="text-[10px] font-mono tabular-nums font-bold text-slate-500 dark:text-[#38DFF2] bg-slate-100 dark:bg-[#002B43] px-1.5 py-0.5 rounded">
+              <span className="text-[10px] font-mono tabular-nums font-bold text-sky-800 dark:text-[#38DFF2] bg-sky-100 dark:bg-[#002B43] border border-sky-300/80 dark:border-transparent px-1.5 py-0.5 rounded">
                 {totalConnections} متصل
               </span>
             </div>
@@ -682,14 +689,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Sidebar Footer: User Card & Quick Controls */}
-        <div className="p-3 border-t border-slate-200 dark:border-[#00B4C7]/20 bg-slate-50 dark:bg-[#001626]/75 shrink-0 relative">
+        <div className="p-3 border-t border-sky-200 dark:border-[#00B4C7]/20 bg-sky-100/45 dark:bg-[#001626]/75 shrink-0 relative">
           <div className="flex items-center justify-between gap-2">
             {/* User Info Capsule */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setShowUserDropdown(!showUserDropdown)}
-                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-bold flex items-center justify-center text-xs shadow-md shrink-0 cursor-pointer hover:opacity-90 transition active:scale-95"
+                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-sky-600 dark:from-indigo-600 dark:to-purple-600 text-white font-bold flex items-center justify-center text-xs shadow-md shrink-0 cursor-pointer hover:opacity-90 transition active:scale-95"
                 title="تبديل المستخدم"
               >
                 {currentUser.avatar}
