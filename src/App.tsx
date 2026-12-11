@@ -15,6 +15,7 @@ import { SlaManagementView } from './components/SlaManagementView';
 import { CustomerPortalView } from './components/CustomerPortalView';
 import { AgentScratchpad } from './components/AgentScratchpad';
 import { CabBusinessActivityView } from './components/CabBusinessActivityView';
+import { CrisisManagementView } from './components/CrisisManagementView';
 import { AdminAnalyticsDashboard } from './components/AdminAnalyticsDashboard';
 import { CloudSyncImportModal } from './components/CloudSyncImportModal';
 import { ProductionResetModal, ResetOptions } from './components/ProductionResetModal';
@@ -32,7 +33,8 @@ import {
   SystemBackupData,
   ExternalVendor,
   SlaSettings,
-  CabBusinessActivity
+  CabBusinessActivity,
+  CrisisIncident
 } from './types';
 import { realtimeSync, ActiveUserPresence, SyncConnectionStatus } from './utils/realtimeSync';
 import { realtimeHub } from './utils/realtimeHub';
@@ -68,6 +70,7 @@ import { INITIAL_MANAGED_ISSUES } from './utils/issueMgmtSeed';
 import { IssueManagementView } from './components/IssueMgmt/IssueManagementView';
 import { SavedPresentationRecord } from './types/presentation';
 import { PresentationCenterView } from './components/Presentation/PresentationCenterView';
+import { INITIAL_CRISIS_INCIDENTS } from './utils/crisisSeed';
 import { ImportedTicketDraft } from './components/IssuesSheetImportModal';
 import toolBgImage from './assets/tool-bg.jpg';
 
@@ -444,7 +447,7 @@ export default function App() {
   }, [appSkin]);
 
   // Tab & Navigation: Default to 'home' (الصفحة الرئيسية) with the welcome banner!
-  type AppTabId = 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
+  type AppTabId = 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
   const [currentTab, setCurrentTabState] = useState<AppTabId>('home');
   const [tabHistory, setTabHistory] = useState<AppTabId[]>([]);
   const currentTabRef = useRef<AppTabId>('home');
@@ -738,6 +741,54 @@ export default function App() {
     addNotification('حذف نشاط CAB 🗑️', `تم حذف نشاط التغيير ${id}`, undefined, 'warning');
   };
 
+  // Crisis Management Center State
+  const [crisisIncidents, setCrisisIncidents] = useState<CrisisIncident[]>(() => {
+    try {
+      const saved = localStorage.getItem('ENTERPRISE_CRISIS_CENTER_V1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_CRISIS_INCIDENTS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(crisisIncidents));
+    } catch {}
+  }, [crisisIncidents]);
+
+  const handleAddCrisisIncident = (inc: CrisisIncident) => {
+    const next = [inc, ...crisisIncidentsRef.current];
+    crisisIncidentsRef.current = next;
+    setCrisisIncidents(next);
+    try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ crisisIncidents: next });
+    addAuditLog('إضافة سجل أزمة (Crisis Center)', `تسجيل أزمة ${inc.id} (${inc.systemAffected})`);
+    addNotification('تسجيل أزمة جديدة 🚨', `تم تسجيل الأزمة ${inc.id} (${inc.systemAffected})`, undefined, 'warning');
+  };
+
+  const handleUpdateCrisisIncident = (inc: CrisisIncident) => {
+    const next = crisisIncidentsRef.current.map((c) => (c.id === inc.id ? inc : c));
+    crisisIncidentsRef.current = next;
+    setCrisisIncidents(next);
+    try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ crisisIncidents: next });
+    addAuditLog('تحديث سجل أزمة', `تحديث بيانات الأزمة ${inc.id} (${inc.status})`);
+    addNotification('تحديث سجل أزمة 🔄', `تم تحديث حالة الأزمة ${inc.id} إلى (${inc.status})`, undefined, 'info');
+  };
+
+  const handleDeleteCrisisIncident = (id: string) => {
+    const next = crisisIncidentsRef.current.filter((c) => c.id !== id);
+    crisisIncidentsRef.current = next;
+    setCrisisIncidents(next);
+    try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ crisisIncidents: next });
+    addAuditLog('حذف سجل أزمة', `تم حذف الأزمة ${id} من مركز إدارة الأزمات`);
+    addNotification('حذف سجل أزمة 🗑️', `تم حذف الأزمة ${id}`, undefined, 'warning');
+  };
+
   const canAccessTab = useCallback((user: AppUser, tab: AppTabId): boolean => {
     switch (tab) {
       case 'home':
@@ -758,6 +809,8 @@ export default function App() {
         return hasPermission(user, 'page.dashboard');
       case 'cab':
         return hasPermission(user, 'page.cab_board');
+      case 'crisis':
+        return hasPermission(user, 'page.crisis_center');
       case 'admin':
         return user.role === 'Admin';
       default:
@@ -770,6 +823,7 @@ export default function App() {
       'home',
       'issues',
       'issue-mgmt',
+      'crisis',
       'analytics',
       'presentations',
       'sla',
@@ -1067,6 +1121,8 @@ export default function App() {
   slaSettingsRef.current = slaSettings;
   const cabActivitiesRef = useRef(cabActivities);
   cabActivitiesRef.current = cabActivities;
+  const crisisIncidentsRef = useRef(crisisIncidents);
+  crisisIncidentsRef.current = crisisIncidents;
   const managedIssuesRef = useRef(managedIssues);
   managedIssuesRef.current = managedIssues;
   const savedPresentationsRef = useRef(savedPresentations);
@@ -1091,6 +1147,7 @@ export default function App() {
     externalVendors: overrides.externalVendors ?? externalVendorsRef.current,
     slaSettings: overrides.slaSettings ?? slaSettingsRef.current,
     cabActivities: overrides.cabActivities ?? cabActivitiesRef.current,
+    crisisIncidents: overrides.crisisIncidents ?? crisisIncidentsRef.current,
     managedIssues: overrides.managedIssues ?? managedIssuesRef.current,
     savedPresentations: overrides.savedPresentations ?? savedPresentationsRef.current,
     deletedIssueIds: Array.from(deletedIssueIdsRef.current),
@@ -1269,6 +1326,13 @@ export default function App() {
             localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(serverState.slaSettings));
           } catch {}
         }
+        if (Array.isArray(serverState.crisisIncidents) && (hasAppliedInitialServerStateRef.current || serverState.crisisIncidents.length > 0)) {
+          crisisIncidentsRef.current = serverState.crisisIncidents;
+          setCrisisIncidents(serverState.crisisIncidents);
+          try {
+            localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(serverState.crisisIncidents));
+          } catch {}
+        }
         if (Array.isArray(serverState.managedIssues) && serverState.managedIssues.length > 0) {
           managedIssuesRef.current = serverState.managedIssues;
           setManagedIssues(serverState.managedIssues);
@@ -1418,6 +1482,7 @@ export default function App() {
     externalVendors,
     slaSettings,
     cabActivities,
+    crisisIncidents,
     managedIssues,
     savedPresentations,
   ]);
@@ -5166,6 +5231,7 @@ export default function App() {
           onLogout={handleLogout}
           issues={issues}
           cabActivities={cabActivities}
+          crisisIncidents={crisisIncidents}
           breachedCount={breachedCount}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
@@ -5337,6 +5403,7 @@ export default function App() {
             sla: { ar: 'إدارة اتفاقيات SLA', en: 'SLA Management' },
             customer: { ar: 'بوابة متابعة العميل', en: 'Customer Portal' },
             cab: { ar: 'اعتماد التغييرات (CAB)', en: 'CAB Board' },
+            crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Management Center' },
             analytics: { ar: 'تقارير الأداء', en: 'Performance Analytics' },
             'issue-mgmt': { ar: 'إدارة المشاكل (Issue Management)', en: 'Issue Management' },
             presentations: { ar: 'مركز العروض التقديمية', en: 'Presentation Center' },
@@ -5403,6 +5470,7 @@ export default function App() {
             }}
             onlineCount={totalConnections || 1}
             managedIssuesCount={managedIssues.length}
+            crisisIncidentsCount={crisisIncidents.length}
           />
         )}
 
@@ -5488,6 +5556,17 @@ export default function App() {
             currentUser={currentUser}
             appSkin={appSkin}
             cabDesignStyle={generalSettings.cabDesignStyle || 'dynamic_table'}
+          />
+        )}
+
+        {/* Dedicated Crisis Management Center View */}
+        {hasPermission(currentUser, 'page.crisis_center') && currentTab === 'crisis' && (
+          <CrisisManagementView
+            incidents={crisisIncidents}
+            onAddIncident={handleAddCrisisIncident}
+            onUpdateIncident={handleUpdateCrisisIncident}
+            onDeleteIncident={handleDeleteCrisisIncident}
+            currentUser={currentUser}
           />
         )}
 

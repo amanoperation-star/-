@@ -157,6 +157,13 @@ export const ALL_PERMISSIONS: PermissionItem[] = [
     iconName: 'file',
   },
   {
+    id: 'page.crisis_center',
+    name: 'مركز إدارة الأزمات (Crisis Management Center)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'إظهار قسم Crisis Management Center لتسجيل الأزمات والأعطال الكبرى واستخراجها من الصور تلقائياً',
+    iconName: 'file',
+  },
+  {
     id: 'page.knowledge_base',
     name: 'قاعدة المعرفة والحلول (Knowledge Base)',
     category: 'عناصر الصفحة والواجهة',
@@ -238,6 +245,7 @@ export const getDefaultPermissionsForRole = (role: UserRole): string[] => {
         'page.dashboard',
         'page.sections_hub',
         'page.cab_board',
+        'page.crisis_center',
         'page.knowledge_base',
         'ui.stats_cards',
         'ui.timer_widget',

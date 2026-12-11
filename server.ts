@@ -52,6 +52,7 @@ let state: {
   externalVendors: any[];
   slaSettings: any;
   cabActivities: any[];
+  crisisIncidents: any[];
   managedIssues: any[];
   savedPresentations: any[];
   supabaseConfig: any;
@@ -70,6 +71,7 @@ let state: {
   externalVendors: [],
   slaSettings: null,
   cabActivities: [],
+  crisisIncidents: [],
   managedIssues: [],
   savedPresentations: [],
   supabaseConfig: DEFAULT_SUPABASE_CONFIG,
@@ -240,6 +242,12 @@ const loadDatabase = () => {
   }
   if (!Array.isArray(state.notifications)) {
     state.notifications = [];
+  }
+  if (!Array.isArray(state.cabActivities)) {
+    state.cabActivities = [];
+  }
+  if (!Array.isArray(state.crisisIncidents)) {
+    state.crisisIncidents = [];
   }
   if (!Array.isArray(state.managedIssues)) {
     state.managedIssues = [];
@@ -1008,6 +1016,9 @@ app.post('/api/init-seed', (req, res) => {
     if (Array.isArray(initialData.cabActivities) && initialData.cabActivities.length > 0) {
       state.cabActivities = initialData.cabActivities;
     }
+    if (Array.isArray(initialData.crisisIncidents) && initialData.crisisIncidents.length > 0) {
+      state.crisisIncidents = initialData.crisisIncidents;
+    }
     if (Array.isArray(initialData.managedIssues) && initialData.managedIssues.length > 0) {
       state.managedIssues = initialData.managedIssues;
     }
@@ -1024,6 +1035,10 @@ app.post('/api/init-seed', (req, res) => {
     let changed = false;
     if ((!state.cabActivities || state.cabActivities.length === 0) && Array.isArray(initialData.cabActivities) && initialData.cabActivities.length > 0) {
       state.cabActivities = initialData.cabActivities;
+      changed = true;
+    }
+    if ((!state.crisisIncidents || state.crisisIncidents.length === 0) && Array.isArray(initialData.crisisIncidents) && initialData.crisisIncidents.length > 0) {
+      state.crisisIncidents = initialData.crisisIncidents;
       changed = true;
     }
     if ((!state.managedIssues || state.managedIssues.length === 0) && Array.isArray(initialData.managedIssues) && initialData.managedIssues.length > 0) {
@@ -1479,6 +1494,10 @@ app.post('/api/sync-all', (req, res) => {
     }
   }
 
+  if (Array.isArray(payload.crisisIncidents)) {
+    state.crisisIncidents = payload.crisisIncidents;
+  }
+
   if (Array.isArray(payload.managedIssues)) {
     state.managedIssues = payload.managedIssues;
   }
@@ -1843,6 +1862,156 @@ Do not invent people or dates not present in the image.`;
     const statusCode = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
     res.status(statusCode).json({
       error: err?.message || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات الـ CAB.',
+    });
+  }
+});
+
+// API: Extract Crisis Incident fields from uploaded screenshot/image using Gemini Vision
+app.post('/api/crisis/extract-from-image', async (req, res) => {
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { imageBase64, mimeType } = req.body || {};
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      res.status(400).json({ error: 'يرجى إرفاق صورة صالحة للاستخراج (imageBase64 مطلوب).' });
+      return;
+    }
+
+    let resolvedMime = typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/png';
+    let cleanBase64 = imageBase64.trim();
+    const dataUrlMatch = cleanBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+    if (dataUrlMatch) {
+      resolvedMime = dataUrlMatch[1];
+      cleanBase64 = dataUrlMatch[2];
+    }
+
+    if (!cleanBase64 || cleanBase64.length < 32) {
+      res.status(400).json({ error: 'بيانات الصورة غير صالحة أو فارغة.' });
+      return;
+    }
+
+    const systemInstruction = `You are a Crisis Management / Tech-IM incident extraction specialist. Extract structured Crisis Management incident records from the provided screenshot (WhatsApp alert, Teams message, email, or ticket in English or Arabic).
+
+Extraction rules:
+- Extract every incident report visible in the image into the "incidents" array (typically 1).
+- Map each labeled field accurately into its corresponding JSON property:
+  - "sender": Value after "Sender:" (e.g. "Tech-IM \\ Severity 3 Yellow \\ Green."). Preserve backslashes and severity wording cleanly.
+  - "systemAffected": Value after "System Affected:" (e.g. "E-Payment", trimming trailing punctuation like a lone period).
+  - "startTime": Value after "Start Time:" (e.g. "10/12/2026 03:10 AM", trimming trailing lone period).
+  - "closureTime": Value after "Closure Time:" (e.g. "10/12/2026 03:40 AM", trimming trailing lone period; empty string "" if still open / not present).
+  - "impact": Value after "Impact:" (e.g. "Middle Egypt Electricity Prepaid.").
+  - "description": Full value after "Description:". IMPORTANT: If the description wraps onto multiple lines before "Root cause:" / "Owner:", merge all wrapped lines into one clean sentence separated by a space (e.g. "Customers are facing issues while trying to recharge their Electricity cards.").
+  - "rootCause": Value after "Root cause:" or "Root Cause:" (e.g. "Due to an issue from biller side.").
+  - "owner": Value after "Owner:" (e.g. "Sahl", trimming trailing lone period).
+  - "status": Value after "Status:" (e.g. "Closed", "Open", "Investigating", "Monitoring", trimming trailing lone period).
+- Do NOT invent values that do not appear in the image; use empty string "" for any missing field.`;
+
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        incidents: {
+          type: Type.ARRAY,
+          description: 'Extracted crisis incident records from the screenshot.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              sender: { type: Type.STRING },
+              systemAffected: { type: Type.STRING },
+              startTime: { type: Type.STRING },
+              closureTime: { type: Type.STRING },
+              impact: { type: Type.STRING },
+              description: { type: Type.STRING },
+              rootCause: { type: Type.STRING },
+              owner: { type: Type.STRING },
+              status: { type: Type.STRING },
+            },
+            required: ['sender', 'systemAffected', 'startTime', 'impact', 'description', 'status'],
+          },
+        },
+      },
+      required: ['incidents'],
+    };
+
+    const callGeminiWithRetry = async () => {
+      const delays = [0, 800, 1800];
+      let lastErr: any = null;
+      for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (delays[attempt] > 0) {
+          await new Promise((r) => setTimeout(r, delays[attempt]));
+        }
+        try {
+          return await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: resolvedMime,
+                    data: cleanBase64,
+                  },
+                },
+                {
+                  text: 'Extract all Crisis Incident fields (Sender, System Affected, Start Time, Closure Time, Impact, Description, Root cause, Owner, Status) from this screenshot into structured JSON.',
+                },
+              ],
+            },
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema,
+            },
+          });
+        } catch (err: any) {
+          lastErr = err;
+          const status = err?.status || err?.code;
+          if (status && Number(status) < 500 && Number(status) !== 429) {
+            throw err;
+          }
+        }
+      }
+      throw lastErr;
+    };
+
+    const response = await callGeminiWithRetry();
+    const rawText = (response.text || '{}').trim();
+    const parsed = JSON.parse(rawText);
+    const extractedList = Array.isArray(parsed?.incidents) ? parsed.incidents : [];
+
+    if (extractedList.length === 0) {
+      res.status(422).json({
+        error: 'لم يتم العثور على بيانات أزمة واضحة داخل الصورة. تأكد من وضوح النص في الصورة.',
+      });
+      return;
+    }
+
+    const stripSingleTrailingPeriod = (val: string) =>
+      val.trim().replace(/\.+$/, '').trim();
+
+    const normalized = extractedList.map((item: any) => ({
+      sender: String(item.sender || '').trim(),
+      systemAffected: stripSingleTrailingPeriod(String(item.systemAffected || '')),
+      startTime: stripSingleTrailingPeriod(String(item.startTime || '')),
+      closureTime: stripSingleTrailingPeriod(String(item.closureTime || '')),
+      impact: String(item.impact || '').trim(),
+      description: String(item.description || '').replace(/\s+/g, ' ').trim(),
+      rootCause: String(item.rootCause || '').replace(/\s+/g, ' ').trim(),
+      owner: stripSingleTrailingPeriod(String(item.owner || '')),
+      status: stripSingleTrailingPeriod(String(item.status || 'Open')) || 'Open',
+    }));
+
+    res.json({ status: 'ok', incidents: normalized });
+  } catch (err: any) {
+    console.error('[Crisis-Image-Extract] Error:', err?.message || err);
+    const statusCode = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+    res.status(statusCode).json({
+      error: err?.message || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات الأزمة.',
     });
   }
 });

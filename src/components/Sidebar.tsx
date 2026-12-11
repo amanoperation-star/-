@@ -29,21 +29,22 @@ import {
   FolderKanban,
   Presentation
 } from 'lucide-react';
-import { AppUser, Issue, CabBusinessActivity, GeneralSettings } from '../types';
+import { AppUser, Issue, CabBusinessActivity, CrisisIncident, GeneralSettings } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
 import { hasPermission } from '../utils/permissions';
 import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
 
 export interface SidebarProps {
-  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   currentUser: AppUser;
   users: AppUser[];
   onSwitchUser: (user: AppUser) => void;
   onLogout?: () => void;
   issues: Issue[];
   cabActivities?: CabBusinessActivity[];
+  crisisIncidents?: CrisisIncident[];
   breachedCount: number;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -63,7 +64,7 @@ export interface SidebarProps {
 }
 
 interface NavItemDef {
-  id: 'home' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
+  id: 'home' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
   title: string;
   subtitle: string;
   icon: any;
@@ -83,6 +84,7 @@ const getGroupForTab = (tab: SidebarProps['currentTab']): SidebarGroupId => {
       return 'core';
     case 'issues':
     case 'issue-mgmt':
+    case 'crisis':
     case 'presentations':
     case 'customer':
     case 'cab':
@@ -107,6 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogout,
   issues = [],
   cabActivities = [],
+  crisisIncidents = [],
   breachedCount = 0,
   isCollapsed,
   onToggleCollapse,
@@ -143,6 +146,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const pendingCabCount = cabActivities.filter(
     (a) => a.status === 'Pending Approval' || a.status === 'Draft'
   ).length;
+
+  const openCrisisCount = crisisIncidents.filter((c) => {
+    const s = (c.status || '').toLowerCase();
+    return s !== 'closed' && s !== 'resolved';
+  }).length;
 
   const navGroups: {
     id: SidebarGroupId;
@@ -219,6 +227,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: pendingCabCount > 0 ? pendingCabCount : null,
           badgeType: 'default',
           permission: 'page.cab_board',
+        },
+        {
+          id: 'crisis',
+          title: 'Crisis Management Center',
+          subtitle: language === 'en' ? 'Major outages & image OCR import' : 'مركز إدارة الأزمات واستيراد الصور',
+          icon: ShieldAlert,
+          color: 'rose',
+          activeColorClass: 'bg-rose-600 text-white shadow-md shadow-rose-600/30',
+          badge: openCrisisCount > 0 ? openCrisisCount : null,
+          badgeType: 'danger',
+          permission: 'page.crisis_center',
         },
       ],
     },

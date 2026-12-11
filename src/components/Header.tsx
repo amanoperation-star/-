@@ -60,11 +60,11 @@ import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
 
 interface HeaderProps {
-  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   onGoBack?: () => void;
   canGoBack?: boolean;
-  previousTab?: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'analytics' | 'issue-mgmt' | 'presentations';
+  previousTab?: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
   currentUser: AppUser;
   users: AppUser[];
   issues?: Issue[];
@@ -105,7 +105,7 @@ interface HeaderProps {
 }
 
 interface SectionDefinition {
-  id: 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'analytics' | 'admin';
+  id: 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'analytics' | 'admin';
   title: string;
   shortTitle: string;
   subtitle: string;
@@ -191,6 +191,20 @@ const SYSTEM_SECTIONS: SectionDefinition[] = [
     iconColor: 'text-cyan-500 dark:text-cyan-400',
     description: 'جدولة فترات التوقف المخططة، دراسة أثر التعديلات التقنية، وتنسيق أنشطة الفرق الهندسية.',
     features: ['جدولة فترات التوقف', 'تقييم المخاطر التقنية', 'سجل الموافقات والأنشطة']
+  },
+  {
+    id: 'crisis',
+    title: 'مركز إدارة الأزمات (Crisis Center)',
+    shortTitle: 'Crisis Center',
+    subtitle: 'رصد الأعطال الكبرى واستيراد الحقول من الصور تلقائياً',
+    category: 'operations',
+    categoryLabel: 'العمليات والتشغيل الميداني',
+    icon: ShieldAlert,
+    color: 'rose',
+    activeBg: 'bg-rose-600 text-white shadow-md shadow-rose-600/30 ring-2 ring-rose-400/30',
+    iconColor: 'text-rose-500 dark:text-rose-400',
+    description: 'إدارة وتوثيق الأزمات التشغيلية، الأنظمة المتأثرة، الأسباب الجذرية واستخراج البيانات من لقطات الشاشة.',
+    features: ['استخراج آلي من الصور', 'تتبع الأسباب الجذرية', 'نسخ وتصدير التقارير']
   },
   {
     id: 'analytics',
@@ -482,6 +496,7 @@ export const Header: React.FC<HeaderProps> = ({
                 sla: { ar: 'مراقبة SLA', en: 'SLA' },
                 customer: { ar: 'بوابة العملاء', en: 'Customer Portal' },
                 cab: { ar: 'مجلس التغيير CAB', en: 'CAB Board' },
+                crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Center' },
                 analytics: { ar: 'تقارير الأداء', en: 'Analytics' },
                 'issue-mgmt': { ar: 'إدارة المشاكل', en: 'Issue Mgmt' },
                 presentations: { ar: 'العروض التقديمية', en: 'Presentations' },
@@ -548,6 +563,7 @@ export const Header: React.FC<HeaderProps> = ({
               hasPermission(currentUser, 'page.issues') ||
               hasPermission(currentUser, 'page.analytics') ||
               hasPermission(currentUser, 'page.issue_mgmt') ||
+              hasPermission(currentUser, 'page.crisis_center') ||
               hasPermission(currentUser, 'page.presentations')) && (
               <div className="flex flex-wrap items-center gap-0.5 bg-sky-100/80 border border-sky-300/80 dark:bg-[#00243A]/85 dark:border-[#00B4C7]/25 p-0.5 rounded-xl max-w-full">
                 {hasPermission(currentUser, 'page.home') && (
@@ -630,6 +646,22 @@ export const Header: React.FC<HeaderProps> = ({
                   >
                     <Presentation className={`w-3.5 h-3.5 ${currentTab === 'presentations' ? 'text-white dark:text-slate-950' : 'text-sky-600 dark:text-[#00AEC7]'}`} />
                     <span className="font-bold">{language === 'en' ? 'Presentations' : 'العروض التقديمية'}</span>
+                  </button>
+                )}
+
+                {hasPermission(currentUser, 'page.crisis_center') && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('crisis')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
+                      currentTab === 'crisis'
+                        ? 'bg-rose-600 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-rose-700 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
+                    }`}
+                    title="Crisis Management Center"
+                  >
+                    <ShieldAlert className={`w-3.5 h-3.5 ${currentTab === 'crisis' ? 'text-white' : 'text-rose-600 dark:text-rose-400'}`} />
+                    <span className="font-bold">Crisis Center</span>
                   </button>
                 )}
               </div>
@@ -1217,6 +1249,22 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               )}
 
+              {/* 5b. Crisis Management Center */}
+              {hasPermission(currentUser, 'page.crisis_center') && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('crisis')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
+                    currentTab === 'crisis'
+                      ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30 ring-1 ring-rose-400/40'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
+                  }`}
+                >
+                  <ShieldAlert className={`w-3.5 h-3.5 ${currentTab === 'crisis' ? 'text-white' : 'text-rose-500 dark:text-rose-400'}`} />
+                  <span className="whitespace-nowrap">Crisis Management Center</span>
+                </button>
+              )}
+
               {/* Vertical Separator Divider */}
               {(hasPermission(currentUser, 'page.analytics') || currentUser.role === 'Admin') && (
                 <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-1 shrink-0" />
@@ -1279,6 +1327,7 @@ export const Header: React.FC<HeaderProps> = ({
                       hasPermission(currentUser, 'page.sla'),
                       hasPermission(currentUser, 'page.customer'),
                       hasPermission(currentUser, 'page.cab_board'),
+                      hasPermission(currentUser, 'page.crisis_center'),
                       currentUser.role === 'Admin',
                     ].filter(Boolean).length}{' '}
                     أقسام
@@ -1552,6 +1601,16 @@ export const Header: React.FC<HeaderProps> = ({
                   iconBoxStyle: 'bg-sky-100 border-sky-300 text-sky-700 dark:bg-[#0f2938] dark:border-cyan-700/50 dark:text-cyan-400',
                   icon: Layers,
                   permission: 'page.cab_board',
+                  adminOnly: false,
+                },
+                {
+                  id: 'crisis' as const,
+                  title: 'Crisis Management Center',
+                  badgeText: 'إدارة الأزمات',
+                  badgeStyle: 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-[#3b1515] dark:border-rose-800/60 dark:text-rose-300',
+                  iconBoxStyle: 'bg-rose-100 border-rose-200 text-rose-600 dark:bg-[#3b1515] dark:border-rose-700/50 dark:text-rose-400',
+                  icon: ShieldAlert,
+                  permission: 'page.crisis_center',
                   adminOnly: false,
                 },
                 {

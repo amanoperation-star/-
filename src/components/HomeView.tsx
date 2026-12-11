@@ -13,6 +13,7 @@ import {
   Layers,
   LayoutDashboard,
   ShieldCheck,
+  ShieldAlert,
   Lock,
 } from 'lucide-react';
 import { WelcomeHeroBanner } from './WelcomeHeroBanner';
@@ -28,6 +29,7 @@ type HomeModuleTab =
   | 'customer'
   | 'admin'
   | 'cab'
+  | 'crisis'
   | 'analytics'
   | 'issue-mgmt'
   | 'presentations';
@@ -46,6 +48,7 @@ interface HomeViewProps {
   onOpenNewTicketModal?: () => void;
   onlineCount?: number;
   managedIssuesCount?: number;
+  crisisIncidentsCount?: number;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -60,6 +63,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onNavigateToTab,
   onlineCount = 1,
   managedIssuesCount = 0,
+  crisisIncidentsCount = 0,
 }) => {
   const { language, direction } = useLanguage();
   const isEn = language === 'en';
@@ -84,6 +88,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const canSla = hasPermission(currentUser, 'page.sla');
   const canCustomer = hasPermission(currentUser, 'page.customer');
   const canCab = hasPermission(currentUser, 'page.cab_board');
+  const canCrisis = hasPermission(currentUser, 'page.crisis_center');
   const canDashboard = hasPermission(currentUser, 'page.dashboard');
   const canAdmin = currentUser?.role === 'Admin';
 
@@ -199,6 +204,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       iconBg: 'bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 border-teal-100 dark:border-teal-500/30',
       hoverBorder: 'hover:border-teal-500/50 dark:hover:border-teal-400/55',
       accentText: 'group-hover:text-teal-600 dark:group-hover:text-teal-400',
+    },
+    {
+      id: 'crisis' as const,
+      visible: canCrisis,
+      title: 'Crisis Management Center',
+      desc: isEn
+        ? 'Track major incidents, root causes, owners, and auto-extract data from alert screenshots.'
+        : 'مركز إدارة الأزمات، توثيق الأنظمة المتأثرة والسبب الجذري، واستخراج البيانات من الصور تلقائياً.',
+      stat: isEn ? `${crisisIncidentsCount} Crises` : `${crisisIncidentsCount} أزمات`,
+      icon: ShieldAlert,
+      iconBg: 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-500/30',
+      hoverBorder: 'hover:border-rose-500/50 dark:hover:border-rose-400/55',
+      accentText: 'group-hover:text-rose-600 dark:group-hover:text-rose-400',
     },
     {
       id: 'dashboard' as const,

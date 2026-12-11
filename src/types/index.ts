@@ -275,3 +275,20 @@ export interface CabBusinessActivity {
   createdAt?: string;
 }
 
+export interface CrisisIncident {
+  id: string;
+  sender: string;
+  systemAffected: string;
+  startTime: string;
+  closureTime: string;
+  impact: string;
+  description: string;
+  rootCause: string;
+  owner: string;
+  status: string;
+  severity?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  createdBy?: string;
+}
