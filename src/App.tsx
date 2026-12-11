@@ -764,6 +764,7 @@ export default function App() {
     crisisIncidentsRef.current = next;
     setCrisisIncidents(next);
     try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
+    upsertSingleCrisisToSupabase(inc);
     syncFullStateToServer({ crisisIncidents: next });
     addAuditLog('إضافة سجل أزمة (Crisis Center)', `تسجيل أزمة ${inc.id} (${inc.systemAffected})`);
     addNotification('تسجيل أزمة جديدة 🚨', `تم تسجيل الأزمة ${inc.id} (${inc.systemAffected})`, undefined, 'warning');
@@ -774,6 +775,7 @@ export default function App() {
     crisisIncidentsRef.current = next;
     setCrisisIncidents(next);
     try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
+    upsertSingleCrisisToSupabase(inc);
     syncFullStateToServer({ crisisIncidents: next });
     addAuditLog('تحديث سجل أزمة', `تحديث بيانات الأزمة ${inc.id} (${inc.status})`);
     addNotification('تحديث سجل أزمة 🔄', `تم تحديث حالة الأزمة ${inc.id} إلى (${inc.status})`, undefined, 'info');
@@ -784,6 +786,7 @@ export default function App() {
     crisisIncidentsRef.current = next;
     setCrisisIncidents(next);
     try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
+    deleteSingleCrisisFromSupabase(id);
     syncFullStateToServer({ crisisIncidents: next });
     addAuditLog('حذف سجل أزمة', `تم حذف الأزمة ${id} من مركز إدارة الأزمات`);
     addNotification('حذف سجل أزمة 🗑️', `تم حذف الأزمة ${id}`, undefined, 'warning');
@@ -1576,6 +1579,26 @@ export default function App() {
     };
   };
 
+  const mapSingleRowToCrisis = (row: any): CrisisIncident => {
+    return {
+      id: row.id,
+      sender: row.sender || 'Tech-IM',
+      systemAffected: row.system_affected || row.systemAffected || 'Unknown',
+      startTime: row.start_time || row.startTime || '',
+      closureTime: row.closure_time || row.closureTime || '',
+      impact: row.impact || '',
+      description: row.description || '',
+      rootCause: row.root_cause || row.rootCause || '',
+      owner: row.owner || '',
+      status: row.status || 'Open',
+      severity: row.severity || undefined,
+      notes: row.notes || undefined,
+      createdBy: row.created_by || row.createdBy || undefined,
+      createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+      updatedAt: row.updated_at || row.updatedAt || undefined,
+    };
+  };
+
   const handleIssueRealtime = (payload: any) => {
     console.log('[Realtime Event Received - issues]:', payload);
     if (payload.eventType === 'INSERT' && payload.new) {
@@ -1670,6 +1693,25 @@ export default function App() {
     }
   };
 
+  const handleCrisisRealtime = (payload: any) => {
+    console.log('[Realtime Event Received - crisis_incidents]:', payload);
+    if (payload.eventType === 'INSERT' && payload.new) {
+      const incoming = mapSingleRowToCrisis(payload.new);
+      setCrisisIncidents((prev) => {
+        if (prev.some((item) => item.id === incoming.id)) return prev;
+        return [incoming, ...prev];
+      });
+    } else if (payload.eventType === 'UPDATE' && payload.new) {
+      const updated = mapSingleRowToCrisis(payload.new);
+      setCrisisIncidents((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } else if (payload.eventType === 'DELETE' && payload.old) {
+      const oldRow = payload.old;
+      if (oldRow && oldRow.id) {
+        setCrisisIncidents((prev) => prev.filter((item) => item.id !== oldRow.id));
+      }
+    }
+  };
+
   const handleAuditRealtime = (payload: any) => {
     console.log('[Realtime Event Received - audit_logs]:', payload);
     if (payload.eventType === 'INSERT' && payload.new) {
@@ -1743,6 +1785,11 @@ export default function App() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'cab_activities' },
         (payload) => handleCabRealtime(payload)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'crisis_incidents' },
+        (payload) => handleCrisisRealtime(payload)
       )
       .on(
         'postgres_changes',
@@ -1851,10 +1898,11 @@ export default function App() {
         const client = supabase;
 
         // Fetch direct Supabase tables in parallel
-        const [sbIssuesRes, sbUsersRes, sbCabRes, sbStoreRes] = await Promise.all([
+        const [sbIssuesRes, sbUsersRes, sbCabRes, sbCrisisRes, sbStoreRes] = await Promise.all([
           Promise.resolve(client.from('issues').select('*').order('created_at', { ascending: false })).catch(() => null),
           Promise.resolve(client.from('app_users').select('*')).catch(() => null),
           Promise.resolve(client.from('cab_activities').select('*')).catch(() => null),
+          Promise.resolve(client.from('crisis_incidents').select('*')).catch(() => null),
           Promise.resolve(client.from('system_cloud_store').select('*')).catch(() => null),
         ]);
 
@@ -1943,6 +1991,16 @@ export default function App() {
           setCabActivities(mappedCab);
           try {
             localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(mappedCab));
+          } catch {}
+        }
+
+        // 3.5 Crisis Management Incidents: prefer live Supabase if available
+        if (sbCrisisRes && Array.isArray(sbCrisisRes.data) && sbCrisisRes.data.length > 0) {
+          const mappedCrisis: CrisisIncident[] = sbCrisisRes.data.map(mapSingleRowToCrisis);
+          crisisIncidentsRef.current = mappedCrisis;
+          setCrisisIncidents(mappedCrisis);
+          try {
+            localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(mappedCrisis));
           } catch {}
         }
 
@@ -3104,6 +3162,47 @@ export default function App() {
     } catch (err) {
       if (!handleSupabaseFailure(err)) {
         console.warn('[Supabase] CAB delete note:', err);
+      }
+    }
+  };
+
+  const upsertSingleCrisisToSupabase = async (crisis: CrisisIncident) => {
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    try {
+      const payload = {
+        id: crisis.id,
+        sender: crisis.sender || 'Tech-IM',
+        system_affected: crisis.systemAffected || 'Unknown',
+        start_time: crisis.startTime || '',
+        closure_time: crisis.closureTime || '',
+        impact: crisis.impact || '',
+        description: crisis.description || '',
+        root_cause: crisis.rootCause || '',
+        owner: crisis.owner || '',
+        status: crisis.status || 'Open',
+        severity: crisis.severity || null,
+        notes: crisis.notes || null,
+        created_by: crisis.createdBy || null,
+        created_at: crisis.createdAt || new Date().toISOString(),
+        updated_at: crisis.updatedAt || new Date().toISOString(),
+      };
+      const { error } = await supabaseRef.current.from('crisis_incidents').upsert(payload, { onConflict: 'id' });
+      if (error) handleSupabaseFailure(error);
+    } catch (err) {
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] Crisis auto-upsert note:', err);
+      }
+    }
+  };
+
+  const deleteSingleCrisisFromSupabase = async (crisisId: string) => {
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    try {
+      const { error } = await supabaseRef.current.from('crisis_incidents').delete().eq('id', crisisId);
+      if (error) handleSupabaseFailure(error);
+    } catch (err) {
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] Crisis delete note:', err);
       }
     }
   };
@@ -4450,6 +4549,31 @@ export default function App() {
         }
       }
 
+      // 3.5 Upsert crisis_incidents if available
+      if (crisisIncidents && crisisIncidents.length > 0) {
+        const crisisPayload = crisisIncidents.map((c) => ({
+          id: c.id,
+          sender: c.sender || 'Tech-IM',
+          system_affected: c.systemAffected || 'Unknown',
+          start_time: c.startTime || '',
+          closure_time: c.closureTime || '',
+          impact: c.impact || '',
+          description: c.description || '',
+          root_cause: c.rootCause || '',
+          owner: c.owner || '',
+          status: c.status || 'Open',
+          severity: c.severity || null,
+          notes: c.notes || null,
+          created_by: c.createdBy || null,
+          created_at: c.createdAt || new Date().toISOString(),
+          updated_at: c.updatedAt || new Date().toISOString(),
+        }));
+        const { error: crisisError } = await client.from('crisis_incidents').upsert(crisisPayload, { onConflict: 'id' });
+        if (crisisError && !crisisError.message?.includes('does not exist')) {
+          console.warn('Crisis sync note:', crisisError);
+        }
+      }
+
       // 4. Upsert system_cloud_store (categories, tags, canned responses, settings, vendors, sla)
       const systemStorePayload = [
         { key: 'categories', data: categories, updated_at: new Date().toISOString() },
@@ -4481,11 +4605,12 @@ export default function App() {
           `• تذاكر وبلاغات: ${issues.length} تذكرة محفوظة\n` +
           `• مستخدمين وصلاحيات: ${users.length} مستخدم مع كلمات المرور\n` +
           `• أنشطة CAB لاعتماد التغيير: ${cabActivities.length} نشاط\n` +
+          `• سجلات مركز الأزمات: ${crisisIncidents.length} أزمة\n` +
           `• أقسام وقواعد توجيه: ${categories.length} قسم\n` +
           `• الوسوم والردود الجاهزة والإعدادات العامة محفوظة بالكامل.`
         );
       }
-      addAuditLog('مزامنة سحابية شاملة', `تم حفظ وتحديث ${issues.length} تذكرة و ${users.length} مستخدم و ${cabActivities.length} نشاط CAB في Supabase`);
+      addAuditLog('مزامنة سحابية شاملة', `تم حفظ وتحديث ${issues.length} تذكرة و ${users.length} مستخدم و ${cabActivities.length} نشاط CAB و ${crisisIncidents.length} سجل أزمة في Supabase`);
     } catch (e: any) {
       if (!silent) {
         alert(`تنبيه المزامنة: ${e.message || 'تأكد من إنشاء الجداول عبر كود SQL المتاح في المنظومة'}`);
@@ -4506,6 +4631,7 @@ export default function App() {
       let pulledUsers = 0;
       let pulledCats = 0;
       let pulledCab = 0;
+      let pulledCrisis = 0;
 
       // 1. Pull issues
       const { data: issuesData, error: issuesErr } = await client.from('issues').select('*');
@@ -4587,6 +4713,18 @@ export default function App() {
         pulledCab = mappedCab.length;
       }
 
+      // 3.5 Pull crisis_incidents
+      const { data: crisisData, error: crisisErr } = await client.from('crisis_incidents').select('*');
+      if (!crisisErr && crisisData && crisisData.length > 0) {
+        const mappedCrisis: CrisisIncident[] = crisisData.map(mapSingleRowToCrisis);
+        crisisIncidentsRef.current = mappedCrisis;
+        setCrisisIncidents(mappedCrisis);
+        try {
+          localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(mappedCrisis));
+        } catch {}
+        pulledCrisis = mappedCrisis.length;
+      }
+
       // 4. Pull system_cloud_store
       const { data: storeData, error: storeErr } = await client.from('system_cloud_store').select('*');
       if (!storeErr && storeData) {
@@ -4628,7 +4766,7 @@ export default function App() {
         lastSync: new Date().toLocaleTimeString('ar-EG'),
       }));
 
-      addAuditLog('استيراد سحابي شامل', `تم استيراد ${pulledIssues} تذكرة و ${pulledUsers} مستخدم و ${pulledCab} نشاط CAB من Supabase`);
+      addAuditLog('استيراد سحابي شامل', `تم استيراد ${pulledIssues} تذكرة و ${pulledUsers} مستخدم و ${pulledCab} نشاط CAB و ${pulledCrisis} سجل أزمة من Supabase`);
     } catch (e: any) {
       console.warn('Pull cloud error:', e);
     }
@@ -4639,6 +4777,7 @@ export default function App() {
     issues?: Issue[];
     users?: AppUser[];
     cabActivities?: CabBusinessActivity[];
+    crisisIncidents?: CrisisIncident[];
     categories?: CategoryRule[];
     generalSettings?: GeneralSettings;
   }) => {
@@ -4660,6 +4799,13 @@ export default function App() {
         localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(importedData.cabActivities));
       } catch {}
     }
+    if (Array.isArray(importedData.crisisIncidents)) {
+      crisisIncidentsRef.current = importedData.crisisIncidents;
+      setCrisisIncidents(importedData.crisisIncidents);
+      try {
+        localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(importedData.crisisIncidents));
+      } catch {}
+    }
     if (Array.isArray(importedData.categories) && importedData.categories.length > 0) {
       setCategories(importedData.categories);
       try {
@@ -4673,10 +4819,10 @@ export default function App() {
         localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(normalized));
       } catch {}
     }
-    addAuditLog('استيراد بيانات السحابة', `تم استيراد وتطبيق ${importedData.issues?.length || 0} تذكرة و ${importedData.users?.length || 0} مستخدم من Supabase`);
+    addAuditLog('استيراد بيانات السحابة', `تم استيراد وتطبيق ${importedData.issues?.length || 0} تذكرة و ${importedData.users?.length || 0} مستخدم و ${importedData.crisisIncidents?.length || 0} أزمة من Supabase`);
     addNotification(
       'استيراد بيانات السحابة ☁️',
-      `تم استيراد وتطبيق ${importedData.issues?.length || 0} تذكرة و ${importedData.users?.length || 0} مستخدم من Supabase`,
+      `تم استيراد وتطبيق ${importedData.issues?.length || 0} تذكرة و ${importedData.users?.length || 0} مستخدم و ${importedData.crisisIncidents?.length || 0} أزمة من Supabase`,
       undefined,
       'success'
     );
@@ -4788,6 +4934,8 @@ export default function App() {
         saveDeletedIssueIds(deletedIssueIdsRef.current);
         setIssues([]);
         setCabActivities([]);
+        crisisIncidentsRef.current = [];
+        setCrisisIncidents([]);
         setLiveToast(null);
         setDetailIssue(null);
         setShowDetailsModal(false);
@@ -4795,6 +4943,7 @@ export default function App() {
         try {
           localStorage.setItem(STORAGE_KEY + '_ISSUES', '[]');
           localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', '[]');
+          localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', '[]');
           localStorage.setItem(STORAGE_KEY + '_DELETED_ISSUE_IDS', '[]');
         } catch (e) {}
       }
@@ -4869,6 +5018,7 @@ export default function App() {
               const { error } = await client.from('issues').delete().neq('id', 'dummy_clean_id_zero');
               if (!error || !handleSupabaseFailure(error)) {
                 try { await client.from('cab_activities').delete().neq('id', 'dummy_clean_id_zero'); } catch {}
+                try { await client.from('crisis_incidents').delete().neq('id', 'dummy_clean_id_zero'); } catch {}
                 try { await client.from('system_store').upsert({ key: 'deleted_issue_ids', value: [] }); } catch {}
               }
             }
@@ -5674,6 +5824,7 @@ export default function App() {
             onDeleteExternalVendor={handleDeleteExternalVendor}
             onNavigateToSla={() => setCurrentTab('sla')}
             cabActivities={cabActivities}
+            crisisIncidents={crisisIncidents}
           />
         )}
       </main>
@@ -5809,6 +5960,7 @@ export default function App() {
           issuesCount: issues.length,
           usersCount: users.length,
           cabCount: cabActivities?.length || 0,
+          crisisCount: crisisIncidents?.length || 0,
           categoriesCount: categories.length,
         }}
         onImportComplete={handleImportCloudData}

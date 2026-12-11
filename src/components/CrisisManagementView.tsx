@@ -289,20 +289,51 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
         const dataUrl = await readFileAsDataUrl(file);
         setImagePreviewUrl(dataUrl);
 
-        const resp = await fetch('/api/crisis/extract-from-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: dataUrl,
-            mimeType: file.type || 'image/png',
-          }),
+        const payloadBody = JSON.stringify({
+          imageBase64: dataUrl,
+          mimeType: file.type || 'image/png',
         });
 
-        const result = await resp.json().catch(() => ({}));
-        if (!resp.ok) {
+        let resp: Response | null = null;
+        let rawBody = '';
+        let result: any = {};
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) {
+            await new Promise((r) => setTimeout(r, 1200 * attempt));
+          }
+          try {
+            resp = await fetch('/api/crisis/extract-from-image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: payloadBody,
+            });
+            rawBody = await resp.text();
+            try {
+              result = rawBody ? JSON.parse(rawBody) : {};
+            } catch {
+              result = {};
+            }
+            if (resp.ok) break;
+            if (![502, 503, 504].includes(resp.status)) break;
+          } catch (netErr: any) {
+            if (attempt === 2) {
+              throw new Error(
+                isEn
+                  ? `Network error contacting server: ${netErr?.message || 'Connection failed'}`
+                  : `تعذر الاتصال بالخادم لاستخراج الصورة (${netErr?.message || 'يرجى إعادة المحاولة'}).`
+              );
+            }
+          }
+        }
+
+        if (!resp || !resp.ok) {
+          const statusInfo = resp ? `HTTP ${resp.status}` : 'No response';
           throw new Error(
             result?.error ||
-              (isEn ? 'Could not extract crisis fields from the image.' : 'تعذر استخراج بيانات الأزمة من الصورة.')
+              (isEn
+                ? `Could not extract crisis fields from the image (${statusInfo}).`
+                : `تعذر استخراج بيانات الأزمة من الصورة (${statusInfo}). يرجى إعادة المحاولة.`)
           );
         }
 

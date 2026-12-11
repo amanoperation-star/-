@@ -64,14 +64,33 @@ CREATE TABLE IF NOT EXISTS public.cab_activities (
   created_at TEXT DEFAULT NOW()::TEXT
 );
 
--- 4. جدول متجر النظام السحابي الشامل (system_cloud_store: الأقسام، الإعدادات، الوسوم)
+-- 4. جدول مركز إدارة الأزمات والأعطال الكبرى (crisis_incidents)
+CREATE TABLE IF NOT EXISTS public.crisis_incidents (
+  id TEXT PRIMARY KEY,
+  sender TEXT,
+  system_affected TEXT NOT NULL,
+  start_time TEXT,
+  closure_time TEXT,
+  impact TEXT,
+  description TEXT,
+  root_cause TEXT,
+  owner TEXT,
+  status TEXT DEFAULT 'Open',
+  severity TEXT,
+  notes TEXT,
+  created_by TEXT,
+  created_at TEXT DEFAULT NOW()::TEXT,
+  updated_at TEXT DEFAULT NOW()::TEXT
+);
+
+-- 5. جدول متجر النظام السحابي الشامل (system_cloud_store: الأقسام، الإعدادات، الوسوم)
 CREATE TABLE IF NOT EXISTS public.system_cloud_store (
   key TEXT PRIMARY KEY,
   data JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- 5. جدول سجلات التدقيق والمراجعة (audit_logs)
+-- 6. جدول سجلات التدقيق والمراجعة (audit_logs)
 CREATE TABLE IF NOT EXISTS public.audit_logs (
   id TEXT PRIMARY KEY,
   timestamp TEXT DEFAULT NOW()::TEXT,
@@ -88,6 +107,7 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
 ALTER TABLE public.issues ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cab_activities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.crisis_incidents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.system_cloud_store ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
@@ -95,6 +115,7 @@ ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow public full access on issues" ON public.issues;
 DROP POLICY IF EXISTS "Allow public full access on app_users" ON public.app_users;
 DROP POLICY IF EXISTS "Allow public full access on cab_activities" ON public.cab_activities;
+DROP POLICY IF EXISTS "Allow public full access on crisis_incidents" ON public.crisis_incidents;
 DROP POLICY IF EXISTS "Allow public full access on system_cloud_store" ON public.system_cloud_store;
 DROP POLICY IF EXISTS "Allow public full access on audit_logs" ON public.audit_logs;
 
@@ -102,6 +123,7 @@ DROP POLICY IF EXISTS "Allow public full access on audit_logs" ON public.audit_l
 CREATE POLICY "Allow public full access on issues" ON public.issues FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on app_users" ON public.app_users FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on cab_activities" ON public.cab_activities FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public full access on crisis_incidents" ON public.crisis_incidents FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on system_cloud_store" ON public.system_cloud_store FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR ALL USING (true) WITH CHECK (true);
 
@@ -114,3 +136,5 @@ CREATE INDEX IF NOT EXISTS idx_issues_assigned ON public.issues(assigned);
 CREATE INDEX IF NOT EXISTS idx_issues_priority ON public.issues(priority);
 CREATE INDEX IF NOT EXISTS idx_app_users_role ON public.app_users(role);
 CREATE INDEX IF NOT EXISTS idx_cab_status ON public.cab_activities(status);
+CREATE INDEX IF NOT EXISTS idx_crisis_status ON public.crisis_incidents(status);
+CREATE INDEX IF NOT EXISTS idx_crisis_system ON public.crisis_incidents(system_affected);

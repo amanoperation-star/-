@@ -55,7 +55,7 @@ import {
   BarChart3,
   Edit3,
 } from 'lucide-react';
-import { AppUser, CategoryRule, SoundSettings, SupabaseConfig, AuditLog, Issue, Priority, GeneralSettings, SystemBackupData, ExternalVendor, CabBusinessActivity } from '../types';
+import { AppUser, CategoryRule, SoundSettings, SupabaseConfig, AuditLog, Issue, Priority, GeneralSettings, SystemBackupData, ExternalVendor, CabBusinessActivity, CrisisIncident } from '../types';
 import { SyncConnectionStatus, ActiveUserPresence } from '../utils/realtimeSync';
 import { exportTicketsToCSV, exportTicketsToJSON } from '../utils/export';
 import { ALL_PERMISSIONS, getDefaultPermissionsForRole } from '../utils/permissions';
@@ -119,6 +119,7 @@ interface AdminViewProps {
   onDeleteExternalVendor?: (id: string) => void;
   onNavigateToSla?: () => void;
   cabActivities?: CabBusinessActivity[];
+  crisisIncidents?: CrisisIncident[];
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -168,6 +169,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onDeleteExternalVendor,
   onNavigateToSla,
   cabActivities = [],
+  crisisIncidents = [],
   onImportCloudData,
 }) => {
   const [adminTab, setAdminTab] = useState<'general' | 'backup' | 'users' | 'login_history' | 'tags' | 'audio' | 'reports' | 'categories' | 'canned' | 'supabase' | 'csat' | 'audit' | 'vendors' | 'sla_page' | 'attachments' | 'analytics' | 'table_editor'>(
@@ -2148,6 +2150,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </div>
 
                   <div className="bg-white dark:bg-slate-800 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block">مركز إدارة الأزمات</span>
+                    <strong className="text-sm text-rose-600 dark:text-rose-400 block font-mono mt-0.5">{crisisIncidents.length} أزمة</strong>
+                    <span className="text-[9px] text-slate-400">جدول crisis_incidents</span>
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-800 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80">
                     <span className="text-[10px] text-slate-500 dark:text-slate-400 block">الأقسام وقواعد SLA</span>
                     <strong className="text-sm text-amber-600 dark:text-amber-400 block font-mono mt-0.5">{categories.length} قسم</strong>
                     <span className="text-[9px] text-slate-400">متجر السحابة</span>
@@ -2175,7 +2183,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </span>
                     </h5>
                     <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 font-medium leading-relaxed">
-                      اضغط هنا لفتح نافذة فحص واسترجاع كل ما هو مسجل في السحابة (التذاكر، المستخدمين، أنشطة CAB، الإعدادات) وتطبيقها فوراً لجهازك.
+                      اضغط هنا لفتح نافذة فحص واسترجاع كل ما هو مسجل في السحابة (التذاكر، المستخدمين، أنشطة CAB، مركز الأزمات، الإعدادات) وتطبيقها فوراً لجهازك.
                     </p>
                   </div>
                 </div>
@@ -2366,23 +2374,49 @@ create table if not exists cab_activities (
   created_at text default now()::text
 );
 
--- 4. جدول متجر النظام السحابي الشامل (system_cloud_store: الأقسام، الإعدادات، الوسوم)
-create table if not exists system_cloud_store (
+-- 4. جدول مركز إدارة الأزمات والأعطال الكبرى (crisis_incidents)
+create table if not exists public.crisis_incidents (
+  id text primary key,
+  sender text,
+  system_affected text not null,
+  start_time text,
+  closure_time text,
+  impact text,
+  description text,
+  root_cause text,
+  owner text,
+  status text default 'Open',
+  severity text,
+  notes text,
+  created_by text,
+  created_at text default now()::text,
+  updated_at text default now()::text
+);
+
+-- 5. جدول متجر النظام السحابي الشامل (system_cloud_store: الأقسام، الإعدادات، الوسوم)
+create table if not exists public.system_cloud_store (
   key text primary key,
   data jsonb,
   updated_at timestamp with time zone default now()
 );
 
--- 5. تفعيل سياسات الأمان RLS والسماح بالقراءة والكتابة
-alter table issues enable row level security;
-alter table app_users enable row level security;
-alter table cab_activities enable row level security;
-alter table system_cloud_store enable row level security;
+-- 6. تفعيل سياسات الأمان RLS والسماح بالقراءة والكتابة
+alter table public.issues enable row level security;
+alter table public.app_users enable row level security;
+alter table public.cab_activities enable row level security;
+alter table public.crisis_incidents enable row level security;
+alter table public.system_cloud_store enable row level security;
 
-create policy "Allow all on issues" on issues for all using (true) with check (true);
-create policy "Allow all on app_users" on app_users for all using (true) with check (true);
-create policy "Allow all on cab_activities" on cab_activities for all using (true) with check (true);
-create policy "Allow all on system_cloud_store" on system_cloud_store for all using (true) with check (true);`;
+drop policy if exists "Allow public full access on crisis_incidents" on public.crisis_incidents;
+
+create policy "Allow all on issues" on public.issues for all using (true) with check (true);
+create policy "Allow all on app_users" on public.app_users for all using (true) with check (true);
+create policy "Allow all on cab_activities" on public.cab_activities for all using (true) with check (true);
+create policy "Allow public full access on crisis_incidents" on public.crisis_incidents for all using (true) with check (true);
+create policy "Allow all on system_cloud_store" on public.system_cloud_store for all using (true) with check (true);
+
+create index if not exists idx_crisis_status on public.crisis_incidents(status);
+create index if not exists idx_crisis_system on public.crisis_incidents(system_affected);`;
                         navigator.clipboard.writeText(sqlCode);
                         setCopiedSql(true);
                         setTimeout(() => setCopiedSql(false), 2500);
@@ -2463,23 +2497,49 @@ create table if not exists cab_activities (
   created_at text default now()::text
 );
 
--- 4. متجر النظام السحابي الشامل
-create table if not exists system_cloud_store (
+-- 4. جدول مركز إدارة الأزمات والأعطال الكبرى (crisis_incidents)
+create table if not exists public.crisis_incidents (
+  id text primary key,
+  sender text,
+  system_affected text not null,
+  start_time text,
+  closure_time text,
+  impact text,
+  description text,
+  root_cause text,
+  owner text,
+  status text default 'Open',
+  severity text,
+  notes text,
+  created_by text,
+  created_at text default now()::text,
+  updated_at text default now()::text
+);
+
+-- 5. متجر النظام السحابي الشامل
+create table if not exists public.system_cloud_store (
   key text primary key,
   data jsonb,
   updated_at timestamp with time zone default now()
 );
 
--- 5. تفعيل سياسات الوصول
-alter table issues enable row level security;
-alter table app_users enable row level security;
-alter table cab_activities enable row level security;
-alter table system_cloud_store enable row level security;
+-- 6. تفعيل سياسات الوصول
+alter table public.issues enable row level security;
+alter table public.app_users enable row level security;
+alter table public.cab_activities enable row level security;
+alter table public.crisis_incidents enable row level security;
+alter table public.system_cloud_store enable row level security;
 
-create policy "Allow all on issues" on issues for all using (true) with check (true);
-create policy "Allow all on app_users" on app_users for all using (true) with check (true);
-create policy "Allow all on cab_activities" on cab_activities for all using (true) with check (true);
-create policy "Allow all on system_cloud_store" on system_cloud_store for all using (true) with check (true);`}
+drop policy if exists "Allow public full access on crisis_incidents" on public.crisis_incidents;
+
+create policy "Allow all on issues" on public.issues for all using (true) with check (true);
+create policy "Allow all on app_users" on public.app_users for all using (true) with check (true);
+create policy "Allow all on cab_activities" on public.cab_activities for all using (true) with check (true);
+create policy "Allow public full access on crisis_incidents" on public.crisis_incidents for all using (true) with check (true);
+create policy "Allow all on system_cloud_store" on public.system_cloud_store for all using (true) with check (true);
+
+create index if not exists idx_crisis_status on public.crisis_incidents(status);
+create index if not exists idx_crisis_system on public.crisis_incidents(system_affected);`}
                   </pre>
                   <p className="text-[11px] text-slate-400 font-normal">
                     انسخ هذا الكود والصقه في <strong>SQL Editor</strong> داخل مشروعك على Supabase ثم اضغط <strong>Run</strong> لإنشاء الجداول وحفظ كل شيء (التذاكر، المستخدمين، الأقسام، والإعدادات).
@@ -3310,6 +3370,7 @@ create policy "Allow all on system_cloud_store" on system_cloud_store for all us
           issuesCount: issues.length,
           usersCount: users.length,
           cabCount: cabActivities?.length || 0,
+          crisisCount: crisisIncidents?.length || 0,
           categoriesCount: categories.length,
         }}
         onImportComplete={(imported) => {

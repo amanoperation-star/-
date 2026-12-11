@@ -30,7 +30,7 @@ interface TableEditorTabProps {
   onSyncNow?: () => void;
 }
 
-type TableName = 'issues' | 'app_users' | 'cab_activities' | 'system_cloud_store' | 'audit_logs';
+type TableName = 'issues' | 'app_users' | 'cab_activities' | 'crisis_incidents' | 'system_cloud_store' | 'audit_logs';
 
 export const TableEditorTab: React.FC<TableEditorTabProps> = ({ supabaseConfig, onSyncNow }) => {
   const [selectedTable, setSelectedTable] = useState<TableName>('issues');
@@ -112,14 +112,33 @@ CREATE TABLE IF NOT EXISTS public.cab_activities (
   created_at TEXT DEFAULT NOW()::TEXT
 );
 
--- 4. جدول متجر النظام السحابي الشامل (system_cloud_store)
+-- 4. جدول مركز إدارة الأزمات والأعطال الكبرى (crisis_incidents)
+CREATE TABLE IF NOT EXISTS public.crisis_incidents (
+  id TEXT PRIMARY KEY,
+  sender TEXT,
+  system_affected TEXT NOT NULL,
+  start_time TEXT,
+  closure_time TEXT,
+  impact TEXT,
+  description TEXT,
+  root_cause TEXT,
+  owner TEXT,
+  status TEXT DEFAULT 'Open',
+  severity TEXT,
+  notes TEXT,
+  created_by TEXT,
+  created_at TEXT DEFAULT NOW()::TEXT,
+  updated_at TEXT DEFAULT NOW()::TEXT
+);
+
+-- 5. جدول متجر النظام السحابي الشامل (system_cloud_store)
 CREATE TABLE IF NOT EXISTS public.system_cloud_store (
   key TEXT PRIMARY KEY,
   data JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- 5. جدول سجلات التدقيق والمراجعة (audit_logs)
+-- 6. جدول سجلات التدقيق والمراجعة (audit_logs)
 CREATE TABLE IF NOT EXISTS public.audit_logs (
   id TEXT PRIMARY KEY,
   timestamp TEXT DEFAULT NOW()::TEXT,
@@ -136,20 +155,26 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
 ALTER TABLE public.issues ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cab_activities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.crisis_incidents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.system_cloud_store ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Allow public full access on issues" ON public.issues;
 DROP POLICY IF EXISTS "Allow public full access on app_users" ON public.app_users;
 DROP POLICY IF EXISTS "Allow public full access on cab_activities" ON public.cab_activities;
+DROP POLICY IF EXISTS "Allow public full access on crisis_incidents" ON public.crisis_incidents;
 DROP POLICY IF EXISTS "Allow public full access on system_cloud_store" ON public.system_cloud_store;
 DROP POLICY IF EXISTS "Allow public full access on audit_logs" ON public.audit_logs;
 
 CREATE POLICY "Allow public full access on issues" ON public.issues FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on app_users" ON public.app_users FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on cab_activities" ON public.cab_activities FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public full access on crisis_incidents" ON public.crisis_incidents FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on system_cloud_store" ON public.system_cloud_store FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR ALL USING (true) WITH CHECK (true);
+
+CREATE INDEX IF NOT EXISTS idx_crisis_status ON public.crisis_incidents(status);
+CREATE INDEX IF NOT EXISTS idx_crisis_system ON public.crisis_incidents(system_affected);
 `;
 
   // Fetch table data from Supabase
@@ -240,6 +265,7 @@ CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR 
       if (selectedTable === 'issues') return ['id', 'client', 'type', 'status', 'priority', 'assigned', 'created_at'];
       if (selectedTable === 'app_users') return ['id', 'name', 'username', 'email', 'role', 'department'];
       if (selectedTable === 'cab_activities') return ['id', 'activity_name', 'status', 'requestor', 'risk_level'];
+      if (selectedTable === 'crisis_incidents') return ['id', 'sender', 'system_affected', 'start_time', 'closure_time', 'impact', 'owner', 'status'];
       if (selectedTable === 'system_cloud_store') return ['key', 'data', 'updated_at'];
       if (selectedTable === 'audit_logs') return ['id', 'timestamp', 'user_name', 'action', 'details'];
       return ['id'];
@@ -334,11 +360,12 @@ CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-700/60 pb-4">
           {/* Tabs for Tables */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-            {(['issues', 'app_users', 'cab_activities', 'system_cloud_store', 'audit_logs'] as TableName[]).map((tab) => {
+            {(['issues', 'app_users', 'cab_activities', 'crisis_incidents', 'system_cloud_store', 'audit_logs'] as TableName[]).map((tab) => {
               const labels: Record<TableName, string> = {
                 issues: 'تذاكر البلاغات (issues)',
                 app_users: 'المستخدمين (app_users)',
                 cab_activities: 'اعتماد التغيير (cab)',
+                crisis_incidents: 'مركز الأزمات (crisis)',
                 system_cloud_store: 'متجر النظام (store)',
                 audit_logs: 'سجل التدقيق (audit)',
               };

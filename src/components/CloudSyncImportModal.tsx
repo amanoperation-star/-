@@ -18,7 +18,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
-import { Issue, AppUser, CabBusinessActivity, CategoryRule, GeneralSettings, Priority, IssueStatus } from '../types';
+import { Issue, AppUser, CabBusinessActivity, CrisisIncident, CategoryRule, GeneralSettings, Priority, IssueStatus } from '../types';
 import { isSupabaseUrlReachable, isSupabaseNetworkError, markSupabaseUrlUnreachable } from '../utils/supabaseClient';
 
 interface CloudSyncImportModalProps {
@@ -29,12 +29,14 @@ interface CloudSyncImportModalProps {
     issuesCount: number;
     usersCount: number;
     cabCount: number;
+    crisisCount?: number;
     categoriesCount: number;
   };
   onImportComplete: (importedData: {
     issues?: Issue[];
     users?: AppUser[];
     cabActivities?: CabBusinessActivity[];
+    crisisIncidents?: CrisisIncident[];
     categories?: CategoryRule[];
     generalSettings?: GeneralSettings;
   }) => void;
@@ -51,13 +53,14 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
   const [cloudIssues, setCloudIssues] = useState<Issue[]>([]);
   const [cloudUsers, setCloudUsers] = useState<AppUser[]>([]);
   const [cloudCab, setCloudCab] = useState<CabBusinessActivity[]>([]);
+  const [cloudCrisis, setCloudCrisis] = useState<CrisisIncident[]>([]);
   const [cloudCategories, setCloudCategories] = useState<CategoryRule[]>([]);
   const [cloudSettings, setCloudSettings] = useState<GeneralSettings | null>(null);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [hasFetched, setHasFetched] = useState(false);
-  const [activeTab, setActiveTab] = useState<'summary' | 'tickets' | 'users' | 'cab'>('summary');
+  const [activeTab, setActiveTab] = useState<'summary' | 'tickets' | 'users' | 'cab' | 'crisis'>('summary');
 
   // Fetch Cloud data on Modal Open
   const fetchCloudData = async () => {
@@ -160,6 +163,26 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
         createdAt: row.created_at || row.createdAt || new Date().toISOString(),
       }));
 
+      // 3.5 Fetch Crisis Management Incidents
+      const { data: crisisData } = await client.from('crisis_incidents').select('*').limit(200);
+      const parsedCrisis: CrisisIncident[] = (crisisData || []).map((row: any) => ({
+        id: row.id,
+        sender: row.sender || 'Tech-IM',
+        systemAffected: row.system_affected || row.systemAffected || 'Unknown',
+        startTime: row.start_time || row.startTime || '',
+        closureTime: row.closure_time || row.closureTime || '',
+        impact: row.impact || '',
+        description: row.description || '',
+        rootCause: row.root_cause || row.rootCause || '',
+        owner: row.owner || '',
+        status: row.status || 'Open',
+        severity: row.severity || undefined,
+        notes: row.notes || undefined,
+        createdBy: row.created_by || row.createdBy || undefined,
+        createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+        updatedAt: row.updated_at || row.updatedAt || undefined,
+      }));
+
       // 4. Fetch Store Settings
       const { data: storeData } = await client.from('system_cloud_store').select('*');
       let parsedCategories: CategoryRule[] = [];
@@ -178,6 +201,7 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
       setCloudIssues(parsedIssues);
       setCloudUsers(parsedUsers);
       setCloudCab(parsedCab);
+      setCloudCrisis(parsedCrisis);
       setCloudCategories(parsedCategories);
       setCloudSettings(parsedSettings);
       setHasFetched(true);
@@ -201,10 +225,11 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
       issues: cloudIssues.length > 0 ? cloudIssues : undefined,
       users: cloudUsers.length > 0 ? cloudUsers : undefined,
       cabActivities: cloudCab.length > 0 ? cloudCab : undefined,
+      crisisIncidents: cloudCrisis.length > 0 ? cloudCrisis : undefined,
       categories: cloudCategories.length > 0 ? cloudCategories : undefined,
       generalSettings: cloudSettings || undefined,
     });
-    setSuccessNotice(`✅ تم بنجاح استيراد وتطبيق كافة البيانات السحابية في النظام! (${cloudIssues.length} تذكرة، ${cloudUsers.length} مستخدم، ${cloudCab.length} نشاط CAB).`);
+    setSuccessNotice(`✅ تم بنجاح استيراد وتطبيق كافة البيانات السحابية في النظام! (${cloudIssues.length} تذكرة، ${cloudUsers.length} مستخدم، ${cloudCab.length} نشاط CAB، ${cloudCrisis.length} أزمة).`);
     setTimeout(() => {
       onClose();
     }, 1800);
@@ -280,7 +305,7 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
           ) : (
             <>
               {/* Cloud vs Local Comparison Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
                 {/* 1. Issues */}
                 <div className="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 space-y-1">
                   <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 block">التذاكر في السحابة</span>
@@ -314,7 +339,18 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
                   </span>
                 </div>
 
-                {/* 4. Categories & Rules */}
+                {/* 4. Crisis Incidents */}
+                <div className="p-4 rounded-2xl bg-rose-50/60 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 space-y-1">
+                  <span className="text-xs font-bold text-rose-700 dark:text-rose-300 block">سجلات مركز الأزمات</span>
+                  <div className="text-2xl font-black text-rose-950 dark:text-rose-200 font-mono">
+                    {cloudCrisis.length}
+                  </div>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                    (المحلي حالياً: {currentStats.crisisCount ?? 0})
+                  </span>
+                </div>
+
+                {/* 5. Categories & Rules */}
                 <div className="p-4 rounded-2xl bg-amber-50/60 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 space-y-1">
                   <span className="text-xs font-bold text-amber-700 dark:text-amber-300 block">الأقسام وقواعد الـ SLA</span>
                   <div className="text-2xl font-black text-amber-950 dark:text-amber-200 font-mono">
@@ -329,11 +365,11 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
               {/* Sub-tabs for exploring items */}
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
                     <button
                       type="button"
                       onClick={() => setActiveTab('summary')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                         activeTab === 'summary'
                           ? 'bg-indigo-600 text-white'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -344,7 +380,7 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveTab('tickets')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                         activeTab === 'tickets'
                           ? 'bg-indigo-600 text-white'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -355,13 +391,24 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveTab('users')}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                         activeTab === 'users'
                           ? 'bg-indigo-600 text-white'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                       }`}
                     >
                       معاينة المستخدمين ({cloudUsers.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('crisis')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                        activeTab === 'crisis'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      معاينة الأزمات ({cloudCrisis.length})
                     </button>
                   </div>
 
@@ -451,6 +498,48 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
                   </div>
                 )}
 
+                {/* Tab: Crisis Preview */}
+                {activeTab === 'crisis' && (
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden max-h-60 overflow-y-auto">
+                    {cloudCrisis.length > 0 ? (
+                      <table className="w-full text-right text-xs">
+                        <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 sticky top-0 font-bold">
+                          <tr>
+                            <th className="p-2.5">المعرف</th>
+                            <th className="p-2.5">النظام المتأثر</th>
+                            <th className="p-2.5">الأثر (Impact)</th>
+                            <th className="p-2.5">المسؤول</th>
+                            <th className="p-2.5">الحالة</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {cloudCrisis.slice(0, 30).map((crisis) => (
+                            <tr key={crisis.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                              <td className="p-2.5 font-mono font-bold text-rose-600 dark:text-rose-400">{crisis.id}</td>
+                              <td className="p-2.5 font-semibold text-slate-900 dark:text-white">{crisis.systemAffected}</td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300 max-w-[180px] truncate">{crisis.impact}</td>
+                              <td className="p-2.5 font-semibold">{crisis.owner}</td>
+                              <td className="p-2.5">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  crisis.status === 'Closed' || crisis.status === 'Resolved'
+                                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                                }`}>
+                                  {crisis.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        لا توجد سجلات مسجلة حالياً في جدول <code>crisis_incidents</code> في السحابة.
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Tab: Summary */}
                 {activeTab === 'summary' && (
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
@@ -459,7 +548,7 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
                       <span>جاهزية المزامنة والاسترجاع:</span>
                     </div>
                     <p className="text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
-                      عند الضغط على <strong>«تطبيق واسترجاع الكل من السحابة الآن»</strong>، سيتم تحديث قاعدة بيانات التطبيق المحلية وسيرفر العمل مباشرة بالبيانات المسجلة في السحابة، وستظهر فوراً في شاشات التذاكر والمستخدمين.
+                      عند الضغط على <strong>«تطبيق واسترجاع الكل من السحابة الآن»</strong>، سيتم تحديث قاعدة بيانات التطبيق المحلية وسيرفر العمل مباشرة بالبيانات المسجلة في السحابة، وستظهر فوراً في شاشات التذاكر والمستخدمين ومركز الأزمات.
                     </p>
                   </div>
                 )}
@@ -482,7 +571,7 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
             <button
               type="button"
               onClick={handleApplyAll}
-              disabled={isLoading || (cloudIssues.length === 0 && cloudUsers.length === 0)}
+              disabled={isLoading || (cloudIssues.length === 0 && cloudUsers.length === 0 && cloudCab.length === 0 && cloudCrisis.length === 0)}
               className="px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-black transition flex items-center gap-2 shadow-lg shadow-indigo-600/30 cursor-pointer"
             >
               <Download className="w-4 h-4" />

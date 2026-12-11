@@ -471,6 +471,61 @@ async function pushCabActivitiesToSupabase(cabList: any[]) {
   }
 }
 
+async function deleteCrisisIncidentFromSupabase(crisisId: string) {
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
+
+  try {
+    await fetch(`${creds.url}/rest/v1/crisis_incidents?id=eq.${encodeURIComponent(crisisId)}`, {
+      method: 'DELETE',
+      headers: { apikey: creds.key, Authorization: `Bearer ${creds.key}` },
+    });
+  } catch (err) {
+    handleSupabaseFetchError(creds.url, 'Supabase-Delete-Crisis', err);
+  }
+}
+
+async function pushCrisisIncidentsToSupabase(crisisList: any[]) {
+  if (!crisisList || crisisList.length === 0) return;
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
+
+  const headers = {
+    apikey: creds.key,
+    Authorization: `Bearer ${creds.key}`,
+    'Content-Type': 'application/json',
+    Prefer: 'resolution=merge-duplicates',
+  };
+
+  const payload = crisisList.map((c) => ({
+    id: c.id,
+    sender: c.sender || 'Tech-IM',
+    system_affected: c.systemAffected || 'Unknown',
+    start_time: c.startTime || '',
+    closure_time: c.closureTime || '',
+    impact: c.impact || '',
+    description: c.description || '',
+    root_cause: c.rootCause || '',
+    owner: c.owner || '',
+    status: c.status || 'Open',
+    severity: c.severity || null,
+    notes: c.notes || null,
+    created_by: c.createdBy || null,
+    created_at: c.createdAt || new Date().toISOString(),
+    updated_at: c.updatedAt || new Date().toISOString(),
+  }));
+
+  try {
+    await fetch(`${creds.url}/rest/v1/crisis_incidents`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    handleSupabaseFetchError(creds.url, 'Supabase-Push-Crisis', err);
+  }
+}
+
 async function pushSystemStoreToSupabase(keyName: string, data: any) {
   const creds = getSupabaseCredentials();
   if (!creds) return;
@@ -508,9 +563,10 @@ async function syncWithSupabase(force = false) {
   try {
     // Quick probe first so 4 parallel requests don't fail simultaneously on ENOTFOUND
     const issuesRes = await fetch(`${url}/rest/v1/issues?select=*`, { headers });
-    const [usersRes, cabRes, storeRes] = await Promise.all([
+    const [usersRes, cabRes, crisisRes, storeRes] = await Promise.all([
       fetch(`${url}/rest/v1/app_users?select=*`, { headers }).catch(() => null),
       fetch(`${url}/rest/v1/cab_activities?select=*`, { headers }).catch(() => null),
+      fetch(`${url}/rest/v1/crisis_incidents?select=*`, { headers }).catch(() => null),
       fetch(`${url}/rest/v1/system_cloud_store?select=*`, { headers }).catch(() => null),
     ]);
 
@@ -623,6 +679,38 @@ async function syncWithSupabase(force = false) {
       }
     }
 
+    if (crisisRes && crisisRes.ok) {
+      const crisisData = await crisisRes.json();
+      if (Array.isArray(crisisData)) {
+        if (state.isSeeded && Array.isArray(state.crisisIncidents) && state.crisisIncidents.length === 0) {
+          if (crisisData.length > 0) {
+            for (const orphan of crisisData) {
+              deleteCrisisIncidentFromSupabase(orphan.id).catch(() => {});
+            }
+          }
+        } else if (crisisData.length > 0) {
+          state.crisisIncidents = crisisData.map((row: any) => ({
+            id: row.id,
+            sender: row.sender || 'Tech-IM',
+            systemAffected: row.system_affected || row.systemAffected || 'Unknown',
+            startTime: row.start_time || row.startTime || '',
+            closureTime: row.closure_time || row.closureTime || '',
+            impact: row.impact || '',
+            description: row.description || '',
+            rootCause: row.root_cause || row.rootCause || '',
+            owner: row.owner || '',
+            status: row.status || 'Open',
+            severity: row.severity || undefined,
+            notes: row.notes || undefined,
+            createdBy: row.created_by || row.createdBy || undefined,
+            createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+            updatedAt: row.updated_at || row.updatedAt || undefined,
+          }));
+          changed = true;
+        }
+      }
+    }
+
     if (storeRes && storeRes.ok) {
       const storeData = await storeRes.json();
       if (Array.isArray(storeData)) {
@@ -675,7 +763,7 @@ async function syncWithSupabase(force = false) {
     lastSupabaseSync = Date.now();
     if (changed) {
       saveDatabase();
-      console.log(`[Supabase-Sync] Synced with Supabase: ${state.issues.length} issues, ${state.users.length} users, ${state.cabActivities.length} CAB`);
+      console.log(`[Supabase-Sync] Synced with Supabase: ${state.issues.length} issues, ${state.users.length} users, ${state.cabActivities.length} CAB, ${state.crisisIncidents.length} crisis`);
     }
   } catch (e) {
     lastSupabaseSync = Date.now();
@@ -733,6 +821,17 @@ syncWithSupabase(true).catch(() => {});
 const app = express();
 app.use(express.json({ limit: '20mb' }));
 app.use(express.text({ type: 'text/plain', limit: '20mb' }));
+app.use((err: any, _req: any, res: any, next: any) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+    res.status(413).json({ error: 'حجم الصورة أو البيانات أكبر من الحد المسموح (20MB).' });
+    return;
+  }
+  if (err instanceof SyntaxError && 'body' in err) {
+    res.status(400).json({ error: 'صيغة الطلب غير صالحة (Invalid JSON).' });
+    return;
+  }
+  next(err);
+});
 app.get('/favicon.ico', (_req, res) => res.status(204).end());
 
 // Active team members presence & ticket collision tracking
@@ -1320,6 +1419,7 @@ app.post('/api/system/reset-production', async (req, res) => {
     state.issues = [];
     state.deletedIssueIds = [];
     state.cabActivities = [];
+    state.crisisIncidents = [];
   }
 
   if (opts.clearUsers) {
@@ -1373,6 +1473,13 @@ app.post('/api/system/reset-production', async (req, res) => {
       if (getSupabaseCredentials()) {
         try {
           await fetch(`${credsReset.url}/rest/v1/cab_activities?id=neq.dummy_clean_id_zero`, {
+            method: 'DELETE',
+            headers: { apikey: credsReset.key, Authorization: `Bearer ${credsReset.key}` },
+          });
+        } catch {}
+
+        try {
+          await fetch(`${credsReset.url}/rest/v1/crisis_incidents?id=neq.dummy_clean_id_zero`, {
             method: 'DELETE',
             headers: { apikey: credsReset.key, Authorization: `Bearer ${credsReset.key}` },
           });
@@ -1495,7 +1602,17 @@ app.post('/api/sync-all', (req, res) => {
   }
 
   if (Array.isArray(payload.crisisIncidents)) {
+    const oldCrisisIds = (state.crisisIncidents || []).map((c: any) => c.id);
+    const newCrisisIds = new Set(payload.crisisIncidents.map((c: any) => c.id));
+    const removedCrisisIds = oldCrisisIds.filter((id: string) => !newCrisisIds.has(id));
+
     state.crisisIncidents = payload.crisisIncidents;
+    for (const cid of removedCrisisIds) {
+      deleteCrisisIncidentFromSupabase(cid).catch(() => {});
+    }
+    if (payload.crisisIncidents.length > 0) {
+      pushCrisisIncidentsToSupabase(payload.crisisIncidents).catch(() => {});
+    }
   }
 
   if (Array.isArray(payload.managedIssues)) {
@@ -2792,12 +2909,6 @@ setInterval(() => {
 
 // Setup frontend serving (Vite in development, static in production)
 async function startServer() {
-  try {
-    await syncWithSupabase(true);
-  } catch (err) {
-    console.warn('[Startup] Supabase initial sync warning:', err);
-  }
-
   const isProduction = process.env.NODE_ENV === 'production';
 
   if (!isProduction) {
@@ -2818,6 +2929,10 @@ async function startServer() {
   server.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`🚀 [Full-Stack Server] Real-Time Cloud Server running on http://0.0.0.0:${PORT}`);
     console.log(`📡 [Real-Time] Multi-region WebSockets active at ws://localhost:${PORT}/ws`);
+    // Run Supabase initial sync in background so port 3000 is immediately ready on cold start
+    syncWithSupabase(true).catch((err) => {
+      console.warn('[Startup] Supabase initial sync warning:', err);
+    });
   });
 }
 
