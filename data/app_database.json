@@ -1134,6 +1134,7 @@
     "activePreset": "standard"
   },
   "cabActivities": [],
+  "crisisIncidents": [],
   "managedIssues": [],
   "savedPresentations": [],
   "supabaseConfig": {

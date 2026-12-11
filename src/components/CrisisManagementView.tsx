@@ -30,6 +30,7 @@ import {
 import { AppUser, CrisisIncident } from '../types';
 import {
   computeCrisisDuration,
+  extractCrisisFromImageLocally,
   formatCrisisIncidentText,
   parseCrisisText,
 } from '../utils/crisisSeed';
@@ -298,9 +299,9 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
         let rawBody = '';
         let result: any = {};
 
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 2; attempt++) {
           if (attempt > 0) {
-            await new Promise((r) => setTimeout(r, 1200 * attempt));
+            await new Promise((r) => setTimeout(r, 900));
           }
           try {
             resp = await fetch('/api/crisis/extract-from-image', {
@@ -314,33 +315,35 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
             } catch {
               result = {};
             }
-            if (resp.ok) break;
+            if (resp.ok && Array.isArray(result?.incidents)) break;
+            if ([404, 405, 501].includes(resp.status)) break;
             if (![502, 503, 504].includes(resp.status)) break;
-          } catch (netErr: any) {
-            if (attempt === 2) {
-              throw new Error(
-                isEn
-                  ? `Network error contacting server: ${netErr?.message || 'Connection failed'}`
-                  : `تعذر الاتصال بالخادم لاستخراج الصورة (${netErr?.message || 'يرجى إعادة المحاولة'}).`
-              );
-            }
+          } catch {
+            // Will seamlessly fall back to local browser OCR below
           }
         }
 
-        if (!resp || !resp.ok) {
-          const statusInfo = resp ? `HTTP ${resp.status}` : 'No response';
+        let extractedList = Array.isArray(result?.incidents) ? result.incidents : [];
+
+        // Automatic fallback to in-browser OCR engine (handles GitHub Pages 405, unpublished 404, or missing server key)
+        if (!resp || !resp.ok || extractedList.length === 0) {
+          try {
+            const localParsed = await extractCrisisFromImageLocally(dataUrl);
+            if (localParsed) {
+              extractedList = [localParsed];
+            }
+          } catch (ocrErr) {
+            console.warn('[Crisis OCR Fallback] Error:', ocrErr);
+          }
+        }
+
+        if (extractedList.length === 0) {
+          const statusInfo = resp && !resp.ok ? ` (HTTP ${resp.status})` : '';
           throw new Error(
             result?.error ||
               (isEn
-                ? `Could not extract crisis fields from the image (${statusInfo}).`
-                : `تعذر استخراج بيانات الأزمة من الصورة (${statusInfo}). يرجى إعادة المحاولة.`)
-          );
-        }
-
-        const extractedList = Array.isArray(result?.incidents) ? result.incidents : [];
-        if (extractedList.length === 0) {
-          throw new Error(
-            isEn ? 'No crisis incident details were detected in this screenshot.' : 'لم يتم العثور على حقول أزمة واضحة داخل الصورة.'
+                ? `Could not detect crisis fields in this screenshot${statusInfo}. Try pasting the text directly.`
+                : `لم يتم العثور على حقول أزمة واضحة داخل الصورة${statusInfo}. يمكنك تجربة تبويب "من نص منسوخ".`)
           );
         }
 

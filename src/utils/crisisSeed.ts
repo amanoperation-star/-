@@ -41,7 +41,7 @@ export const formatCrisisIncidentText = (incident: Partial<CrisisIncident>): str
 };
 
 /**
- * Parses pasted raw Crisis Management text (including wrapped multi-line fields)
+ * Parses pasted raw or OCR-extracted Crisis Management text (including wrapped multi-line fields)
  * into structured CrisisIncident fields.
  */
 export const parseCrisisText = (rawText: string): Partial<CrisisIncident> => {
@@ -59,19 +59,27 @@ export const parseCrisisText = (rawText: string): Partial<CrisisIncident> => {
 
   if (!rawText || !rawText.trim()) return result;
 
+  // Normalize text and ensure headers start on their own line (helpful for OCR outputs)
+  const normalizedRaw = rawText
+    .replace(/\r\n/g, '\n')
+    .replace(
+      /(?!^)\s+((?:sender|system\s*affected|start\s*time|closure\s*time|close\s*time|end\s*time|impact|description|root\s*cause|owner|status)\s*[:;])/gi,
+      '\n$1'
+    );
+
   const keyMap: Array<{ key: keyof CrisisIncident; patterns: RegExp }> = [
-    { key: 'sender', patterns: /^sender\s*:\s*(.*)$/i },
-    { key: 'systemAffected', patterns: /^system\s*affected\s*:\s*(.*)$/i },
-    { key: 'startTime', patterns: /^start\s*time\s*:\s*(.*)$/i },
-    { key: 'closureTime', patterns: /^(?:closure|close|end)\s*time\s*:\s*(.*)$/i },
-    { key: 'impact', patterns: /^impact\s*:\s*(.*)$/i },
-    { key: 'description', patterns: /^description\s*:\s*(.*)$/i },
-    { key: 'rootCause', patterns: /^root\s*cause\s*:\s*(.*)$/i },
-    { key: 'owner', patterns: /^owner\s*:\s*(.*)$/i },
-    { key: 'status', patterns: /^status\s*:\s*(.*)$/i },
+    { key: 'sender', patterns: /^sender\s*[:;]\s*(.*)$/i },
+    { key: 'systemAffected', patterns: /^system\s*affected\s*[:;]\s*(.*)$/i },
+    { key: 'startTime', patterns: /^start\s*time\s*[:;]\s*(.*)$/i },
+    { key: 'closureTime', patterns: /^(?:closure|close|end)\s*time\s*[:;]\s*(.*)$/i },
+    { key: 'impact', patterns: /^impact\s*[:;]\s*(.*)$/i },
+    { key: 'description', patterns: /^description\s*[:;]\s*(.*)$/i },
+    { key: 'rootCause', patterns: /^root\s*cause\s*[:;]\s*(.*)$/i },
+    { key: 'owner', patterns: /^owner\s*[:;]\s*(.*)$/i },
+    { key: 'status', patterns: /^status\s*[:;]\s*(.*)$/i },
   ];
 
-  const lines = rawText.replace(/\r\n/g, '\n').split('\n');
+  const lines = normalizedRaw.split('\n');
   let activeKey: keyof CrisisIncident | null = null;
 
   for (const rawLine of lines) {
@@ -96,14 +104,92 @@ export const parseCrisisText = (rawText: string): Partial<CrisisIncident> => {
     }
   }
 
-  const cleanSingleToken = (val?: string) => (val || '').trim().replace(/\.+$/, '').trim();
+  const cleanSingleToken = (val?: string) => (val || '').trim().replace(/[.:,;]+$/, '').trim();
+  if (result.sender) {
+    result.sender = result.sender
+      .replace(/[,;]+$/, '.')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
   if (result.systemAffected) result.systemAffected = cleanSingleToken(result.systemAffected);
   if (result.startTime) result.startTime = cleanSingleToken(result.startTime);
   if (result.closureTime) result.closureTime = cleanSingleToken(result.closureTime);
   if (result.owner) result.owner = cleanSingleToken(result.owner);
   if (result.status) result.status = cleanSingleToken(result.status);
+  if (result.description) result.description = result.description.replace(/\s+/g, ' ').trim();
+  if (result.rootCause) result.rootCause = result.rootCause.replace(/\s+/g, ' ').trim();
+  if (result.impact) result.impact = result.impact.replace(/\s+/g, ' ').trim();
 
   return result;
+};
+
+const upscaleImageForOcr = (dataUrl: string): Promise<string> =>
+  new Promise((resolve) => {
+    if (typeof Image === 'undefined' || typeof document === 'undefined') {
+      resolve(dataUrl);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = img.width > 0 && img.width < 1200 ? Math.min(3, Math.ceil(1200 / img.width)) : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, img.width * scale);
+        canvas.height = Math.max(1, img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/png'));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+
+/**
+ * Pure client-side OCR extractor using Tesseract.js.
+ * Works even on static hosting (GitHub Pages / CDN / offline) where POST /api/* returns 405/404.
+ */
+export const extractCrisisFromImageLocally = async (dataUrl: string): Promise<Partial<CrisisIncident> | null> => {
+  const preparedUrl = await upscaleImageForOcr(dataUrl);
+  const tesseractModule: any = await import('tesseract.js');
+  const recognizeFn = tesseractModule?.recognize || tesseractModule?.default?.recognize;
+  if (typeof recognizeFn !== 'function') {
+    throw new Error('Browser OCR engine failed to initialize.');
+  }
+
+  const countFilled = (parsed: Partial<CrisisIncident>) =>
+    ['sender', 'systemAffected', 'startTime', 'closureTime', 'impact', 'description', 'rootCause', 'owner', 'status'].filter(
+      (k) => Boolean(String((parsed as any)[k] || '').trim())
+    ).length;
+
+  const engRes = await recognizeFn(preparedUrl, 'eng');
+  const engText = String(engRes?.data?.text || '');
+  let parsed = parseCrisisText(engText);
+
+  if (countFilled(parsed) < 2) {
+    try {
+      const multiRes = await recognizeFn(preparedUrl, 'eng+ara');
+      const multiText = String(multiRes?.data?.text || '');
+      const multiParsed = parseCrisisText(multiText);
+      if (countFilled(multiParsed) > countFilled(parsed)) {
+        parsed = multiParsed;
+      }
+    } catch {
+      // ignore if ara traineddata fails to fetch offline
+    }
+  }
+
+  return countFilled(parsed) > 0 ? parsed : null;
 };
 
 /**
