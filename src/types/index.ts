@@ -286,6 +286,7 @@ export interface CrisisIncident {
   rootCause: string;
   owner: string;
   status: string;
+  closedBy?: string;
   severity?: string;
   notes?: string;
   createdAt?: string;

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import supabaseSchemaSql from '../data/supabase_schema.sql?raw';
 import { 
   Users, 
   Tag as TagIcon, 
@@ -2304,120 +2305,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
               {/* Collapsible SQL Schema Helper */}
               {showSqlHelper && (
                 <div className="mt-3 p-4 rounded-2xl bg-slate-900 text-slate-100 border border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="font-bold text-xs text-slate-300 flex items-center gap-1.5">
                       <Database className="w-4 h-4 text-emerald-400" />
-                      <span>كود SQL الشامل لإنشاء جداول التذاكر، المستخدمين، والمتجر السحابي:</span>
+                      <span>كود SQL الشامل والمحدث (Schema v10.0 — شامل مركز الأزمات و closed_by وكل التحديثات):</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => {
-                        const sqlCode = `-- كود إنشاء جداول المنظومة المتكاملة في Supabase SQL Editor (شاملاً تحديثات الـ CAB)
-
--- 1. جدول التذاكر والبلاغات (issues)
-create table if not exists issues (
-  id text primary key,
-  client text,
-  client_email text,
-  client_phone text,
-  tag text,
-  type text,
-  desc_text text,
-  assigned text,
-  owner text,
-  priority text,
-  status text,
-  worktime integer default 0,
-  csat integer default 5,
-  created_at text,
-  due_date text,
-  comments jsonb default '[]'::jsonb,
-  timeline jsonb default '[]'::jsonb
-);
-
--- 2. جدول المستخدمين والحسابات والصلاحيات (app_users)
-create table if not exists app_users (
-  id text primary key,
-  name text,
-  username text,
-  email text,
-  role text,
-  department text,
-  avatar text,
-  permissions jsonb default '[]'::jsonb,
-  password text
-);
-
--- 3. جدول أنشطة إدارة التغيير ونوافذ الصيانة (cab_activities)
-create table if not exists cab_activities (
-  id text primary key,
-  activity_name text not null,
-  scope text,
-  impacted_services text,
-  service_impact text,
-  stop_service_target_system text,
-  stopped_system_name text,
-  downtime_required text default 'No',
-  date text,
-  start_time text,
-  end_time text,
-  maintenance_window text,
-  requestor text,
-  tpm text,
-  change_management text default 'IT Change Management',
-  status text default 'Pending Approval',
-  risk_level text default 'Low',
-  rollback_plan text,
-  rollback_reason text,
-  comments jsonb default '[]'::jsonb,
-  audit_trail jsonb default '[]'::jsonb,
-  created_at text default now()::text
-);
-
--- 4. جدول مركز إدارة الأزمات والأعطال الكبرى (crisis_incidents)
-create table if not exists public.crisis_incidents (
-  id text primary key,
-  sender text,
-  system_affected text not null,
-  start_time text,
-  closure_time text,
-  impact text,
-  description text,
-  root_cause text,
-  owner text,
-  status text default 'Open',
-  severity text,
-  notes text,
-  created_by text,
-  created_at text default now()::text,
-  updated_at text default now()::text
-);
-
--- 5. جدول متجر النظام السحابي الشامل (system_cloud_store: الأقسام، الإعدادات، الوسوم)
-create table if not exists public.system_cloud_store (
-  key text primary key,
-  data jsonb,
-  updated_at timestamp with time zone default now()
-);
-
--- 6. تفعيل سياسات الأمان RLS والسماح بالقراءة والكتابة
-alter table public.issues enable row level security;
-alter table public.app_users enable row level security;
-alter table public.cab_activities enable row level security;
-alter table public.crisis_incidents enable row level security;
-alter table public.system_cloud_store enable row level security;
-
-drop policy if exists "Allow public full access on crisis_incidents" on public.crisis_incidents;
-
-create policy "Allow all on issues" on public.issues for all using (true) with check (true);
-create policy "Allow all on app_users" on public.app_users for all using (true) with check (true);
-create policy "Allow all on cab_activities" on public.cab_activities for all using (true) with check (true);
-create policy "Allow public full access on crisis_incidents" on public.crisis_incidents for all using (true) with check (true);
-create policy "Allow all on system_cloud_store" on public.system_cloud_store for all using (true) with check (true);
-
-create index if not exists idx_crisis_status on public.crisis_incidents(status);
-create index if not exists idx_crisis_system on public.crisis_incidents(system_affected);`;
-                        navigator.clipboard.writeText(sqlCode);
+                        navigator.clipboard.writeText(supabaseSchemaSql);
                         setCopiedSql(true);
                         setTimeout(() => setCopiedSql(false), 2500);
                       }}
@@ -2436,110 +2332,8 @@ create index if not exists idx_crisis_system on public.crisis_incidents(system_a
                       )}
                     </button>
                   </div>
-                  <pre className="p-3 rounded-xl bg-slate-950 font-mono text-[11px] text-emerald-300 overflow-x-auto leading-relaxed border border-slate-800" dir="ltr">
-{`-- 1. جدول التذاكر والبلاغات
-create table if not exists issues (
-  id text primary key,
-  client text,
-  client_email text,
-  client_phone text,
-  tag text,
-  type text,
-  desc_text text,
-  assigned text,
-  owner text,
-  priority text,
-  status text,
-  worktime integer default 0,
-  csat integer default 5,
-  created_at text,
-  due_date text,
-  comments jsonb default '[]'::jsonb,
-  timeline jsonb default '[]'::jsonb
-);
-
--- 2. جدول المستخدمين والحسابات والصلاحيات
-create table if not exists app_users (
-  id text primary key,
-  name text,
-  username text,
-  email text,
-  role text,
-  department text,
-  avatar text,
-  permissions jsonb default '[]'::jsonb,
-  password text
-);
-
--- 3. جدول أنشطة الـ CAB ونوافذ الصيانة
-create table if not exists cab_activities (
-  id text primary key,
-  activity_name text not null,
-  scope text,
-  impacted_services text,
-  service_impact text,
-  stop_service_target_system text,
-  stopped_system_name text,
-  downtime_required text default 'No',
-  date text,
-  start_time text,
-  end_time text,
-  maintenance_window text,
-  requestor text,
-  tpm text,
-  change_management text default 'IT Change Management',
-  status text default 'Pending Approval',
-  risk_level text default 'Low',
-  rollback_plan text,
-  rollback_reason text,
-  comments jsonb default '[]'::jsonb,
-  audit_trail jsonb default '[]'::jsonb,
-  created_at text default now()::text
-);
-
--- 4. جدول مركز إدارة الأزمات والأعطال الكبرى (crisis_incidents)
-create table if not exists public.crisis_incidents (
-  id text primary key,
-  sender text,
-  system_affected text not null,
-  start_time text,
-  closure_time text,
-  impact text,
-  description text,
-  root_cause text,
-  owner text,
-  status text default 'Open',
-  severity text,
-  notes text,
-  created_by text,
-  created_at text default now()::text,
-  updated_at text default now()::text
-);
-
--- 5. متجر النظام السحابي الشامل
-create table if not exists public.system_cloud_store (
-  key text primary key,
-  data jsonb,
-  updated_at timestamp with time zone default now()
-);
-
--- 6. تفعيل سياسات الوصول
-alter table public.issues enable row level security;
-alter table public.app_users enable row level security;
-alter table public.cab_activities enable row level security;
-alter table public.crisis_incidents enable row level security;
-alter table public.system_cloud_store enable row level security;
-
-drop policy if exists "Allow public full access on crisis_incidents" on public.crisis_incidents;
-
-create policy "Allow all on issues" on public.issues for all using (true) with check (true);
-create policy "Allow all on app_users" on public.app_users for all using (true) with check (true);
-create policy "Allow all on cab_activities" on public.cab_activities for all using (true) with check (true);
-create policy "Allow public full access on crisis_incidents" on public.crisis_incidents for all using (true) with check (true);
-create policy "Allow all on system_cloud_store" on public.system_cloud_store for all using (true) with check (true);
-
-create index if not exists idx_crisis_status on public.crisis_incidents(status);
-create index if not exists idx_crisis_system on public.crisis_incidents(system_affected);`}
+                  <pre className="p-3 rounded-xl bg-slate-950 font-mono text-[11px] text-emerald-300 overflow-x-auto max-h-72 leading-relaxed border border-slate-800" dir="ltr">
+                    {supabaseSchemaSql}
                   </pre>
                   <p className="text-[11px] text-slate-400 font-normal">
                     انسخ هذا الكود والصقه في <strong>SQL Editor</strong> داخل مشروعك على Supabase ثم اضغط <strong>Run</strong> لإنشاء الجداول وحفظ كل شيء (التذاكر، المستخدمين، الأقسام، والإعدادات).

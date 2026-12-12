@@ -32,7 +32,11 @@ import {
   computeCrisisDuration,
   extractCrisisFromImageLocally,
   formatCrisisIncidentText,
+  formatCurrentCrisisDateTime,
+  fromDateTimeLocalInput,
+  isCrisisClosedStatus,
   parseCrisisText,
+  toDateTimeLocalInput,
 } from '../utils/crisisSeed';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -54,6 +58,7 @@ const EMPTY_FORM: Omit<CrisisIncident, 'id'> = {
   rootCause: '',
   owner: '',
   status: 'Open',
+  closedBy: '',
   notes: '',
 };
 
@@ -241,24 +246,32 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
 
   const openNewModal = (initialMode: 'image' | 'text' = 'image') => {
     setEditingIncident(null);
-    setFormData(EMPTY_FORM);
+    setFormData({
+      ...EMPTY_FORM,
+      startTime: formatCurrentCrisisDateTime(),
+      closureTime: '',
+      status: 'Open',
+      closedBy: '',
+    });
     setExtractMode(initialMode);
     resetModalState();
     setShowModal(true);
   };
 
   const openEditModal = (inc: CrisisIncident) => {
+    const isClosed = isCrisisClosedStatus(inc.status);
     setEditingIncident(inc);
     setFormData({
       sender: inc.sender || '',
       systemAffected: inc.systemAffected || '',
       startTime: inc.startTime || '',
-      closureTime: inc.closureTime || '',
+      closureTime: isClosed ? (inc.closureTime || '') : '',
       impact: inc.impact || '',
       description: inc.description || '',
       rootCause: inc.rootCause || '',
       owner: inc.owner || '',
       status: inc.status || 'Open',
+      closedBy: isClosed ? (inc.closedBy || '') : '',
       notes: inc.notes || '',
     });
     setExtractMode('image');
@@ -348,17 +361,20 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
         }
 
         const first = extractedList[0];
+        const nextStatus = first.status || 'Open';
+        const nextIsClosed = isCrisisClosedStatus(nextStatus);
         setFormData((prev) => ({
           ...prev,
           sender: first.sender || '',
           systemAffected: first.systemAffected || '',
-          startTime: first.startTime || '',
-          closureTime: first.closureTime || '',
+          startTime: first.startTime || prev.startTime || formatCurrentCrisisDateTime(),
+          closureTime: nextIsClosed ? (first.closureTime || formatCurrentCrisisDateTime()) : '',
           impact: first.impact || '',
           description: first.description || '',
           rootCause: first.rootCause || '',
           owner: first.owner || '',
-          status: first.status || 'Open',
+          status: nextStatus,
+          closedBy: nextIsClosed ? (prev.closedBy || currentUser.name) : '',
         }));
 
         if (extractedList.length > 1) {
@@ -376,7 +392,7 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
         setIsExtractingImage(false);
       }
     },
-    [isEn]
+    [isEn, currentUser.name]
   );
 
   // Support Ctrl+V paste of screenshot while modal is open
@@ -419,23 +435,37 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
       return;
     }
 
+    const nextStatus = parsed.status || formData.status || 'Open';
+    const nextIsClosed = isCrisisClosedStatus(nextStatus);
     setFormData((prev) => ({
       ...prev,
       sender: parsed.sender || prev.sender,
       systemAffected: parsed.systemAffected || prev.systemAffected,
-      startTime: parsed.startTime || prev.startTime,
-      closureTime: parsed.closureTime || prev.closureTime,
+      startTime: parsed.startTime || prev.startTime || formatCurrentCrisisDateTime(),
+      closureTime: nextIsClosed ? (parsed.closureTime || prev.closureTime || formatCurrentCrisisDateTime()) : '',
       impact: parsed.impact || prev.impact,
       description: parsed.description || prev.description,
       rootCause: parsed.rootCause || prev.rootCause,
       owner: parsed.owner || prev.owner,
-      status: parsed.status || prev.status || 'Open',
+      status: nextStatus,
+      closedBy: nextIsClosed ? (prev.closedBy || currentUser.name) : '',
     }));
     setExtractSuccessMsg(
       isEn
         ? 'All crisis fields have been distributed cleanly from the pasted text.'
         : 'تم توزيع جميع الحقول من النص بنجاح! يمكنك مراجعة البيانات والضغط على حفظ.'
     );
+  };
+
+  const handleStatusChange = (nextStatus: string) => {
+    const nextIsClosed = isCrisisClosedStatus(nextStatus);
+    setFormData((prev) => ({
+      ...prev,
+      status: nextStatus,
+      startTime: prev.startTime?.trim() || formatCurrentCrisisDateTime(),
+      closureTime: nextIsClosed ? (prev.closureTime?.trim() || formatCurrentCrisisDateTime()) : '',
+      closedBy: nextIsClosed ? (prev.closedBy?.trim() || currentUser.name) : '',
+    }));
   };
 
   const handleSaveForm = (e: React.FormEvent) => {
@@ -452,35 +482,44 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
     }
 
     const nowIso = new Date().toISOString();
+    const isClosed = isCrisisClosedStatus(formData.status);
+    const normalizedFormData: Omit<CrisisIncident, 'id'> = {
+      ...formData,
+      startTime: formData.startTime?.trim() || formatCurrentCrisisDateTime(),
+      closureTime: isClosed ? (formData.closureTime?.trim() || formatCurrentCrisisDateTime()) : '',
+      closedBy: isClosed ? (formData.closedBy?.trim() || currentUser.name) : '',
+    };
 
     if (editingIncident) {
       onUpdateIncident({
         ...editingIncident,
-        ...formData,
+        ...normalizedFormData,
         updatedAt: nowIso,
       });
     } else if (multipleExtracted.length > 1) {
       // Save current edited first entry + remaining extracted records
       onAddIncident({
         id: generateNextId(),
-        ...formData,
+        ...normalizedFormData,
         createdAt: nowIso,
         updatedAt: nowIso,
         createdBy: currentUser.name,
       });
       multipleExtracted.slice(1).forEach((item, idx) => {
         const year = new Date().getFullYear();
+        const itemIsClosed = isCrisisClosedStatus(item.status);
         onAddIncident({
           id: `CRISIS-${year}-${String(incidents.length + idx + 2).padStart(3, '0')}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
           sender: item.sender || '',
           systemAffected: item.systemAffected || '',
-          startTime: item.startTime || '',
-          closureTime: item.closureTime || '',
+          startTime: item.startTime || formatCurrentCrisisDateTime(),
+          closureTime: itemIsClosed ? (item.closureTime || formatCurrentCrisisDateTime()) : '',
           impact: item.impact || '',
           description: item.description || '',
           rootCause: item.rootCause || '',
           owner: item.owner || '',
           status: item.status || 'Open',
+          closedBy: itemIsClosed ? currentUser.name : '',
           createdAt: nowIso,
           updatedAt: nowIso,
           createdBy: currentUser.name,
@@ -489,7 +528,7 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
     } else {
       onAddIncident({
         id: generateNextId(),
-        ...formData,
+        ...normalizedFormData,
         createdAt: nowIso,
         updatedAt: nowIso,
         createdBy: currentUser.name,
@@ -512,10 +551,13 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
   };
 
   const handleQuickToggleStatus = (inc: CrisisIncident) => {
-    const isClosed = (inc.status || '').toLowerCase() === 'closed';
+    const currentlyClosed = isCrisisClosedStatus(inc.status);
     onUpdateIncident({
       ...inc,
-      status: isClosed ? 'Open' : 'Closed',
+      status: currentlyClosed ? 'Open' : 'Closed',
+      startTime: inc.startTime || formatCurrentCrisisDateTime(),
+      closureTime: currentlyClosed ? '' : formatCurrentCrisisDateTime(),
+      closedBy: currentlyClosed ? '' : currentUser.name,
       updatedAt: new Date().toISOString(),
     });
   };
@@ -526,12 +568,13 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
       Sender: inc.sender,
       'System Affected': inc.systemAffected,
       'Start Time': inc.startTime,
-      'Closure Time': inc.closureTime,
+      'Closure Time': isCrisisClosedStatus(inc.status) ? inc.closureTime : '',
       Impact: inc.impact,
       Description: inc.description,
       'Root cause': inc.rootCause,
       Owner: inc.owner,
       Status: inc.status,
+      'Closed By': isCrisisClosedStatus(inc.status) ? (inc.closedBy || '') : '',
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -545,7 +588,13 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
     const file = e.dataTransfer?.files?.[0];
     if (file && file.type.startsWith('image/')) {
       setEditingIncident(null);
-      setFormData(EMPTY_FORM);
+      setFormData({
+        ...EMPTY_FORM,
+        startTime: formatCurrentCrisisDateTime(),
+        closureTime: '',
+        status: 'Open',
+        closedBy: '',
+      });
       setExtractMode('image');
       resetModalState();
       setShowModal(true);
@@ -858,18 +907,31 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                     <div className="p-2.5 rounded-xl bg-sky-50/70 dark:bg-[#001D2F]/80 border border-sky-100 dark:border-[#00B4C7]/15">
                       <div className="flex items-center justify-between mb-0.5">
                         <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                          <CheckCircle2 className={`w-3 h-3 ${isCrisisClosedStatus(inc.status) ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
                           Closure Time
                         </span>
-                        {duration && (
+                        {isCrisisClosedStatus(inc.status) && duration && (
                           <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                             ({duration})
                           </span>
                         )}
                       </div>
-                      <span className="font-mono font-bold text-slate-900 dark:text-white block" dir="ltr">
-                        {inc.closureTime || '—'}
-                      </span>
+                      {isCrisisClosedStatus(inc.status) ? (
+                        <div className="space-y-0.5">
+                          <span className="font-mono font-bold text-slate-900 dark:text-white block" dir="ltr">
+                            {inc.closureTime || '—'}
+                          </span>
+                          {inc.closedBy && (
+                            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">
+                              {isEn ? `Closed by: ${inc.closedBy}` : `أُغلقت بواسطة: ${inc.closedBy}`}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs font-bold text-slate-400 dark:text-slate-500 block">
+                          {isEn ? '— (Still Open)' : '— (مفتوحة الآن)'}
+                        </span>
+                      )}
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#001D2F]/70 border border-slate-200/80 dark:border-[#00B4C7]/15">
@@ -999,12 +1061,14 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                   <th className="p-3 min-w-[180px]">Root cause</th>
                   <th className="p-3 whitespace-nowrap">Owner</th>
                   <th className="p-3 whitespace-nowrap">Status</th>
+                  <th className="p-3 whitespace-nowrap">Closed By</th>
                   <th className="p-3 whitespace-nowrap text-center">{isEn ? 'Actions' : 'إجراءات'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#00B4C7]/15">
                 {filteredIncidents.map((inc) => {
                   const st = getStatusStyle(inc.status);
+                  const rowIsClosed = isCrisisClosedStatus(inc.status);
                   return (
                     <tr key={inc.id} className="hover:bg-sky-50/50 dark:hover:bg-[#002B43]/60 transition-colors">
                       <td className="p-3 font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap" dir="ltr">
@@ -1017,7 +1081,7 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                         {inc.startTime || '—'}
                       </td>
                       <td className="p-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap" dir="ltr">
-                        {inc.closureTime || '—'}
+                        {rowIsClosed ? (inc.closureTime || '—') : '—'}
                       </td>
                       <td className="p-3 font-semibold text-slate-800 dark:text-slate-200" dir="auto">
                         {inc.impact || '—'}
@@ -1040,6 +1104,9 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                           <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
                           <span>{inc.status || 'Open'}</span>
                         </button>
+                      </td>
+                      <td className="p-3 font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap" dir="auto">
+                        {rowIsClosed ? (inc.closedBy || '—') : '—'}
                       </td>
                       <td className="p-3 whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
@@ -1292,30 +1359,82 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Start Time
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700 dark:text-slate-200">
+                        Start Time
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData({ ...formData, startTime: formatCurrentCrisisDateTime() });
+                        }}
+                        className="text-[10px] font-bold text-sky-600 dark:text-[#38DFF2] hover:underline cursor-pointer"
+                      >
+                        {isEn ? 'Set Now' : 'الآن'}
+                      </button>
+                    </div>
                     <input
-                      type="text"
+                      type="datetime-local"
                       dir="ltr"
-                      value={formData.startTime}
-                      onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
-                      placeholder="10/12/2026 03:10 AM"
-                      className="w-full rounded-xl bg-slate-50 dark:bg-[#001D2F] border border-slate-200 dark:border-[#00B4C7]/25 px-3 py-2 font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      value={toDateTimeLocalInput(formData.startTime)}
+                      onChange={(e) => {
+                        setFormData({ ...formData, startTime: fromDateTimeLocalInput(e.target.value) });
+                      }}
+                      onClick={(e) => {
+                        try {
+                          (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                        } catch {}
+                      }}
+                      className="w-full rounded-xl bg-slate-50 dark:bg-[#001D2F] border border-slate-200 dark:border-[#00B4C7]/25 px-3 py-2 font-mono text-slate-900 dark:text-white [color-scheme:light] dark:[color-scheme:dark] cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Closure Time
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700 dark:text-slate-200">
+                        Closure Time
+                      </label>
+                      {isCrisisClosedStatus(formData.status) ? (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormData({
+                                ...formData,
+                                closureTime: formatCurrentCrisisDateTime(),
+                                closedBy: formData.closedBy?.trim() || currentUser.name,
+                              });
+                            }}
+                            className="text-[10px] font-bold text-sky-600 dark:text-[#38DFF2] hover:underline cursor-pointer"
+                          >
+                            {isEn ? 'Set Now' : 'الآن'}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-400">
+                          {isEn ? 'Auto-set when Closed' : 'يُسجل تلقائياً عند Closed'}
+                        </span>
+                      )}
+                    </div>
                     <input
-                      type="text"
+                      type="datetime-local"
                       dir="ltr"
-                      value={formData.closureTime}
-                      onChange={(e) => setFormData({ ...formData, closureTime: e.target.value })}
-                      placeholder="10/12/2026 03:40 AM"
-                      className="w-full rounded-xl bg-slate-50 dark:bg-[#001D2F] border border-slate-200 dark:border-[#00B4C7]/25 px-3 py-2 font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      disabled={!isCrisisClosedStatus(formData.status)}
+                      value={isCrisisClosedStatus(formData.status) ? toDateTimeLocalInput(formData.closureTime) : ''}
+                      onChange={(e) => {
+                        setFormData({ ...formData, closureTime: fromDateTimeLocalInput(e.target.value) });
+                      }}
+                      onClick={(e) => {
+                        if (!isCrisisClosedStatus(formData.status)) return;
+                        try {
+                          (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                        } catch {}
+                      }}
+                      className={`w-full rounded-xl border px-3 py-2 font-mono [color-scheme:light] dark:[color-scheme:dark] focus:outline-none ${
+                        isCrisisClosedStatus(formData.status)
+                          ? 'bg-slate-50 dark:bg-[#001D2F] border-slate-200 dark:border-[#00B4C7]/25 text-slate-900 dark:text-white cursor-pointer focus:ring-2 focus:ring-sky-500'
+                          : 'bg-slate-100/80 dark:bg-[#001624] border-slate-200/70 dark:border-slate-700/60 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                      }`}
                     />
                   </div>
 
@@ -1352,23 +1471,37 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                       <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
                         Status
                       </label>
-                      <input
-                        type="text"
-                        list="crisis-status-suggestions"
-                        dir="auto"
+                      <select
+                        dir="ltr"
                         value={formData.status}
-                        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                        placeholder="Closed"
-                        className="w-full rounded-xl bg-slate-50 dark:bg-[#001D2F] border border-slate-200 dark:border-[#00B4C7]/25 px-3 py-2 font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-                      />
-                      <datalist id="crisis-status-suggestions">
-                        <option value="Open" />
-                        <option value="Investigating" />
-                        <option value="Monitoring" />
-                        <option value="Closed" />
-                      </datalist>
+                        onChange={(e) => handleStatusChange(e.target.value)}
+                        className="w-full rounded-xl bg-slate-50 dark:bg-[#001D2F] border border-slate-200 dark:border-[#00B4C7]/25 px-3 py-2 font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer"
+                      >
+                        <option value="Open">Open</option>
+                        <option value="Investigating">Investigating</option>
+                        <option value="Monitoring">Monitoring</option>
+                        <option value="Closed">Closed</option>
+                        {!['Open', 'Investigating', 'Monitoring', 'Closed'].includes(formData.status) && formData.status && (
+                          <option value={formData.status}>{formData.status}</option>
+                        )}
+                      </select>
                     </div>
                   </div>
+
+                  {isCrisisClosedStatus(formData.status) && (
+                    <div className="sm:col-span-2 p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-500/30 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{isEn ? 'Closed By:' : 'تم إغلاق الأزمة بواسطة:'}</span>
+                        <span className="font-black text-slate-900 dark:text-white">
+                          {formData.closedBy || currentUser.name}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300" dir="ltr">
+                        {formData.closureTime}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-3 text-xs">

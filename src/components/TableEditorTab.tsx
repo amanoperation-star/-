@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import supabaseSchemaSql from '../data/supabase_schema.sql?raw';
 
 interface TableEditorTabProps {
   supabaseConfig: { url: string; key: string };
@@ -46,136 +47,7 @@ export const TableEditorTab: React.FC<TableEditorTabProps> = ({ supabaseConfig, 
   const [editRowData, setEditRowData] = useState<string>('');
   const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
 
-  const sqlDDLCode = `-- =========================================================================
--- كود إنشاء وتحديث جداول المنظومة في Supabase Table Editor / SQL Editor
--- (Enterprise Issue Tracker & Management System Schema v9.0)
--- =========================================================================
-
--- 1. جدول التذاكر والبلاغات (issues)
-CREATE TABLE IF NOT EXISTS public.issues (
-  id TEXT PRIMARY KEY,
-  client TEXT NOT NULL DEFAULT 'عميل',
-  client_email TEXT,
-  client_phone TEXT,
-  tag TEXT DEFAULT 'General',
-  type TEXT DEFAULT 'تقني / Technical',
-  desc_text TEXT DEFAULT '',
-  assigned TEXT DEFAULT 'فريق الدعم',
-  owner TEXT DEFAULT 'النظام',
-  priority TEXT DEFAULT 'Medium',
-  status TEXT DEFAULT 'Open',
-  worktime INTEGER DEFAULT 0,
-  csat INTEGER DEFAULT 5,
-  created_at TEXT DEFAULT NOW()::TEXT,
-  due_date TEXT DEFAULT (NOW() + INTERVAL '2 days')::TEXT,
-  attachment TEXT,
-  comments JSONB DEFAULT '[]'::jsonb,
-  timeline JSONB DEFAULT '[]'::jsonb
-);
-
--- 2. جدول المستخدمين والحسابات والصلاحيات (app_users)
-CREATE TABLE IF NOT EXISTS public.app_users (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  username TEXT UNIQUE NOT NULL,
-  email TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'Agent',
-  department TEXT DEFAULT 'الدعم الفني والعمليات',
-  avatar TEXT,
-  password TEXT DEFAULT '123456',
-  permissions JSONB DEFAULT '[]'::jsonb
-);
-
--- 3. جدول أنشطة اعتماد التغيير ونوافذ الصيانة (cab_activities)
-CREATE TABLE IF NOT EXISTS public.cab_activities (
-  id TEXT PRIMARY KEY,
-  activity_name TEXT NOT NULL,
-  scope TEXT,
-  impacted_services TEXT,
-  service_impact TEXT,
-  stop_service_target_system TEXT,
-  stopped_system_name TEXT,
-  downtime_required TEXT DEFAULT 'No',
-  date TEXT,
-  start_time TEXT,
-  end_time TEXT,
-  maintenance_window TEXT,
-  requestor TEXT,
-  tpm TEXT,
-  change_management TEXT DEFAULT 'IT Change Management',
-  status TEXT DEFAULT 'Pending Approval',
-  risk_level TEXT DEFAULT 'Low',
-  rollback_plan TEXT,
-  rollback_reason TEXT,
-  comments JSONB DEFAULT '[]'::jsonb,
-  audit_trail JSONB DEFAULT '[]'::jsonb,
-  created_at TEXT DEFAULT NOW()::TEXT
-);
-
--- 4. جدول مركز إدارة الأزمات والأعطال الكبرى (crisis_incidents)
-CREATE TABLE IF NOT EXISTS public.crisis_incidents (
-  id TEXT PRIMARY KEY,
-  sender TEXT,
-  system_affected TEXT NOT NULL,
-  start_time TEXT,
-  closure_time TEXT,
-  impact TEXT,
-  description TEXT,
-  root_cause TEXT,
-  owner TEXT,
-  status TEXT DEFAULT 'Open',
-  severity TEXT,
-  notes TEXT,
-  created_by TEXT,
-  created_at TEXT DEFAULT NOW()::TEXT,
-  updated_at TEXT DEFAULT NOW()::TEXT
-);
-
--- 5. جدول متجر النظام السحابي الشامل (system_cloud_store)
-CREATE TABLE IF NOT EXISTS public.system_cloud_store (
-  key TEXT PRIMARY KEY,
-  data JSONB NOT NULL DEFAULT '{}'::jsonb,
-  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
--- 6. جدول سجلات التدقيق والمراجعة (audit_logs)
-CREATE TABLE IF NOT EXISTS public.audit_logs (
-  id TEXT PRIMARY KEY,
-  timestamp TEXT DEFAULT NOW()::TEXT,
-  user_name TEXT,
-  action TEXT,
-  details TEXT,
-  category TEXT DEFAULT 'System'
-);
-
--- =========================================================================
--- إعدادات الأمان وسياسات RLS (Row Level Security) لضمان القراءة والكتابة
--- =========================================================================
-
-ALTER TABLE public.issues ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.cab_activities ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.crisis_incidents ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.system_cloud_store ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "Allow public full access on issues" ON public.issues;
-DROP POLICY IF EXISTS "Allow public full access on app_users" ON public.app_users;
-DROP POLICY IF EXISTS "Allow public full access on cab_activities" ON public.cab_activities;
-DROP POLICY IF EXISTS "Allow public full access on crisis_incidents" ON public.crisis_incidents;
-DROP POLICY IF EXISTS "Allow public full access on system_cloud_store" ON public.system_cloud_store;
-DROP POLICY IF EXISTS "Allow public full access on audit_logs" ON public.audit_logs;
-
-CREATE POLICY "Allow public full access on issues" ON public.issues FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access on app_users" ON public.app_users FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access on cab_activities" ON public.cab_activities FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access on crisis_incidents" ON public.crisis_incidents FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access on system_cloud_store" ON public.system_cloud_store FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR ALL USING (true) WITH CHECK (true);
-
-CREATE INDEX IF NOT EXISTS idx_crisis_status ON public.crisis_incidents(status);
-CREATE INDEX IF NOT EXISTS idx_crisis_system ON public.crisis_incidents(system_affected);
-`;
+  const sqlDDLCode = supabaseSchemaSql;
 
   // Fetch table data from Supabase
   const loadTableData = async () => {
@@ -265,7 +137,7 @@ CREATE INDEX IF NOT EXISTS idx_crisis_system ON public.crisis_incidents(system_a
       if (selectedTable === 'issues') return ['id', 'client', 'type', 'status', 'priority', 'assigned', 'created_at'];
       if (selectedTable === 'app_users') return ['id', 'name', 'username', 'email', 'role', 'department'];
       if (selectedTable === 'cab_activities') return ['id', 'activity_name', 'status', 'requestor', 'risk_level'];
-      if (selectedTable === 'crisis_incidents') return ['id', 'sender', 'system_affected', 'start_time', 'closure_time', 'impact', 'owner', 'status'];
+      if (selectedTable === 'crisis_incidents') return ['id', 'sender', 'system_affected', 'start_time', 'closure_time', 'impact', 'owner', 'status', 'closed_by'];
       if (selectedTable === 'system_cloud_store') return ['key', 'data', 'updated_at'];
       if (selectedTable === 'audit_logs') return ['id', 'timestamp', 'user_name', 'action', 'details'];
       return ['id'];
@@ -292,7 +164,7 @@ CREATE INDEX IF NOT EXISTS idx_crisis_system ON public.crisis_incidents(system_a
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-lg text-white">محرر ومستعرض الجداول المحدث (Supabase Table Editor)</h3>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  إصدار 9.0 المحدث ⚡
+                  إصدار 10.0 المحدث ⚡
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-1 font-medium leading-relaxed">

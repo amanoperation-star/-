@@ -233,3 +233,49 @@ export const computeCrisisDuration = (startTime: string, closureTime: string, is
   if (mins === 0) return isEn ? `${hrs}h` : `${hrs} ساعة`;
   return isEn ? `${hrs}h ${mins}m` : `${hrs} ساعة و ${mins} دقيقة`;
 };
+
+export const isCrisisClosedStatus = (status?: string): boolean => {
+  const lower = (status || '').trim().toLowerCase();
+  return lower === 'closed' || lower === 'resolved';
+};
+
+export const formatCurrentCrisisDateTime = (date = new Date()): string => {
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const yyyy = date.getFullYear();
+  const h24 = date.getHours();
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = String(h24 % 12 || 12).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${h12}:${min} ${ampm}`;
+};
+
+export const toDateTimeLocalInput = (displayStr?: string): string => {
+  const raw = (displayStr || '').trim().replace(/\.+$/, '');
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw)) return raw.slice(0, 16);
+  const m = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+  if (!m) return '';
+  const dd = m[1].padStart(2, '0');
+  const mm = m[2].padStart(2, '0');
+  let yyyy = m[3];
+  if (yyyy.length === 2) yyyy = `20${yyyy}`;
+  let hh = Number(m[4]);
+  const min = m[5].padStart(2, '0');
+  const ampm = m[6]?.toUpperCase();
+  if (ampm === 'PM' && hh < 12) hh += 12;
+  if (ampm === 'AM' && hh === 12) hh = 0;
+  return `${yyyy}-${mm}-${dd}T${String(hh).padStart(2, '0')}:${min}`;
+};
+
+export const fromDateTimeLocalInput = (localVal: string): string => {
+  if (!localVal) return '';
+  const [datePart, timePart] = localVal.split('T');
+  if (!datePart || !timePart) return '';
+  const [yyyy, mm, dd] = datePart.split('-');
+  const [hStr, minStr] = timePart.split(':');
+  const h24 = Number(hStr);
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = String(h24 % 12 || 12).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${h12}:${minStr} ${ampm}`;
+};

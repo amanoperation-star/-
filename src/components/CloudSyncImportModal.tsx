@@ -179,6 +179,7 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
         severity: row.severity || undefined,
         notes: row.notes || undefined,
         createdBy: row.created_by || row.createdBy || undefined,
+        closedBy: row.closed_by || row.closedBy || undefined,
         createdAt: row.created_at || row.createdAt || new Date().toISOString(),
         updatedAt: row.updated_at || row.updatedAt || undefined,
       }));

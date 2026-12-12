@@ -511,6 +511,7 @@ async function pushCrisisIncidentsToSupabase(crisisList: any[]) {
     severity: c.severity || null,
     notes: c.notes || null,
     created_by: c.createdBy || null,
+    closed_by: c.closedBy || null,
     created_at: c.createdAt || new Date().toISOString(),
     updated_at: c.updatedAt || new Date().toISOString(),
   }));
@@ -703,6 +704,7 @@ async function syncWithSupabase(force = false) {
             severity: row.severity || undefined,
             notes: row.notes || undefined,
             createdBy: row.created_by || row.createdBy || undefined,
+            closedBy: row.closed_by || row.closedBy || undefined,
             createdAt: row.created_at || row.createdAt || new Date().toISOString(),
             updatedAt: row.updated_at || row.updatedAt || undefined,
           }));

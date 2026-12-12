@@ -777,8 +777,9 @@ export default function App() {
     try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
     upsertSingleCrisisToSupabase(inc);
     syncFullStateToServer({ crisisIncidents: next });
-    addAuditLog('تحديث سجل أزمة', `تحديث بيانات الأزمة ${inc.id} (${inc.status})`);
-    addNotification('تحديث سجل أزمة 🔄', `تم تحديث حالة الأزمة ${inc.id} إلى (${inc.status})`, undefined, 'info');
+    const closedSuffix = inc.closedBy ? ` — أُغلقت بواسطة: ${inc.closedBy}` : '';
+    addAuditLog('تحديث سجل أزمة', `تحديث بيانات الأزمة ${inc.id} (${inc.status})${closedSuffix}`);
+    addNotification('تحديث سجل أزمة 🔄', `تم تحديث حالة الأزمة ${inc.id} إلى (${inc.status})${closedSuffix}`, undefined, 'info');
   };
 
   const handleDeleteCrisisIncident = (id: string) => {
@@ -1594,6 +1595,7 @@ export default function App() {
       severity: row.severity || undefined,
       notes: row.notes || undefined,
       createdBy: row.created_by || row.createdBy || undefined,
+      closedBy: row.closed_by || row.closedBy || undefined,
       createdAt: row.created_at || row.createdAt || new Date().toISOString(),
       updatedAt: row.updated_at || row.updatedAt || undefined,
     };
@@ -3183,6 +3185,7 @@ export default function App() {
         severity: crisis.severity || null,
         notes: crisis.notes || null,
         created_by: crisis.createdBy || null,
+        closed_by: crisis.closedBy || null,
         created_at: crisis.createdAt || new Date().toISOString(),
         updated_at: crisis.updatedAt || new Date().toISOString(),
       };
@@ -4565,6 +4568,7 @@ export default function App() {
           severity: c.severity || null,
           notes: c.notes || null,
           created_by: c.createdBy || null,
+          closed_by: c.closedBy || null,
           created_at: c.createdAt || new Date().toISOString(),
           updated_at: c.updatedAt || new Date().toISOString(),
         }));

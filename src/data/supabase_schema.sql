@@ -1,6 +1,7 @@
 -- =========================================================================
 -- كود إنشاء وتحديث جداول المنظومة في Supabase Table Editor / SQL Editor
--- (Enterprise Issue Tracker & Management System Schema v9.0)
+-- (Enterprise Issue Tracker, CAB & Crisis Management System Schema v10.0)
+-- آمن للتنفيذ سواء على قاعدة بيانات جديدة أو لتحديث قاعدة بيانات قائمة
 -- =========================================================================
 
 -- 1. جدول التذاكر والبلاغات (issues)
@@ -22,8 +23,34 @@ CREATE TABLE IF NOT EXISTS public.issues (
   due_date TEXT DEFAULT (NOW() + INTERVAL '2 days')::TEXT,
   attachment TEXT,
   comments JSONB DEFAULT '[]'::jsonb,
-  timeline JSONB DEFAULT '[]'::jsonb
+  timeline JSONB DEFAULT '[]'::jsonb,
+  is_external_owner BOOLEAN DEFAULT FALSE,
+  external_owner_details JSONB,
+  merged_into_ticket_id TEXT,
+  merged_ticket_ids JSONB DEFAULT '[]'::jsonb,
+  client_notes TEXT,
+  sla_paused BOOLEAN DEFAULT FALSE,
+  sla_paused_reason TEXT,
+  sla_paused_at TEXT,
+  sla_extended_hours INTEGER DEFAULT 0,
+  sla_extension_reason TEXT,
+  submitted_by_client BOOLEAN DEFAULT FALSE
 );
+
+-- ترقية جدول issues بالأعمدة الإضافية في حال كان منشأً مسبقاً
+ALTER TABLE public.issues
+  ADD COLUMN IF NOT EXISTS attachment TEXT,
+  ADD COLUMN IF NOT EXISTS is_external_owner BOOLEAN DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS external_owner_details JSONB,
+  ADD COLUMN IF NOT EXISTS merged_into_ticket_id TEXT,
+  ADD COLUMN IF NOT EXISTS merged_ticket_ids JSONB DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS client_notes TEXT,
+  ADD COLUMN IF NOT EXISTS sla_paused BOOLEAN DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS sla_paused_reason TEXT,
+  ADD COLUMN IF NOT EXISTS sla_paused_at TEXT,
+  ADD COLUMN IF NOT EXISTS sla_extended_hours INTEGER DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS sla_extension_reason TEXT,
+  ADD COLUMN IF NOT EXISTS submitted_by_client BOOLEAN DEFAULT FALSE;
 
 -- 2. جدول المستخدمين والحسابات والصلاحيات (app_users)
 CREATE TABLE IF NOT EXISTS public.app_users (
@@ -79,9 +106,19 @@ CREATE TABLE IF NOT EXISTS public.crisis_incidents (
   severity TEXT,
   notes TEXT,
   created_by TEXT,
+  closed_by TEXT,
   created_at TEXT DEFAULT NOW()::TEXT,
   updated_at TEXT DEFAULT NOW()::TEXT
 );
+
+-- ترقية جدول الأزمات بعمود closed_by (اسم القائم بالإغلاق) وبقية الحقول المحدثة
+ALTER TABLE public.crisis_incidents
+  ADD COLUMN IF NOT EXISTS severity TEXT,
+  ADD COLUMN IF NOT EXISTS notes TEXT,
+  ADD COLUMN IF NOT EXISTS created_by TEXT,
+  ADD COLUMN IF NOT EXISTS closed_by TEXT,
+  ADD COLUMN IF NOT EXISTS created_at TEXT DEFAULT NOW()::TEXT,
+  ADD COLUMN IF NOT EXISTS updated_at TEXT DEFAULT NOW()::TEXT;
 
 -- 5. جدول متجر النظام السحابي الشامل (system_cloud_store: الأقسام، الإعدادات، الوسوم)
 CREATE TABLE IF NOT EXISTS public.system_cloud_store (
@@ -138,3 +175,4 @@ CREATE INDEX IF NOT EXISTS idx_app_users_role ON public.app_users(role);
 CREATE INDEX IF NOT EXISTS idx_cab_status ON public.cab_activities(status);
 CREATE INDEX IF NOT EXISTS idx_crisis_status ON public.crisis_incidents(status);
 CREATE INDEX IF NOT EXISTS idx_crisis_system ON public.crisis_incidents(system_affected);
+CREATE INDEX IF NOT EXISTS idx_crisis_closed_by ON public.crisis_incidents(closed_by);
