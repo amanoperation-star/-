@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Home,
-  ListTodo, 
   LayoutDashboard, 
   Clock, 
   Globe, 
@@ -26,18 +25,20 @@ import {
   Sparkles, 
   ShieldAlert,
   ChevronDown,
-  FolderKanban,
-  Presentation
+  Wrench,
+  Presentation,
+  CheckSquare
 } from 'lucide-react';
-import { AppUser, Issue, CabBusinessActivity, CrisisIncident, GeneralSettings } from '../types';
+import { AppUser, Issue, CabBusinessActivity, CrisisIncident, GeneralSettings, PersonalTask } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
 import { hasPermission } from '../utils/permissions';
 import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
+import { verifyPassword } from '../utils/password';
 
 export interface SidebarProps {
-  currentTab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   currentUser: AppUser;
   users: AppUser[];
   onSwitchUser: (user: AppUser) => void;
@@ -45,6 +46,7 @@ export interface SidebarProps {
   issues: Issue[];
   cabActivities?: CabBusinessActivity[];
   crisisIncidents?: CrisisIncident[];
+  personalTasks?: PersonalTask[];
   breachedCount: number;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -64,7 +66,7 @@ export interface SidebarProps {
 }
 
 interface NavItemDef {
-  id: 'home' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
+  id: 'home' | 'my-tasks' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
   title: string;
   subtitle: string;
   icon: any;
@@ -81,6 +83,7 @@ type SidebarGroupId = 'core' | 'operations' | 'monitoring' | 'admin';
 const getGroupForTab = (tab: SidebarProps['currentTab']): SidebarGroupId => {
   switch (tab) {
     case 'home':
+    case 'my-tasks':
       return 'core';
     case 'issues':
     case 'issue-mgmt':
@@ -97,7 +100,7 @@ const getGroupForTab = (tab: SidebarProps['currentTab']): SidebarGroupId => {
       return 'admin';
     default:
       return 'core';
-  }
+ }
 };
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -110,6 +113,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   issues = [],
   cabActivities = [],
   crisisIncidents = [],
+  personalTasks = [],
   breachedCount = 0,
   isCollapsed,
   onToggleCollapse,
@@ -137,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   useEffect(() => {
     setExpandedGroupId(getGroupForTab(currentTab));
-  }, [currentTab]);
+ }, [currentTab]);
 
   const activeTicketsCount = issues.filter(
     (i) => i.status !== 'Resolved' && i.status !== 'Closed'
@@ -150,14 +154,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const openCrisisCount = crisisIncidents.filter((c) => {
     const s = (c.status || '').toLowerCase();
     return s !== 'closed' && s !== 'resolved';
-  }).length;
+ }).length;
+
+  const todayKey = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+ })();
+
+  const myPendingTasksCount = personalTasks.filter(
+    (pt) =>
+      pt.userId === currentUser.id &&
+      pt.dateKey === todayKey &&
+      (pt.bucket === 'new' || pt.bucket === 'remaining' || pt.bucket === 'blocked')
+  ).length;
 
   const navGroups: {
     id: SidebarGroupId;
     groupTitle: string;
     groupIcon: any;
     items: NavItemDef[];
-  }[] = [
+ }[] = [
     {
       id: 'core',
       groupTitle: language === 'en' ? 'Core & Discovery' : 'الرئيسية والاستكشاف',
@@ -171,9 +187,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'cyan',
           activeColorClass: 'bg-gradient-to-r from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:via-[#0866FF] dark:to-[#8B24FF] text-white font-black shadow-md shadow-sky-600/30 dark:shadow-[#0866FF]/30 border border-sky-400/60 dark:border-[#00B4C7]/40',
           permission: 'page.home',
-        },
+ },
+        {
+          id: 'my-tasks',
+          title: language === 'en' ? 'My Daily Tasks' : 'مهامي اليومية',
+          subtitle: language === 'en' ? 'Done, remaining, blocked & follow-ups' : 'إنجازك اليومي والمتبقي والمتعطل والـ Follow-up',
+          icon: CheckSquare,
+          color: 'indigo',
+          activeColorClass: 'bg-indigo-600 text-white font-black shadow-md shadow-indigo-600/30 border border-indigo-400/50',
+          badge: myPendingTasksCount > 0 ? myPendingTasksCount : null,
+          badgeType: 'info',
+          permission: 'page.my_tasks',
+ },
       ],
-    },
+ },
     {
       id: 'operations',
       groupTitle: language === 'en' ? 'Operations & Tickets' : 'العمليات والتشغيل',
@@ -181,24 +208,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         {
           id: 'issues',
-          title: language === 'en' ? 'Tickets & Issues Log' : 'سجل المشاكل والبلاغات',
-          subtitle: language === 'en' ? 'Track and resolve support tickets' : 'إدارة وتتبع دورة حياة التذاكر الفنية',
-          icon: ListTodo,
-          color: 'blue',
-          activeColorClass: 'bg-blue-600 text-white shadow-md shadow-blue-600/30',
+          title: language === 'en' ? 'Direct Client Tickets' : 'بلاغات العملاء المباشرة',
+          subtitle: language === 'en' ? 'Direct client reports & live SLA timers' : 'استقبال ومتابعة بلاغات وتذاكر العملاء',
+          icon: Headset,
+          color: 'sky',
+          activeColorClass: 'bg-sky-600 dark:bg-blue-600 text-white shadow-md shadow-sky-600/30',
           badge: activeTicketsCount > 0 ? activeTicketsCount : null,
           badgeType: 'info',
           permission: 'page.issues',
-        },
+ },
         {
           id: 'issue-mgmt',
-          title: language === 'en' ? 'Issue Management (Excel)' : 'إدارة المشاكل واستيراد إكسل',
-          subtitle: language === 'en' ? 'Excel import, status & history tracking' : 'رفع إكسل ومتابعة الـ History والحالات',
-          icon: FolderKanban,
+          title: language === 'en' ? 'Operational & Service Issues' : 'الأعطال التشغيلية والخدمات',
+          subtitle: language === 'en' ? 'Service outages, status & action history' : 'متابعة أعطال الخدمات وسجل الإجراءات',
+          icon: Wrench,
           color: 'emerald',
           activeColorClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
           permission: 'page.issue_mgmt',
-        },
+ },
         {
           id: 'presentations',
           title: language === 'en' ? 'Presentation Center' : 'إنشاء العروض التقديمية',
@@ -207,7 +234,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'cyan',
           activeColorClass: 'bg-[#062A46] text-[#00AEC7] border border-[#00AEC7]/40 shadow-md',
           permission: 'page.presentations',
-        },
+ },
         {
           id: 'customer',
           title: language === 'en' ? 'Customer Portal' : 'بوابة متابعة العميل',
@@ -216,7 +243,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'purple',
           activeColorClass: 'bg-purple-600 text-white shadow-md shadow-purple-600/30',
           permission: 'page.customer',
-        },
+ },
         {
           id: 'cab',
           title: language === 'en' ? 'Change Advisory (CAB)' : 'اعتماد التغييرات (CAB)',
@@ -227,7 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: pendingCabCount > 0 ? pendingCabCount : null,
           badgeType: 'default',
           permission: 'page.cab_board',
-        },
+ },
         {
           id: 'crisis',
           title: 'Crisis Management Center',
@@ -238,9 +265,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: openCrisisCount > 0 ? openCrisisCount : null,
           badgeType: 'danger',
           permission: 'page.crisis_center',
-        },
+ },
       ],
-    },
+ },
     {
       id: 'monitoring',
       groupTitle: language === 'en' ? 'Monitoring & SLA' : 'المتابعة والحوكمة',
@@ -254,7 +281,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'indigo',
           activeColorClass: 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30',
           permission: 'page.dashboard',
-        },
+ },
         {
           id: 'sla',
           title: language === 'en' ? 'SLA Governance' : 'إدارة اتفاقيات SLA',
@@ -265,7 +292,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: breachedCount > 0 ? (language === 'en' ? `${breachedCount} Breached` : `${breachedCount} متأخرة`) : null,
           badgeType: 'danger',
           permission: 'page.sla',
-        },
+ },
         {
           id: 'analytics',
           title: language === 'en' ? 'Analytics Reports' : 'تقارير الأداء (Recharts)',
@@ -274,9 +301,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'sky',
           activeColorClass: 'bg-sky-600 text-white shadow-md shadow-sky-600/30',
           permission: 'page.analytics',
-        },
+ },
       ],
-    },
+ },
     {
       id: 'admin',
       groupTitle: language === 'en' ? 'Administration' : 'الإدارة والتحكم',
@@ -290,9 +317,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'emerald',
           activeColorClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
           adminOnly: true,
-        },
+ },
       ],
-    },
+ },
   ];
 
   const getLogoIcon = () => {
@@ -308,8 +335,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'ToolLogo':
       default:
         return <ToolLogoMark className="w-8 h-7 drop-shadow-[0_4px_10px_rgba(8,102,255,0.35)]" />;
-    }
-  };
+ }
+ };
 
   const getGradientClass = () => {
     const preset = generalSettings?.headerColorPreset || 'indigo-emerald';
@@ -327,29 +354,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'indigo-emerald':
       default:
         return 'from-[#00B4C7] via-[#0866FF] to-[#8B24FF] shadow-[#0866FF]/35';
-    }
-  };
+ }
+ };
 
   const handleItemClick = (id: any) => {
     setCurrentTab(id);
     if (isMobileOpen) {
       onCloseMobile();
-    }
-  };
+ }
+ };
 
-  const handleConfirmSwitch = () => {
+  const handleConfirmSwitch = async () => {
     if (!targetUser) return;
-    const requiredPassword = targetUser.password || '123456';
-    if (switchPasswordInput === requiredPassword) {
+    const ok = await verifyPassword(switchPasswordInput, targetUser.password, targetUser.role);
+    if (ok) {
       onSwitchUser(targetUser);
       setShowSwitchModal(false);
       setTargetUser(null);
       setSwitchPasswordInput('');
       setSwitchPasswordError('');
-    } else {
+ } else {
       setSwitchPasswordError('كلمة المرور غير صحيحة، يرجى المحاولة مرة أخرى');
-    }
-  };
+ }
+ };
 
   return (
     <>
@@ -364,26 +391,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Main Sidebar Shell (Right-aligned for RTL) */}
       <aside
-        className={`fixed top-0 bottom-0 right-0 z-50 flex flex-col bg-white dark:bg-[#001C2E]/88 dark:backdrop-blur-2xl border-l border-sky-200 dark:border-[#00B4C7]/20 shadow-2xl lg:shadow-xs transition-all duration-300 ease-in-out select-none ${
+        className={`fixed top-0 bottom-0 right-0 z-50 flex flex-col bg-white dark:bg-[#063452]/94 dark:backdrop-blur-2xl border-l border-sky-200 dark:border-[#38BDF8]/32 shadow-2xl lg:shadow-xs transition-all duration-300 ease-in-out select-none ${
           isCollapsed ? 'w-20' : 'w-72'
-        } ${
+ } ${
           isMobileOpen
             ? 'translate-x-0'
             : isVisible
             ? 'translate-x-full lg:translate-x-0'
             : 'translate-x-full lg:translate-x-full'
-        }`}
+ }`}
         dir="rtl"
       >
         {/* Sidebar Header: Brand & Collapse Toggle */}
-        <div className="h-16 px-4 border-b border-sky-200/80 dark:border-[#00B4C7]/15 flex items-center justify-between shrink-0 bg-sky-100/60 dark:bg-[#001626]/70">
+        <div className="h-16 px-4 border-b border-sky-200/80 dark:border-[#38BDF8]/28 flex items-center justify-between shrink-0 bg-sky-100/60 dark:bg-[#083E61]/85">
           <div className="flex items-center gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
                 (generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo'
-                  ? 'bg-white dark:bg-[#002B43]/95 border border-sky-300 dark:border-[#00B4C7]/35 shadow-sm shadow-sky-600/15 dark:shadow-[#00B4C7]/15'
+                  ? 'bg-white dark:bg-[#0A4A72]/95 border border-sky-300 dark:border-[#38BDF8]/45 shadow-sm shadow-sky-600/15 dark:shadow-[#22D3EE]/25'
                   : `bg-gradient-to-tr ${getGradientClass()} text-white shadow-md`
-              }`}
+ }`}
             >
               {getLogoIcon()}
             </div>
@@ -450,7 +477,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onOpenNewTicketModal}
             className={`w-full rounded-2xl bg-gradient-to-r from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:via-[#0866FF] dark:to-[#8B24FF] hover:brightness-105 text-white font-bold text-xs transition shadow-md shadow-sky-600/30 dark:shadow-[#0866FF]/30 active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
               isCollapsed ? 'h-11 px-0' : 'py-2.5 px-3'
-            }`}
+ }`}
             title={language === 'en' ? 'Create new ticket' : 'تسجيل تذكرة وبلاغ فني جديد'}
           >
             <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
@@ -465,7 +492,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               if (item.adminOnly && currentUser.role !== 'Admin') return false;
               if (item.permission && !hasPermission(currentUser, item.permission)) return false;
               return true;
-            });
+ });
 
             if (visibleItems.length === 0) return null;
 
@@ -482,14 +509,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     type="button"
                     onClick={() =>
                       setExpandedGroupId((prev) => (prev === group.id ? null : group.id))
-                    }
+ }
                     aria-expanded={isExpanded}
                     aria-controls={`sidebar-group-${group.id}`}
                     className={`w-full min-h-[42px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-sky-600 dark:focus-visible:outline-indigo-500 ${
                       isExpanded || hasActiveChild
                         ? 'bg-sky-100/85 dark:bg-slate-800/65 border-sky-300/85 dark:border-slate-700/70 text-slate-900 dark:text-white'
                         : 'bg-transparent border-transparent text-slate-600 dark:text-slate-300 hover:bg-sky-100/65 dark:hover:bg-slate-800/45 hover:text-sky-800 dark:hover:text-white'
-                    }`}
+ }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <GroupIcon
@@ -497,7 +524,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           isExpanded || hasActiveChild
                             ? 'text-sky-700 dark:text-cyan-400'
                             : 'text-slate-400 dark:text-slate-500'
-                        }`}
+ }`}
                       />
                       <span className="truncate">{group.groupTitle}</span>
                     </span>
@@ -514,7 +541,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <ChevronDown
                         className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-200 motion-reduce:transition-none ${
                           isExpanded ? 'rotate-180 text-sky-700 dark:text-cyan-400' : ''
-                        }`}
+ }`}
                       />
                     </span>
                   </button>
@@ -530,7 +557,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     isExpanded
                       ? 'grid-rows-[1fr] opacity-100'
                       : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                  }`}
+ }`}
                 >
                   <div className="overflow-hidden">
                     <div className={`space-y-1 ${!isCollapsed ? 'pt-1 pb-1.5' : ''}`}>
@@ -548,18 +575,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 isCollapsed
                                   ? 'justify-center p-2.5 h-12'
                                   : 'px-3 py-2.5'
-                              } ${
+ } ${
                                 isActive
                                   ? `${item.activeColorClass} font-black`
                                   : 'text-slate-600 dark:text-slate-300 hover:bg-sky-100/70 dark:hover:bg-slate-800/70 hover:text-sky-800 dark:hover:text-white font-bold'
-                              }`}
+ }`}
                             >
                               <div
                                 className={`shrink-0 flex items-center justify-center ${
                                   isActive
                                     ? 'text-white'
                                     : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
-                                }`}
+ }`}
                               >
                                 <IconComponent className="w-5 h-5" />
                               </div>
@@ -582,7 +609,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                             : isActive
                                             ? 'bg-white/20 text-white'
                                             : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                        }`}
+ }`}
                                       >
                                         {item.badge}
                                       </span>
@@ -593,7 +620,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                       isActive
                                         ? 'text-white/80'
                                         : 'text-slate-400 dark:text-slate-500'
-                                    }`}
+ }`}
                                   >
                                     {item.subtitle}
                                   </p>
@@ -629,13 +656,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             )}
                           </div>
                         );
-                      })}
+ })}
                     </div>
                   </div>
                 </div>
               </div>
             );
-          })}
+ })}
 
           {/* Quick System Directory Shortcut */}
           {hasPermission(currentUser, 'page.sections_hub') && onOpenSectionsHub && (
@@ -645,10 +672,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => {
                   onOpenSectionsHub();
                   if (isMobileOpen) onCloseMobile();
-                }}
+ }}
                 className={`w-full rounded-2xl transition flex items-center gap-3 text-sky-800 dark:text-indigo-300 bg-sky-100/50 hover:bg-sky-100 dark:bg-transparent dark:hover:bg-indigo-950/50 border border-sky-300/80 dark:border-indigo-800/50 font-bold ${
                   isCollapsed ? 'justify-center p-2.5 h-12' : 'px-3 py-2.5'
-                }`}
+ }`}
                 title="عرض خريطة ودليل الأقسام الشامل"
               >
                 <Compass className="w-5 h-5 text-sky-600 dark:text-indigo-500 animate-spin-slow shrink-0" />
@@ -671,27 +698,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Realtime Status Indicator Card */}
-        <div className="px-3 py-2 border-t border-sky-200 dark:border-[#00B4C7]/15 bg-sky-100/50 dark:bg-[#001829]/45 shrink-0">
+        <div className="px-3 py-2 border-t border-sky-200 dark:border-[#38BDF8]/25 bg-sky-100/50 dark:bg-[#073858]/70 shrink-0">
           {!isCollapsed ? (
-            <div className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#00243A]/85 border border-sky-200 dark:border-[#00B4C7]/20 shadow-2xs text-[11px]">
+            <div className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#09466B]/90 border border-sky-200 dark:border-[#38BDF8]/32 shadow-2xs text-[11px]">
               <div className="flex items-center gap-2">
                 <span className="relative flex h-2.5 w-2.5">
                   <span
-                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                    className={` absolute inline-flex h-full w-full rounded-full opacity-75 ${
                       realtimeStatus === 'connected' ? 'bg-emerald-400' : 'bg-amber-400'
-                    }`}
+ }`}
                   ></span>
                   <span
                     className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
                       realtimeStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
-                    }`}
+ }`}
                   ></span>
                 </span>
-                <span className="font-bold text-slate-700 dark:text-slate-200">
+                <span className="font-bold text-slate-700 dark:text-slate-100">
                   {realtimeStatus === 'connected' ? 'السحابة متصلة لحظياً' : 'جاري الاتصال...'}
                 </span>
               </div>
-              <span className="text-[10px] font-mono tabular-nums font-bold text-sky-800 dark:text-[#38DFF2] bg-sky-100 dark:bg-[#002B43] border border-sky-300/80 dark:border-transparent px-1.5 py-0.5 rounded">
+              <span className="text-[10px] font-mono tabular-nums font-bold text-sky-800 dark:text-[#67E8F9] bg-sky-100 dark:bg-[#0C527D] border border-sky-300/80 dark:border-[#38BDF8]/30 px-1.5 py-0.5 rounded">
                 {totalConnections} متصل
               </span>
             </div>
@@ -700,7 +727,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span
                 className={`w-3 h-3 rounded-full ${
                   realtimeStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
+ }`}
                 title={`حالة المزامنة السحابية: ${realtimeStatus === 'connected' ? 'متصل' : 'جاري الاتصال'}`}
               ></span>
             </div>
@@ -708,7 +735,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Sidebar Footer: User Card & Quick Controls */}
-        <div className="p-3 border-t border-sky-200 dark:border-[#00B4C7]/20 bg-sky-100/45 dark:bg-[#001626]/75 shrink-0 relative">
+        <div className="p-3 border-t border-sky-200 dark:border-[#38BDF8]/28 bg-sky-100/45 dark:bg-[#083E61]/85 shrink-0 relative">
           <div className="flex items-center justify-between gap-2">
             {/* User Info Capsule */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -775,18 +802,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       if (currentUser.id === u.id) {
                         setShowUserDropdown(false);
                         return;
-                      }
+ }
                       setTargetUser(u);
                       setSwitchPasswordInput('');
                       setSwitchPasswordError('');
                       setShowSwitchModal(true);
                       setShowUserDropdown(false);
-                    }}
+ }}
                     className={`w-full text-right px-3 py-2 rounded-xl flex items-center justify-between transition cursor-pointer ${
                       currentUser.id === u.id
                         ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-bold border border-indigo-200 dark:border-indigo-800'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
+ }`}
                   >
                     <div className="flex items-center gap-2">
                       <span className="w-6 h-6 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]">
@@ -844,11 +871,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onChange={(e) => {
                     setSwitchPasswordInput(e.target.value);
                     setSwitchPasswordError('');
-                  }}
+ }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleConfirmSwitch();
-                  }}
-                  placeholder="كلمة المرور (الافتراضية: 123456)"
+ }}
+                  placeholder="كلمة المرور (الافتراضية: 123 أو admin)"
                   className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 text-center"
                   autoFocus
                 />

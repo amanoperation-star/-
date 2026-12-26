@@ -23,7 +23,10 @@ import {
 } from 'lucide-react';
 import { AppUser, GeneralSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { verifyPassword } from '../utils/password';
+import { setSessionToken } from '../utils/authSession';
 import { ToolLogoMark } from './ToolLogoMark';
+import { SystemShowcase3DBox } from './SystemShowcase3DBox';
 import toolBgImage from '../assets/tool-bg.jpg';
 
 interface LoginScreenProps {
@@ -88,11 +91,13 @@ type BannerNotice = {
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   users,
+  generalSettings,
   onLogin,
   onOpenCustomerPortal,
 }) => {
   const { language, direction, setLanguage } = useLanguage();
   const isEn = language === 'en';
+  const systemName = (generalSettings?.appName || 'TOOL').trim() || 'TOOL';
 
   const [identifier, setIdentifier] = useState<string>(() => {
     try {
@@ -155,6 +160,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       if (!data || typeof data !== 'object') return;
 
       if (data.type === 'TOOL_MICROSOFT_AUTH_SUCCESS' && data.user) {
+        if (typeof data.token === 'string' && data.token.trim()) {
+          setSessionToken(data.token);
+        }
         setIsMsLoading(false);
         setNotice({
           type: 'success',
@@ -213,7 +221,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
     setIsLoading(true);
 
-    const authenticateLocally = () => {
+    const authenticateLocally = async () => {
       const lowerId = cleanIdentifier.toLowerCase();
       const matchedUser = users.find(
         (u) =>
@@ -232,8 +240,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         return;
       }
 
-      const expectedPassword = matchedUser.password || (matchedUser.role === 'Admin' ? 'admin' : '123');
-      if (expectedPassword !== cleanPassword) {
+      const passwordOk = await verifyPassword(cleanPassword, matchedUser.password, matchedUser.role);
+      if (!passwordOk) {
         setNotice({
           type: 'error',
           text: isEn
@@ -283,6 +291,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         : null;
 
       if (response.ok && data?.status === 'ok' && data.user) {
+        if (typeof data.token === 'string' && data.token.trim()) {
+          setSessionToken(data.token);
+        }
         setNotice({
           type: 'success',
           text: isEn
@@ -305,8 +316,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         );
 
         if (matchedClientUser) {
-          const clientExpectedPassword = matchedClientUser.password || (matchedClientUser.role === 'Admin' ? 'admin' : '123');
-          if (clientExpectedPassword === cleanPassword) {
+          const clientPasswordOk = await verifyPassword(cleanPassword, matchedClientUser.password, matchedClientUser.role);
+          if (clientPasswordOk) {
             setNotice({
               type: 'success',
               text: isEn
@@ -518,20 +529,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       }`}
     >
       {/* Full-Screen Original Attached Background (Proportions Preserved Strictly) */}
-      <div className="fixed inset-0 z-0 pointer-events-none select-none bg-[#00243A]" dir="ltr">
+      <div className="fixed inset-0 z-0 pointer-events-none select-none bg-[#05324E]" dir="ltr">
         <img
           src={toolBgImage}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-right"
+          className="w-full h-full object-cover object-right brightness-[1.32] contrast-[1.03] saturate-[1.10]"
         />
-        {/* Ultra-subtle ambient lighting aligned with TOOL palette without altering background geometry */}
+        {/* Luminous ambient lighting aligned with TOOL palette */}
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(circle at 18% 30%, rgba(0, 180, 199, 0.10) 0%, transparent 48%), radial-gradient(circle at 60% 85%, rgba(8, 102, 255, 0.08) 0%, transparent 45%)',
+              'radial-gradient(circle at 18% 28%, rgba(34, 211, 238, 0.24) 0%, transparent 50%), radial-gradient(circle at 60% 85%, rgba(56, 189, 248, 0.18) 0%, transparent 46%)',
           }}
         />
       </div>
@@ -617,23 +628,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         className="w-full max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12 pb-10 pt-3 lg:py-8 flex-1 flex items-center relative z-10"
       >
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* LEFT SIDE – Brand Identity Section (Transparent over Deep Navy Canvas) */}
+          {/* LEFT SIDE – Brand Headline + Interactive 3D Floating System Box */}
           <section
             dir={direction}
-            aria-label={isEn ? 'TOOL Brand Overview' : 'نبذة عن منظومة TOOL'}
-            className="lg:col-span-7 flex flex-col justify-center space-y-6 lg:space-y-7 tool-fade-up"
+            aria-label={isEn ? `${systemName} Brand Overview` : `نبذة عن منظومة ${systemName}`}
+            className="lg:col-span-7 flex flex-col justify-center space-y-5 lg:space-y-6 tool-fade-up"
           >
-            {/* Brand Lockup: Logo Mark + TOOL Wordmark */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-4">
-                <ToolLogoMark className="w-16 h-13 sm:w-20 sm:h-16 drop-shadow-[0_10px_24px_rgba(8,102,255,0.35)] shrink-0" />
-                <span className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold tracking-[0.06em] text-white leading-none font-['Plus_Jakarta_Sans',sans-serif]">
-                  TOOL
+            {/* Brand Lockup + Slogan */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-3.5">
+                <ToolLogoMark className="w-12 h-10 sm:w-14 sm:h-12 drop-shadow-[0_10px_24px_rgba(8,102,255,0.35)] shrink-0" />
+                <span className="text-3xl sm:text-4xl font-extrabold tracking-[0.06em] text-white leading-none font-['Plus_Jakarta_Sans',sans-serif]">
+                  {systemName}
                 </span>
               </div>
 
-              {/* T.O.O.L Marketing Slogan */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:text-base font-medium text-slate-200/95 tracking-wide">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm font-medium text-slate-200/90 tracking-wide">
                 {sloganWords.map((word, idx) => (
                   <React.Fragment key={word}>
                     <span>{word}</span>
@@ -647,42 +657,49 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             </div>
 
-            {/* Main Headline */}
-            <div className="space-y-2.5 max-w-2xl tool-fade-up tool-fade-delay-1">
-              <h1 className="text-3xl sm:text-4xl lg:text-[46px] font-extrabold leading-[1.18] tracking-tight text-balance">
-                <span className="block text-white">
-                  {isEn ? 'Smarter Operations.' : 'عمليات أكثر ذكاءً..'}
+            {/* Headline & Short Description */}
+            <div className="space-y-2 max-w-xl tool-fade-up tool-fade-delay-1">
+              <h1 className="text-2xl sm:text-3xl lg:text-[38px] font-extrabold leading-[1.18] tracking-tight text-balance">
+                <span className="text-white">
+                  {isEn ? 'Smarter Operations. ' : 'عمليات أكثر ذكاءً.. '}
                 </span>
-                <span className="block bg-gradient-to-r from-[#00B4C7] via-[#2B8CFF] to-[#8B24FF] bg-clip-text text-transparent pb-1">
+                <span className="bg-gradient-to-r from-[#00B4C7] via-[#2B8CFF] to-[#8B24FF] bg-clip-text text-transparent">
                   {isEn ? 'Greater Impact.' : 'وتأثير أكبر.'}
                 </span>
               </h1>
-              {/* Subtle Brand Gradient Rule */}
-              <div className="h-[2px] w-44 sm:w-56 rounded-full bg-gradient-to-r from-[#00B4C7] via-[#0866FF] to-transparent opacity-80" />
+              <p className="text-xs sm:text-sm lg:text-[15px] text-slate-200/85 leading-relaxed">
+                {isEn
+                  ? `A new dimension for ${systemName}. Manage your tickets, connect workflows, and keep operational performance in view.`
+                  : `بُعد جديد لإدارة أعمالك عبر ${systemName}؛ تابع التذاكر، اربط فرقك، وراقب الأداء التشغيلي واتفاقيات الخدمة في مكان واحد.`}
+              </p>
             </div>
 
-            {/* Short Description */}
-            <p className="text-sm sm:text-base lg:text-[17px] text-slate-200/85 max-w-xl leading-relaxed tool-fade-up tool-fade-delay-2">
-              {isEn
-                ? 'A unified platform to manage issues, monitor performance, and drive operational excellence.'
-                : 'منصة موحدة لإدارة المشكلات، مراقبة الأداء التشغيلي، وتحقيق التميز في العمليات.'}
-            </p>
+            {/* Interactive 3D Floating System Showcase Box */}
+            <div className="pt-1 tool-fade-up tool-fade-delay-2">
+              <SystemShowcase3DBox
+                systemName={systemName}
+                isEn={isEn}
+                onPrimaryCardClick={() => {
+                  if (onOpenCustomerPortal) {
+                    onOpenCustomerPortal();
+                  } else {
+                    document.getElementById('tool-login-identifier')?.focus();
+                  }
+                }}
+                onSecondaryCardClick={() => {
+                  document.getElementById('tool-login-identifier')?.focus();
+                }}
+              />
+            </div>
 
-            {/* 4 Key Features in Glassmorphism Tiles with Subtle Cyan Glow */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5 max-w-xl pt-2 tool-fade-up tool-fade-delay-3">
+            {/* Concise Feature Strip */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-200/85 pt-1 tool-fade-up tool-fade-delay-3">
               {features.map((feat) => {
                 const Icon = feat.icon;
                 return (
-                  <div
-                    key={feat.label}
-                    className="group flex flex-col items-center text-center gap-2.5 select-none"
-                  >
-                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#002B43]/55 backdrop-blur-md border border-[#00B4C7]/35 shadow-[0_8px_24px_rgba(0,180,199,0.16)] flex items-center justify-center transition-all duration-200 group-hover:-translate-y-1 group-hover:bg-[#002B43]/75 group-hover:border-[#00B4C7]/75 group-hover:shadow-[0_12px_28px_rgba(0,180,199,0.34)]">
-                      <Icon className="w-6 h-6 sm:w-7 sm:h-7 text-[#38DFF2] transition-transform duration-200 group-hover:scale-105" />
-                    </div>
-                    <span className="text-xs sm:text-[13px] font-semibold text-slate-100/90 leading-snug">
-                      {feat.label}
-                    </span>
+                  <div key={feat.label} className="inline-flex items-center gap-2 select-none">
+                    <Icon className="w-4 h-4 text-[#38DFF2] shrink-0" />
+                    <span className="font-semibold whitespace-nowrap">{feat.label}</span>
                   </div>
                 );
               })}
@@ -696,11 +713,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             className="lg:col-span-5 flex flex-col items-center lg:items-end tool-fade-up tool-fade-delay-1"
           >
             <div className="w-full max-w-[445px] bg-white/95 backdrop-blur-xl rounded-[28px] shadow-[0_28px_64px_-12px_rgba(0,18,36,0.58)] border border-white p-7 sm:p-9 text-[#00243A]">
-              {/* 1. TOOL Logo at Top of Card */}
+              {/* 1. System Logo at Top of Card */}
               <div className="flex items-center justify-center gap-3 mb-4">
                 <ToolLogoMark className="w-12 h-10 shrink-0" />
                 <span className="text-3xl font-extrabold tracking-[0.05em] text-[#00243A] leading-none font-['Plus_Jakarta_Sans',sans-serif]">
-                  TOOL
+                  {systemName}
                 </span>
               </div>
 
@@ -910,7 +927,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <button
                   type="button"
                   onClick={onOpenCustomerPortal}
-                  className="text-xs font-medium text-slate-300/80 hover:text-white underline underline-offset-4 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center px-4 py-1.5 rounded-lg bg-[#041E30]/75 hover:bg-[#041E30]/95 border border-white/20 text-xs font-semibold text-white shadow-sm backdrop-blur-sm transition-colors cursor-pointer"
                 >
                   {isEn ? 'Customer Portal & Ticket Tracking' : 'بوابة العملاء ومتابعة البلاغات'}
                 </button>
@@ -946,7 +963,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
             <p className="text-xs sm:text-sm text-slate-600 mb-4 leading-relaxed">
               {isEn
-                ? 'Enter your TOOL username or email address to notify the System Administrators to reset your password.'
+                ? `Enter your ${systemName} username or email address to notify the System Administrators to reset your password.`
                 : 'أدخل اسم المستخدم أو البريد الإلكتروني لإرسال طلب إعادة تعيين كلمة المرور إلى مسؤولي النظام.'}
             </p>
 
@@ -1024,8 +1041,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
             <p className="text-xs sm:text-sm text-slate-600 mb-4 leading-relaxed">
               {isEn
-                ? 'Accounts in TOOL are provisioned by organization administrators. Reach out to an administrator below to request access:'
-                : 'يتم إنشاء الحسابات في منظومة TOOL عبر مسؤولي النظام. يمكنك التواصل مع أحد المسؤولين التاليين لطلب صلاحية الدخول:'}
+                ? `Accounts in ${systemName} are provisioned by organization administrators. Reach out to an administrator below to request access:`
+                : `يتم إنشاء الحسابات في منظومة ${systemName} عبر مسؤولي النظام. يمكنك التواصل مع أحد المسؤولين التاليين لطلب صلاحية الدخول:`}
             </p>
 
             <div className="space-y-2.5 max-h-60 overflow-y-auto">

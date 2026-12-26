@@ -54,11 +54,11 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       try {
         const saved = localStorage.getItem(`CLIENT_NOTES_${clientName.trim().toLowerCase()}`);
         setClientNotes(saved || '');
-      } catch {
+ } catch {
         setClientNotes('');
-      }
-    }
-  }, [clientName]);
+ }
+ }
+ }, [clientName]);
 
   if (!isOpen || !clientName) return null;
 
@@ -93,24 +93,24 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
     if (filterStatus === 'active') return i.status !== 'Resolved' && i.status !== 'Closed';
     if (filterStatus === 'resolved') return i.status === 'Resolved' || i.status === 'Closed';
     return true;
-  });
+ });
 
   const handleSaveNotes = () => {
     try {
       localStorage.setItem(`CLIENT_NOTES_${clientName.trim().toLowerCase()}`, clientNotes);
       setIsSavedNotice(true);
       setTimeout(() => setIsSavedNotice(false), 2500);
-    } catch {
+ } catch {
       // storage quota or disabled
-    }
-  };
+ }
+ };
 
   // Clean phone number for WhatsApp web
   const cleanPhoneForWhatsApp = clientPhone.replace(/[^0-9]/g, '');
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh] animate-scaleUp">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-4xl rounded-2xl shadow-xl overflow-hidden my-auto flex flex-col max-h-[92vh] animate-scaleUp">
         
         {/* Header Profile Banner */}
         <div className="relative p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white border-b border-slate-700/60 flex flex-wrap justify-between items-start gap-4 overflow-hidden">
@@ -149,7 +149,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                       title="مراسلة العميل مباشرة عبر واتساب"
                     >
                       <MessageSquare className="w-3.5 h-3.5 fill-white/20" />
-                      <span>مراسلة واتساب 💬</span>
+                      <span>مراسلة واتساب</span>
                     </button>
                   </div>
                 ) : (
@@ -188,7 +188,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                 onClick={() => {
                   onClose();
                   onOpenNewTicketForClient(clientName, clientPhone, clientEmail);
-                }}
+ }}
                 className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-indigo-600/20 transition active:scale-95"
               >
                 <Plus className="w-4 h-4" />
@@ -295,7 +295,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                   </h4>
                 </div>
                 {isSavedNotice && (
-                  <span className="text-emerald-600 dark:text-emerald-400 text-[11px] font-bold flex items-center gap-1 animate-pulse">
+                  <span className="text-emerald-600 dark:text-emerald-400 text-[11px] font-bold flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>تم الحفظ!</span>
                   </span>
@@ -338,7 +338,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                     filterStatus === 'all'
                       ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+ }`}
                 >
                   الكل ({totalTickets})
                 </button>
@@ -348,7 +348,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                     filterStatus === 'active'
                       ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+ }`}
                 >
                   قيد العمل ({activeTickets.length})
                 </button>
@@ -358,7 +358,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                     filterStatus === 'resolved'
                       ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+ }`}
                 >
                   المغلقة ({resolvedTickets.length})
                 </button>
@@ -378,7 +378,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                     onClick={() => {
                       onClose();
                       onOpenTicketDetails(ticket);
-                    }}
+ }}
                     className="p-3 bg-slate-50 hover:bg-indigo-50/70 dark:bg-slate-800/60 dark:hover:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700/60 hover:border-indigo-300 dark:hover:border-indigo-600/60 transition cursor-pointer flex flex-wrap items-center justify-between gap-3 group"
                   >
                     <div className="flex items-center gap-3">

@@ -1,8 +1,9 @@
 import { Issue } from '../types';
+import { showToast } from './toast';
 
 export function exportTicketsToCSV(issues: Issue[], filename?: string) {
   if (issues.length === 0) {
-    alert('لا توجد بيانات لتصديرها!');
+    showToast('لا توجد بيانات لتصديرها!', 'warning');
     return;
   }
 
@@ -51,7 +52,7 @@ export function exportTicketsToCSV(issues: Issue[], filename?: string) {
 
 export function exportCustomObjectsToCSV(data: Record<string, any>[], filename: string) {
   if (data.length === 0) {
-    alert('لا توجد بيانات لتصديرها!');
+    showToast('لا توجد بيانات لتصديرها!', 'warning');
     return;
   }
 

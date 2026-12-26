@@ -94,6 +94,13 @@ export const ALL_PERMISSIONS: PermissionItem[] = [
     iconName: 'layout',
   },
   {
+    id: 'page.my_tasks',
+    name: 'مهامي اليومية (My Daily Tasks)',
+    category: 'عناصر الصفحة والواجهة',
+    desc: 'متابعة المهام الشخصية للموظف: المنجز اليوم، المتبقي، المتعطل، والـ Follow-up لبكرة',
+    iconName: 'edit',
+  },
+  {
     id: 'page.issues',
     name: 'سجل المشاكل والبلاغات (Issues Log)',
     category: 'عناصر الصفحة والواجهة',
@@ -236,6 +243,7 @@ export const getDefaultPermissionsForRole = (role: UserRole): string[] => {
         'reports.export',
         'admin.sla_settings',
         'page.home',
+        'page.my_tasks',
         'page.issues',
         'page.issue_mgmt',
         'page.analytics',
@@ -263,6 +271,7 @@ export const getDefaultPermissionsForRole = (role: UserRole): string[] => {
         'timer.manage',
         'tickets.comment',
         'page.home',
+        'page.my_tasks',
         'page.issues',
         'page.sla',
         'page.customer',
@@ -291,7 +300,7 @@ export const hasPermission = (user: AppUser | null | undefined, permissionId: st
   // Legacy compatibility: older saved users without any `page.*` flags keep Home + Issues accessible
   // while gated modules (issue_mgmt, analytics, presentations, sla, customer, dashboard, cab_board) remain opt-in.
   const hasAnyPagePerm = userPerms.some((p) => p.startsWith('page.'));
-  if (!hasAnyPagePerm && (permissionId === 'page.home' || permissionId === 'page.issues')) {
+  if (!hasAnyPagePerm && (permissionId === 'page.home' || permissionId === 'page.issues' || permissionId === 'page.my_tasks')) {
     return true;
   }
 

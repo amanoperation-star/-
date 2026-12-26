@@ -1,6 +1,6 @@
 -- =========================================================================
 -- كود إنشاء وتحديث جداول المنظومة في Supabase Table Editor / SQL Editor
--- (Enterprise Issue Tracker, CAB & Crisis Management System Schema v10.0)
+-- (Enterprise Issue Tracker, CAB, Crisis & Personal Daily Tasks Schema v12.0)
 -- آمن للتنفيذ سواء على قاعدة بيانات جديدة أو لتحديث قاعدة بيانات قائمة
 -- =========================================================================
 
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS public.app_users (
   role TEXT NOT NULL DEFAULT 'Agent',
   department TEXT DEFAULT 'الدعم الفني والعمليات',
   avatar TEXT,
-  password TEXT DEFAULT '123456',
+  password TEXT DEFAULT '123', -- يُفضّل تخزينها مشفرة بصيغة sha256$<salt>$<hash>
   permissions JSONB DEFAULT '[]'::jsonb
 );
 
@@ -137,6 +137,42 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
   category TEXT DEFAULT 'System'
 );
 
+-- 7. جدول المهام اليومية الشخصية والتنبيهات للموظفين (personal_tasks)
+CREATE TABLE IF NOT EXISTS public.personal_tasks (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  user_name TEXT,
+  date_key TEXT NOT NULL,
+  bucket TEXT NOT NULL DEFAULT 'new' CHECK (bucket IN ('new', 'done_today', 'remaining', 'blocked', 'followup_tomorrow')),
+  title TEXT NOT NULL,
+  notes TEXT,
+  priority TEXT NOT NULL DEFAULT 'Normal' CHECK (priority IN ('Low', 'Normal', 'High')),
+  waiting_on TEXT,
+  follow_up_at TEXT,
+  follow_up_date_time TEXT,
+  reminder_triggered_at TEXT,
+  reminder_dismissed BOOLEAN DEFAULT FALSE,
+  linked_ticket_id TEXT,
+  completed_at TEXT,
+  created_at TEXT DEFAULT NOW()::TEXT,
+  updated_at TEXT DEFAULT NOW()::TEXT
+);
+
+-- ترقية جدول المهام اليومية بالأعمدة المحدثة في حال كان منشأً مسبقاً
+ALTER TABLE public.personal_tasks
+  ADD COLUMN IF NOT EXISTS user_name TEXT,
+  ADD COLUMN IF NOT EXISTS notes TEXT,
+  ADD COLUMN IF NOT EXISTS priority TEXT DEFAULT 'Normal',
+  ADD COLUMN IF NOT EXISTS waiting_on TEXT,
+  ADD COLUMN IF NOT EXISTS follow_up_at TEXT,
+  ADD COLUMN IF NOT EXISTS follow_up_date_time TEXT,
+  ADD COLUMN IF NOT EXISTS reminder_triggered_at TEXT,
+  ADD COLUMN IF NOT EXISTS reminder_dismissed BOOLEAN DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS linked_ticket_id TEXT,
+  ADD COLUMN IF NOT EXISTS completed_at TEXT,
+  ADD COLUMN IF NOT EXISTS created_at TEXT DEFAULT NOW()::TEXT,
+  ADD COLUMN IF NOT EXISTS updated_at TEXT DEFAULT NOW()::TEXT;
+
 -- =========================================================================
 -- إعدادات الأمان وسياسات RLS (Row Level Security) لضمان القراءة والكتابة
 -- =========================================================================
@@ -147,6 +183,7 @@ ALTER TABLE public.cab_activities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.crisis_incidents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.system_cloud_store ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.personal_tasks ENABLE ROW LEVEL SECURITY;
 
 -- إلغاء السياسات القديمة إن وجدت لمنع التضارب
 DROP POLICY IF EXISTS "Allow public full access on issues" ON public.issues;
@@ -155,6 +192,7 @@ DROP POLICY IF EXISTS "Allow public full access on cab_activities" ON public.cab
 DROP POLICY IF EXISTS "Allow public full access on crisis_incidents" ON public.crisis_incidents;
 DROP POLICY IF EXISTS "Allow public full access on system_cloud_store" ON public.system_cloud_store;
 DROP POLICY IF EXISTS "Allow public full access on audit_logs" ON public.audit_logs;
+DROP POLICY IF EXISTS "Allow public full access on personal_tasks" ON public.personal_tasks;
 
 -- إنشاء سياسات الوصول الشامل (Full Access)
 CREATE POLICY "Allow public full access on issues" ON public.issues FOR ALL USING (true) WITH CHECK (true);
@@ -163,6 +201,7 @@ CREATE POLICY "Allow public full access on cab_activities" ON public.cab_activit
 CREATE POLICY "Allow public full access on crisis_incidents" ON public.crisis_incidents FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on system_cloud_store" ON public.system_cloud_store FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow public full access on audit_logs" ON public.audit_logs FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public full access on personal_tasks" ON public.personal_tasks FOR ALL USING (true) WITH CHECK (true);
 
 -- =========================================================================
 -- الفهارس القواعدية لتسريع البحث والاستعلامات (Indexes)
@@ -176,3 +215,30 @@ CREATE INDEX IF NOT EXISTS idx_cab_status ON public.cab_activities(status);
 CREATE INDEX IF NOT EXISTS idx_crisis_status ON public.crisis_incidents(status);
 CREATE INDEX IF NOT EXISTS idx_crisis_system ON public.crisis_incidents(system_affected);
 CREATE INDEX IF NOT EXISTS idx_crisis_closed_by ON public.crisis_incidents(closed_by);
+CREATE INDEX IF NOT EXISTS idx_personal_tasks_user ON public.personal_tasks(user_id);
+CREATE INDEX IF NOT EXISTS idx_personal_tasks_date ON public.personal_tasks(date_key);
+CREATE INDEX IF NOT EXISTS idx_personal_tasks_bucket ON public.personal_tasks(bucket);
+CREATE INDEX IF NOT EXISTS idx_personal_tasks_followup ON public.personal_tasks(follow_up_date_time);
+
+-- =========================================================================
+-- تفعيل المزامنة اللحظية (Supabase Realtime) لجدول المهام اليومية وبقية الجداول
+-- =========================================================================
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'personal_tasks'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.personal_tasks;
+  END IF;
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
+
+-- =========================================================================
+-- (اختياري موصى به للإنتاج بعد تفعيل Supabase Auth)
+-- تقييد صلاحيات جدول المهام الشخصية بحيث يرى كل موظف مهامه فقط:
+--   DROP POLICY IF EXISTS "Allow public full access on personal_tasks" ON public.personal_tasks;
+--   CREATE POLICY "Users manage own personal tasks" ON public.personal_tasks
+--     FOR ALL USING (auth.uid()::text = user_id) WITH CHECK (auth.uid()::text = user_id);
+-- =========================================================================

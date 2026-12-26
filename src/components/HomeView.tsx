@@ -1,12 +1,12 @@
 import React from 'react';
 import {
-  ListTodo,
+  Headset,
+  Wrench,
   Clock,
   CheckCircle2,
   Radio,
   AlertTriangle,
   ArrowLeft,
-  FolderKanban,
   BarChart3,
   Presentation,
   Globe,
@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   ShieldAlert,
   Lock,
+  CheckSquare,
+  Bell,
 } from 'lucide-react';
 import { WelcomeHeroBanner } from './WelcomeHeroBanner';
 import { Issue, AppUser, GeneralSettings } from '../types';
@@ -23,6 +25,7 @@ import { hasPermission } from '../utils/permissions';
 
 type HomeModuleTab =
   | 'home'
+  | 'my-tasks'
   | 'dashboard'
   | 'issues'
   | 'sla'
@@ -49,6 +52,15 @@ interface HomeViewProps {
   onlineCount?: number;
   managedIssuesCount?: number;
   crisisIncidentsCount?: number;
+  myTasksPendingCount?: number;
+  myTodaySummary?: {
+    newCount: number;
+    doneCount: number;
+    pendingCount: number;
+    onHoldCount: number;
+    followUpCount: number;
+    nextReminderText?: string;
+  };
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -64,6 +76,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onlineCount = 1,
   managedIssuesCount = 0,
   crisisIncidentsCount = 0,
+  myTasksPendingCount = 0,
+  myTodaySummary,
 }) => {
   const { language, direction } = useLanguage();
   const isEn = language === 'en';
@@ -81,6 +95,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       : 100;
 
   // Granular page & UI permissions
+  const canMyTasks = hasPermission(currentUser, 'page.my_tasks');
   const canIssues = hasPermission(currentUser, 'page.issues');
   const canIssueMgmt = hasPermission(currentUser, 'page.issue_mgmt');
   const canAnalytics = hasPermission(currentUser, 'page.analytics');
@@ -115,14 +130,32 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const availableModules = [
     {
+      id: 'my-tasks' as const,
+      visible: canMyTasks,
+      title: isEn ? 'My Daily Tasks' : 'مهامي اليومية',
+      desc: isEn
+        ? 'Track New, Done, Pending, On Hold tasks and tomorrow Follow-ups with alarms.'
+        : 'تابع مهامك اليومية: New / Done / Pending / On Hold و Follow-up بالتنبيهات.',
+      stat:
+        myTasksPendingCount > 0
+          ? `${myTasksPendingCount} Pending`
+          : isEn
+          ? 'Personal'
+          : 'مساحتك الشخصية',
+      icon: CheckSquare,
+      iconBg: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border-indigo-200 dark:border-indigo-400/30',
+      hoverBorder: 'hover:border-indigo-400 dark:hover:border-indigo-400/60',
+      accentText: 'group-hover:text-indigo-600 dark:group-hover:text-indigo-300',
+    },
+    {
       id: 'issues' as const,
       visible: canIssues,
-      title: isEn ? 'Issues & Tickets Log' : 'سجل المشاكل والبلاغات',
+      title: isEn ? 'Direct Client Tickets' : 'بلاغات العملاء المباشرة',
       desc: isEn
-        ? 'Track, assign, and resolve active technical support tickets and live work timers.'
-        : 'متابعة التذاكر الفنية، تشغيل عداد الإنجاز، وتوجيه البلاغات حتى الحل والإغلاق.',
+        ? 'Receive and track direct client tickets, live work timers, and SLA resolution.'
+        : 'استقبال ومتابعة بلاغات وتذاكر العملاء المباشرة وتشغيل عداد الإنجاز حتى الإغلاق.',
       stat: isEn ? `${activeIssues.length} Active` : `${activeIssues.length} نشطة`,
-      icon: ListTodo,
+      icon: Headset,
       iconBg: 'bg-sky-100 dark:bg-[#002B43] text-sky-700 dark:text-[#38DFF2] border-sky-200 dark:border-[#00B4C7]/30',
       hoverBorder: 'hover:border-sky-400 dark:hover:border-[#00B4C7]/60',
       accentText: 'group-hover:text-sky-700 dark:group-hover:text-[#38DFF2]',
@@ -130,12 +163,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
     {
       id: 'issue-mgmt' as const,
       visible: canIssueMgmt,
-      title: isEn ? 'Issue Management (Excel)' : 'إدارة المشاكل واستيراد إكسل',
+      title: isEn ? 'Operational & Service Issues' : 'الأعطال التشغيلية والخدمات',
       desc: isEn
-        ? 'Import Excel sheets, update issue statuses, and inspect full historical logs.'
-        : 'استيراد شيتات Excel، متابعة الحالات التشغيلية، واستعراض السجل التاريخي للحلول.',
+        ? 'Track service outages, import Excel sheets, and inspect full historical action logs.'
+        : 'متابعة أعطال الخدمات والأنظمة التشغيلية، استيراد شيتات Excel، وسجل الإجراءات التاريخي.',
       stat: isEn ? `${managedIssuesCount} Cases` : `${managedIssuesCount} حالة`,
-      icon: FolderKanban,
+      icon: Wrench,
       iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/30',
       hoverBorder: 'hover:border-emerald-500/50 dark:hover:border-emerald-400/55',
       accentText: 'group-hover:text-emerald-600 dark:group-hover:text-emerald-400',
@@ -254,6 +287,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onOpenIssues={onNavigateToIssues}
         onOpenAnalytics={() => navigateModule('analytics')}
         onOpenIssueMgmt={() => navigateModule('issue-mgmt')}
+        onOpenModules={() => {
+          document.getElementById('workspace-modules-grid')?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        }}
         canOpenIssues={canIssues}
         canOpenAnalytics={canAnalytics}
         canOpenIssueMgmt={canIssueMgmt}
@@ -268,9 +307,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Active Tickets Card */}
           <div
             onClick={canIssues ? onNavigateToIssues : undefined}
-            className={`p-4 rounded-2xl bg-white dark:bg-[#00243A]/82 dark:backdrop-blur-xl border border-sky-200/90 dark:border-[#00B4C7]/22 shadow-sm transition-all ${
+            className={`p-4 rounded-2xl bg-white dark:bg-[#083F62]/88 dark:backdrop-blur-xl border border-sky-200/90 dark:border-[#38BDF8]/34 shadow-sm dark:shadow-[0_10px_28px_-10px_rgba(0,180,199,0.24),inset_0_1px_0_rgba(186,230,253,0.16)] transition-all ${
               canIssues
-                ? 'hover:shadow-md hover:border-sky-400 dark:hover:border-[#00B4C7]/55 cursor-pointer group'
+                ? 'hover:shadow-md hover:border-sky-400 dark:hover:border-[#67E8F9]/68 cursor-pointer group'
                 : ''
             }`}
           >
@@ -279,7 +318,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {isEn ? 'Active Tickets' : 'التذاكر النشطة'}
               </span>
               <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-[#002B43] text-sky-700 dark:text-[#38DFF2] border border-sky-200 dark:border-[#00B4C7]/30 flex items-center justify-center group-hover:scale-110 transition-transform">
-                <ListTodo className="w-5 h-5" />
+                <Headset className="w-5 h-5" />
               </div>
             </div>
             <div className="mt-3 flex items-baseline gap-2">
@@ -305,9 +344,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* SLA Compliance Card */}
           <div
             onClick={canSla ? onNavigateToSla : undefined}
-            className={`p-4 rounded-2xl bg-white dark:bg-[#00243A]/82 dark:backdrop-blur-xl border border-slate-200 dark:border-[#00B4C7]/22 shadow-sm transition-all ${
+            className={`p-4 rounded-2xl bg-white dark:bg-[#083F62]/88 dark:backdrop-blur-xl border border-slate-200 dark:border-[#38BDF8]/34 shadow-sm dark:shadow-[0_10px_28px_-10px_rgba(0,180,199,0.24),inset_0_1px_0_rgba(186,230,253,0.16)] transition-all ${
               canSla
-                ? 'hover:shadow-md hover:border-amber-500/50 dark:hover:border-amber-400/55 cursor-pointer group'
+                ? 'hover:shadow-md hover:border-amber-500/50 dark:hover:border-amber-300/65 cursor-pointer group'
                 : ''
             }`}
           >
@@ -338,9 +377,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Resolved Tickets Card */}
           <div
             onClick={canIssues ? onNavigateToIssues : undefined}
-            className={`p-4 rounded-2xl bg-white dark:bg-[#00243A]/82 dark:backdrop-blur-xl border border-slate-200 dark:border-[#00B4C7]/22 shadow-sm transition-all ${
+            className={`p-4 rounded-2xl bg-white dark:bg-[#083F62]/88 dark:backdrop-blur-xl border border-slate-200 dark:border-[#38BDF8]/34 shadow-sm dark:shadow-[0_10px_28px_-10px_rgba(0,180,199,0.24),inset_0_1px_0_rgba(186,230,253,0.16)] transition-all ${
               canIssues
-                ? 'hover:shadow-md hover:border-emerald-500/50 dark:hover:border-emerald-400/55 cursor-pointer group'
+                ? 'hover:shadow-md hover:border-emerald-500/50 dark:hover:border-emerald-300/65 cursor-pointer group'
                 : ''
             }`}
           >
@@ -364,7 +403,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {/* Live Cloud Presence Card */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#00243A]/82 dark:backdrop-blur-xl border border-slate-200 dark:border-[#00B4C7]/22 shadow-sm">
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#083F62]/88 dark:backdrop-blur-xl border border-slate-200 dark:border-[#38BDF8]/34 shadow-sm dark:shadow-[0_10px_28px_-10px_rgba(0,180,199,0.24),inset_0_1px_0_rgba(186,230,253,0.16)]">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-500 dark:text-slate-300">
                 {isEn ? 'Cloud Sync' : 'المزامنة السحابية'}
@@ -388,8 +427,63 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       )}
 
+      {/* 2.5 Compact Today's Tasks Snapshot Strip */}
+      {canMyTasks && myTodaySummary && (
+        <div className="px-4 py-3 rounded-2xl bg-white dark:bg-[#083F62]/88 dark:backdrop-blur-xl border border-indigo-200/90 dark:border-indigo-400/34 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-400/30 flex items-center justify-center">
+                <CheckSquare className="w-4 h-4" />
+              </div>
+              <span className="text-xs font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
+                {isEn ? "Today's Tasks" : 'ملخص مهامي اليوم'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold tabular-nums">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-50 dark:bg-cyan-950/45 text-cyan-700 dark:text-cyan-300 border border-cyan-200/80 dark:border-cyan-400/25">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" />
+                {isEn ? 'New' : 'جديد'}: {myTodaySummary.newCount}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/45 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-400/25">
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+                {isEn ? 'Pending' : 'متبقي'}: {myTodaySummary.pendingCount}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/45 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-400/25">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                {isEn ? 'On Hold' : 'معلّق'}: {myTodaySummary.onHoldCount}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/45 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-400/25">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                {isEn ? 'Follow-up' : 'متابعة'}: {myTodaySummary.followUpCount}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/45 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-400/25">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                {isEn ? 'Done' : 'منجز'}: {myTodaySummary.doneCount}
+              </span>
+            </div>
+
+            {myTodaySummary.nextReminderText && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-300">
+                <Bell className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate max-w-[240px]">{myTodaySummary.nextReminderText}</span>
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigateModule('my-tasks')}
+            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <span>{isEn ? 'Open My Tasks' : 'فتح مهامي'}</span>
+            <ArrowLeft className={`w-3.5 h-3.5 ${isEn ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
+      )}
+
       {/* 3. Permission-Controlled Quick Access Modules */}
-      <section className="space-y-3.5">
+      <section id="workspace-modules-grid" className="space-y-3.5 scroll-mt-24">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div>
             <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
@@ -401,7 +495,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 : 'وصول سريع إلى الأقسام والشاشات المفعّلة ضمن صلاحيات حسابك.'}
             </p>
           </div>
-          <span className="text-xs font-bold text-sky-700 dark:text-[#38DFF2] bg-sky-100 dark:bg-[#00243A]/90 border border-sky-300 dark:border-[#00B4C7]/30 px-3 py-1 rounded-xl">
+          <span className="text-xs font-bold text-sky-700 dark:text-[#67E8F9] bg-sky-100 dark:bg-[#083F62]/90 border border-sky-300 dark:border-[#38BDF8]/36 px-3 py-1 rounded-xl">
             {availableModules.length} {isEn ? 'Modules' : 'أقسام متاحة'}
           </span>
         </div>
@@ -415,14 +509,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={mod.id}
                   type="button"
                   onClick={() => navigateModule(mod.id)}
-                  className={`text-start p-4 rounded-2xl bg-white dark:bg-[#00243A]/82 dark:backdrop-blur-xl border border-sky-200/90 dark:border-[#00B4C7]/22 shadow-sm hover:shadow-md ${mod.hoverBorder} transition-all duration-200 cursor-pointer group flex flex-col justify-between gap-3`}
+                  className={`text-start p-4 rounded-2xl bg-white dark:bg-[#083F62]/88 dark:backdrop-blur-xl border border-sky-200/90 dark:border-[#38BDF8]/34 shadow-sm dark:shadow-[0_10px_28px_-10px_rgba(0,180,199,0.22),inset_0_1px_0_rgba(186,230,253,0.14)] hover:shadow-md ${mod.hoverBorder} transition-all duration-200 cursor-pointer group flex flex-col justify-between gap-3`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-105 ${mod.iconBg}`}>
                         <Icon className="w-5 h-5" />
                       </div>
-                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-300 bg-slate-100 dark:bg-[#001D2F]/80 border border-slate-200/80 dark:border-[#00B4C7]/20 px-2.5 py-1 rounded-lg">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-100 bg-slate-100 dark:bg-[#0A4E78]/85 border border-slate-200/80 dark:border-[#38BDF8]/30 px-2.5 py-1 rounded-lg">
                         {mod.stat}
                       </span>
                     </div>
@@ -448,8 +542,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             })}
           </div>
         ) : (
-          <div className="p-6 rounded-2xl bg-white dark:bg-[#00243A]/82 dark:backdrop-blur-xl border border-slate-200 dark:border-[#00B4C7]/22 text-center space-y-2">
-            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-[#002B43] text-slate-400 dark:text-[#38DFF2] mx-auto flex items-center justify-center">
+          <div className="p-6 rounded-2xl bg-white dark:bg-[#083F62]/88 dark:backdrop-blur-xl border border-slate-200 dark:border-[#38BDF8]/34 text-center space-y-2">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-[#0A4E78] text-slate-500 dark:text-[#67E8F9] mx-auto flex items-center justify-center">
               <Lock className="w-5 h-5" />
             </div>
             <h4 className="text-sm font-bold text-slate-800 dark:text-white">

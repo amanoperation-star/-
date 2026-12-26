@@ -13,6 +13,7 @@ import {
 import { Issue, AppUser } from '../types';
 import { formatSecondsToHMS } from '../utils/sla';
 import { StatusBadge } from './Badges';
+import { showToast } from '../utils/toast';
 
 interface MergeTicketsModalProps {
   isOpen: boolean;
@@ -78,12 +79,12 @@ export const MergeTicketsModal: React.FC<MergeTicketsModalProps> = ({
 
   const handleExecuteMerge = () => {
     if (!primaryId) {
-      alert('يرجى تحديد التذكرة الأساسية التي ستبقى مفتوحة وتستقبل الدمج.');
+      showToast('يرجى تحديد التذكرة الأساسية التي ستبقى مفتوحة وتستقبل الدمج.', 'warning');
       return;
     }
     const secondaryIds = selectedIds.filter((id) => id !== primaryId);
     if (secondaryIds.length === 0) {
-      alert('يجب اختيار تذكرتين على الأقل لإتمام عملية الدمج.');
+      showToast('يجب اختيار تذكرتين على الأقل لإتمام عملية الدمج.', 'warning');
       return;
     }
 
@@ -108,7 +109,7 @@ export const MergeTicketsModal: React.FC<MergeTicketsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh] animate-scaleUp">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden my-auto flex flex-col max-h-[92vh] animate-scaleUp">
         
         {/* Header */}
         <div className="relative p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white border-b border-slate-700/60 flex justify-between items-center overflow-hidden">
@@ -193,7 +194,7 @@ export const MergeTicketsModal: React.FC<MergeTicketsModalProps> = ({
                     <div className="flex items-center gap-2 shrink-0">
                       {isPrimary && (
                         <span className="px-2 py-0.5 rounded-full font-bold bg-indigo-600 text-white text-[10px]">
-                          التذكرة الأساسية 🌟
+                          التذكرة الأساسية
                         </span>
                       )}
                       <StatusBadge status={issue.status} size="sm" />

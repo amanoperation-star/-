@@ -1,4 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { showToast } from '../utils/toast';
+import { authFetch } from '../utils/authSession';
 import {
   Calendar,
   Clock,
@@ -61,7 +63,7 @@ const DEFAULT_SCHEDULES: ScheduledReport[] = [
     lastRun: '2026-09-20T09:00:00.000Z',
     nextRun: '2026-09-27T09:00:00.000Z',
     createdAt: '2026-09-01T08:00:00.000Z',
-  },
+ },
   {
     id: 'sched-2',
     title: 'التقرير الشهري الشامل لرضا العملاء ومتوسط وقت الحل MTTR',
@@ -78,7 +80,7 @@ const DEFAULT_SCHEDULES: ScheduledReport[] = [
     lastRun: '2026-09-01T10:00:00.000Z',
     nextRun: '2026-10-01T10:00:00.000Z',
     createdAt: '2026-09-01T08:00:00.000Z',
-  },
+ },
 ];
 
 export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
@@ -95,16 +97,53 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
+ }
+ } catch {}
     return DEFAULT_SCHEDULES;
-  });
+ });
+
+  const [smtpConfigured, setSmtpConfigured] = useState<boolean | null>(null);
+  const [sendingScheduleId, setSendingScheduleId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/scheduled-reports')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (typeof data.smtpConfigured === 'boolean') {
+          setSmtpConfigured(data.smtpConfigured);
+        }
+        if (Array.isArray(data.scheduledReports) && data.scheduledReports.length > 0) {
+          setSchedules(data.scheduledReports);
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data.scheduledReports));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const saveSchedules = (next: ScheduledReport[]) => {
     setSchedules(next);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {}
+    authFetch('/api/scheduled-reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scheduledReports: next }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.smtpConfigured === 'boolean') {
+          setSmtpConfigured(data.smtpConfigured);
+        }
+      })
+      .catch(() => {});
   };
 
   // Sub-tab in Reports View: 'schedules' | 'analytics'
@@ -147,7 +186,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       setFormIncludeSla(schedule.includeSla);
       setFormIncludeCats(schedule.includeCategories);
       setFormFormat(schedule.format);
-    } else {
+ } else {
       setEditingSchedule(null);
       setFormTitle('تقرير أداء الدعم الفني الدوري');
       setFormFreq('weekly');
@@ -160,17 +199,17 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       setFormIncludeSla(true);
       setFormIncludeCats(true);
       setFormFormat('email_digest');
-    }
+ }
     setIsModalOpen(true);
-  };
+ };
 
   // Save Schedule
   const handleSaveSchedule = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) {
-      alert('يرجى إدخال عنوان الجدولة!');
+      showToast('يرجى إدخال عنوان الجدولة!', 'warning');
       return;
-    }
+ }
 
     const recipients = formRecipientsInput
       .split(/[,\s]+/)
@@ -178,9 +217,9 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       .filter((r) => r.length > 0 && r.includes('@'));
 
     if (recipients.length === 0) {
-      alert('يرجى إدخال بريد إلكتروني صالح واحد على الأقل للمستلمين!');
+      showToast('يرجى إدخال بريد إلكتروني صالح واحد على الأقل للمستلمين!', 'warning');
       return;
-    }
+ }
 
     // Calculate next run date
     const now = new Date();
@@ -189,12 +228,12 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       const currentDay = now.getDay();
       const diff = (formDayOfWeek - currentDay + 7) % 7 || 7;
       nextDate.setDate(now.getDate() + diff);
-    } else if (formFreq === 'monthly') {
+ } else if (formFreq === 'monthly') {
       nextDate.setMonth(now.getMonth() + 1);
       nextDate.setDate(formDayOfMonth);
-    } else {
+ } else {
       nextDate.setDate(now.getDate() + 1);
-    }
+ }
     const [h, m] = formTime.split(':');
     nextDate.setHours(parseInt(h || '9', 10), parseInt(m || '0', 10), 0, 0);
 
@@ -216,11 +255,11 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
               includeCategories: formIncludeCats,
               format: formFormat,
               nextRun: nextDate.toISOString(),
-            }
+ }
           : s
       );
       saveSchedules(updated);
-    } else {
+ } else {
       // Create new
       const newSchedule: ScheduledReport = {
         id: `sched-${Date.now()}`,
@@ -238,12 +277,12 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
         format: formFormat,
         nextRun: nextDate.toISOString(),
         createdAt: new Date().toISOString(),
-      };
+ };
       saveSchedules([newSchedule, ...schedules]);
-    }
+ }
 
     setIsModalOpen(false);
-  };
+ };
 
   // Toggle active/pause
   const handleToggleStatus = (id: string) => {
@@ -251,12 +290,12 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       s.id === id ? { ...s, status: s.status === 'active' ? ('paused' as const) : ('active' as const) } : s
     );
     saveSchedules(updated);
-  };
+ };
 
   // Delete
   const handleDeleteSchedule = (id: string) => {
     setPendingDeleteScheduleId(id);
-  };
+ };
 
   // -------------------------------------------------------------
   // MTTR & CSAT & SLA Engine Calculations
@@ -275,16 +314,16 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       if (issue.workTime && issue.workTime > 0) {
         totalResolveSeconds += issue.workTime;
         resolvedCountWithTime++;
-      } else if (issue.resolvedAt && issue.createdAt) {
+ } else if (issue.resolvedAt && issue.createdAt) {
         const diff = Math.max(0, new Date(issue.resolvedAt).getTime() - new Date(issue.createdAt).getTime());
         totalResolveSeconds += diff / 1000;
         resolvedCountWithTime++;
-      } else {
+ } else {
         // Fallback default: 2 hours (7200 seconds) for simulation if empty
         totalResolveSeconds += 7200;
         resolvedCountWithTime++;
-      }
-    });
+ }
+ });
 
     const avgMttrHours =
       resolvedCountWithTime > 0
@@ -302,7 +341,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       if (filtered.length === 0) return priority === 'Critical' ? '1.2' : priority === 'High' ? '3.8' : '8.5';
       const sec = filtered.reduce((acc, curr) => acc + (curr.workTime || 7200), 0);
       return (sec / filtered.length / 3600).toFixed(1);
-    };
+ };
 
     // CSAT Score & Percentage
     const ratedIssues = issues.filter((i) => i.csat && i.csat > 0);
@@ -323,7 +362,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       3: ratedIssues.filter((i) => i.csat === 3).length,
       2: ratedIssues.filter((i) => i.csat === 2).length,
       1: ratedIssues.filter((i) => i.csat === 1).length,
-    };
+ };
 
     // SLA Compliance
     const breached = issues.filter((i) => isTicketSlaBreached(i.createdAt, i.dueDate, i.status)).length;
@@ -344,23 +383,23 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       starsCount,
       breachedCount: breached,
       slaComplianceRate,
-    };
-  }, [issues]);
+ };
+ }, [issues]);
 
   // Handle Send Test Email / Mailto Dispatch
   const handleSendEmailSimulation = (schedule: ScheduledReport) => {
     const subject = encodeURIComponent(`[تقرير دوري] ${schedule.title} - ${generalSettings?.appName || 'TOOL'}`);
     const body = encodeURIComponent(
-      `ملخص تقرير الأداء الدوري:\n\n` +
-      `العنوان: ${schedule.title}\n` +
-      `تاريخ التقرير: ${new Date().toLocaleDateString('ar-EG')}\n` +
-      `-----------------------------------------\n` +
-      `• متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة (${analyticsData.avgMttrMinutes} دقيقة)\n` +
-      `• نسبة رضا العملاء (CSAT): ${analyticsData.csatSatisfactionRate}% (المتوسط: ${analyticsData.avgCsat}/5)\n` +
-      `• نسبة الالتزام باتفاقيات SLA: ${analyticsData.slaComplianceRate}%\n` +
-      `• إجمالي التذاكر المحلولة: ${analyticsData.resolvedCount} من أصل ${analyticsData.total}\n` +
-      `-----------------------------------------\n` +
-      `تم إصدار هذا التقرير آلياً عبر نظام إدارة التذاكر المؤسسي.`
+ `ملخص تقرير الأداء الدوري:\n\n` +
+ `العنوان: ${schedule.title}\n` +
+ `تاريخ التقرير: ${new Date().toLocaleDateString('ar-EG')}\n` +
+ `-----------------------------------------\n` +
+ `• متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة (${analyticsData.avgMttrMinutes} دقيقة)\n` +
+ `• نسبة رضا العملاء (CSAT): ${analyticsData.csatSatisfactionRate}% (المتوسط: ${analyticsData.avgCsat}/5)\n` +
+ `• نسبة الالتزام باتفاقيات SLA: ${analyticsData.slaComplianceRate}%\n` +
+ `• إجمالي التذاكر المحلولة: ${analyticsData.resolvedCount} من أصل ${analyticsData.total}\n` +
+ `-----------------------------------------\n` +
+ `تم إصدار هذا التقرير آلياً عبر نظام إدارة التذاكر المؤسسي.`
     );
 
     const mailtoUrl = `mailto:${schedule.recipients.join(',')}?subject=${subject}&body=${body}`;
@@ -368,25 +407,76 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
 
     setEmailSentAlert(`تم فتح برنامج البريد الإلكتروني لإرسال التقرير فوراً إلى: ${schedule.recipients.join(', ')}`);
     setTimeout(() => setEmailSentAlert(null), 6000);
+ };
+
+  // Real SMTP Dispatch via Server (with honest smtp_not_configured handling)
+  const handleSendViaSmtp = async (schedule: ScheduledReport) => {
+    setSendingScheduleId(schedule.id);
+    try {
+      const res = await authFetch('/api/scheduled-reports/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schedule }),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (res.status === 401 || res.status === 403) {
+        showToast(data?.error || 'يرجى تسجيل الدخول بحساب مدير أو مشرف لإرسال التقارير بالبريد.', 'warning');
+        return;
+      }
+
+      if (data && typeof data.smtpConfigured === 'boolean') {
+        setSmtpConfigured(data.smtpConfigured);
+      }
+
+      if (data?.status === 'smtp_not_configured') {
+        const msg = data.message || 'خدمة SMTP غير مهيأة بعد على الخادم. أضف إعدادات SMTP في المتغيرات أو استخدم الإرسال اليدوي عبر البريد.';
+        showToast(msg, 'warning');
+        setEmailSentAlert(msg);
+        setTimeout(() => setEmailSentAlert(null), 8000);
+        return;
+      }
+
+      if (!res.ok || data?.status !== 'ok') {
+        showToast(data?.message || data?.error || 'تعذر إرسال التقرير عبر خادم البريد.', 'error');
+        return;
+      }
+
+      const nowIso = data.lastRun || new Date().toISOString();
+      setSchedules((prev) => {
+        const next = prev.map((s) => (s.id === schedule.id ? { ...s, lastRun: nowIso } : s));
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      showToast(data.message || 'تم إرسال التقرير بالبريد بنجاح.', 'success');
+      setEmailSentAlert(data.message || `تم إرسال التقرير عبر SMTP إلى: ${schedule.recipients.join(', ')}`);
+      setTimeout(() => setEmailSentAlert(null), 6000);
+    } catch {
+      showToast('تعذر الاتصال بخادم البريد، يمكنك استخدام خيار الإرسال اليدوي (mailto).', 'error');
+    } finally {
+      setSendingScheduleId(null);
+    }
   };
 
   // Copy Executive Text Summary
   const handleCopySummary = () => {
     const summaryText = 
-      `📊 ملخص تقرير الأداء الدوري (${generalSettings?.appName || 'TOOL'})\n` +
-      `📅 التاريخ: ${new Date().toLocaleDateString('ar-EG')}\n` +
-      `-----------------------------------------\n` +
-      `⚡ متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة\n` +
-      `⭐ نسبة رضا العملاء (CSAT): ${analyticsData.csatSatisfactionRate}% (التقييم: ${analyticsData.avgCsat}/5)\n` +
-      `🛡️ نسبة الالتزام بـ SLA: ${analyticsData.slaComplianceRate}%\n` +
-      `📋 تذاكر محلولة: ${analyticsData.resolvedCount} | قيد المتابعة: ${analyticsData.openCount}\n` +
-      `-----------------------------------------\n` +
-      `جاهز للعرض والاعتماد الإداري.`;
+ `ملخص تقرير الأداء الدوري (${generalSettings?.appName || 'TOOL'})\n` +
+ `التاريخ: ${new Date().toLocaleDateString('ar-EG')}\n` +
+ `-----------------------------------------\n` +
+ `متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة\n` +
+ `⭐ نسبة رضا العملاء (CSAT): ${analyticsData.csatSatisfactionRate}% (التقييم: ${analyticsData.avgCsat}/5)\n` +
+ `نسبة الالتزام بـ SLA: ${analyticsData.slaComplianceRate}%\n` +
+ `تذاكر محلولة: ${analyticsData.resolvedCount} | قيد المتابعة: ${analyticsData.openCount}\n` +
+ `-----------------------------------------\n` +
+ `جاهز للعرض والاعتماد الإداري.`;
 
     navigator.clipboard.writeText(summaryText);
     setCopiedSummary(true);
     setTimeout(() => setCopiedSummary(false), 2500);
-  };
+ };
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -419,7 +509,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                 activeSubTab === 'schedules'
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+ }`}
             >
               <Clock className="w-3.5 h-3.5" />
               <span>جداول التقارير ({schedules.length})</span>
@@ -431,7 +521,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                 activeSubTab === 'analytics'
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+ }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
               <span>مؤشرات MTTR & CSAT الحية</span>
@@ -446,8 +536,42 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
             <Plus className="w-3.5 h-3.5" />
             <span>جدولة تقرير جديد</span>
           </button>
+          {onExportCSV && (
+            <button
+              type="button"
+              onClick={onExportCSV}
+              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 cursor-pointer"
+              title="تصدير CSV"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* SMTP Configuration Status Strip */}
+      {smtpConfigured !== null && (
+        <div
+          className={`px-4 py-2 rounded-2xl border text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${
+            smtpConfigured
+              ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
+              : 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Mail className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {smtpConfigured
+                ? 'الإرسال التلقائي عبر البريد (SMTP) مفعّل — تُرسل التقارير المجدولة آلياً في موعدها.'
+                : 'وضع الإرسال اليدوي: SMTP غير مهيأ بعد على الخادم. يمكنك فتح البريد يدوياً (mailto) أو تصدير CSV لحين إضافة إعدادات SMTP.'}
+            </span>
+          </div>
+          <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-current/20 text-[10px] font-bold">
+            {smtpConfigured ? 'SMTP نشط' : 'SMTP غير مهيأ'}
+          </span>
+        </div>
+      )}
 
       {/* Alert Banner for Email simulation */}
       {emailSentAlert && (
@@ -473,7 +597,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                 <span className="text-xs text-slate-400 font-bold">ساعة</span>
               </div>
               <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold block mt-0.5">
-                ⚡ {analyticsData.avgMttrMinutes} دقيقة متوسط الإنجاز
+{analyticsData.avgMttrMinutes} دقيقة متوسط الإنجاز
               </span>
             </div>
 
@@ -511,7 +635,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                 <span className="text-xs text-slate-400">من أصل {schedules.length}</span>
               </div>
               <span className="text-[10px] text-indigo-500 font-semibold block mt-0.5">
-                📅 دورية آلية مجدولة
+دورية آلية مجدولة
               </span>
             </div>
           </div>
@@ -527,7 +651,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                     isActive
                       ? 'border-slate-200 dark:border-slate-700/80 hover:border-indigo-400/50'
                       : 'border-slate-200 dark:border-slate-800 opacity-70 bg-slate-50/50'
-                  }`}
+ }`}
                 >
                   <div className="space-y-3">
                     {/* Header */}
@@ -536,8 +660,8 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                         <div className="flex items-center gap-2">
                           <span
                             className={`w-2.5 h-2.5 rounded-full ${
-                              isActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                            }`}
+                              isActive ? 'bg-emerald-500' : 'bg-slate-400'
+ }`}
                           ></span>
                           <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
                             {schedule.title}
@@ -560,7 +684,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                           isActive
                             ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
                             : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
+ }`}
                         title={isActive ? 'إيقاف مؤقت' : 'تفعيل الجدولة'}
                       >
                         {isActive ? <Play className="w-3 h-3 fill-current" /> : <Pause className="w-3 h-3 fill-current" />}
@@ -588,7 +712,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10px]">
                       {schedule.includeMttr && (
                         <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold border border-slate-200 dark:border-slate-800">
-                          ⚡ MTTR: {analyticsData.avgMttrHours} س
+MTTR: {analyticsData.avgMttrHours} س
                         </span>
                       )}
                       {schedule.includeCsat && (
@@ -598,12 +722,12 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                       )}
                       {schedule.includeSla && (
                         <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-800">
-                          🛡️ SLA: {analyticsData.slaComplianceRate}%
+SLA: {analyticsData.slaComplianceRate}%
                         </span>
                       )}
                       {schedule.includeCategories && (
                         <span className="px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 font-bold border border-purple-200 dark:border-purple-800">
-                          🗂️ توزيع الأقسام
+توزيع الأقسام
                         </span>
                       )}
                     </div>
@@ -628,12 +752,23 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleSendEmailSimulation(schedule)}
-                        className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 rounded-lg text-xs font-bold transition flex items-center gap-1"
-                        title="إرسال تجريبي فوري للبريد"
+                        onClick={() => handleSendViaSmtp(schedule)}
+                        disabled={sendingScheduleId === schedule.id}
+                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                        title="إرسال فوري عبر خادم البريد (SMTP)"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>إرسال تجريبي</span>
+                        <span>{sendingScheduleId === schedule.id ? 'جارٍ الإرسال...' : 'إرسال فوري'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSendEmailSimulation(schedule)}
+                        className="px-2 py-1 bg-slate-100 dark:bg-slate-700/70 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                        title="فتح برنامج البريد الإلكتروني (mailto)"
+                      >
+                        <Mail className="w-3 h-3" />
+                        <span>بريد يدوي</span>
                       </button>
 
                       <button
@@ -657,7 +792,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                   </div>
                 </div>
               );
-            })}
+ })}
           </div>
         </div>
       )}
@@ -696,15 +831,15 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
               {/* Priority MTTR breakdown */}
               <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-700/60 text-xs">
                 <div className="flex justify-between items-center text-[11px]">
-                  <span className="text-rose-600 dark:text-rose-400 font-bold">🔴 تذاكر حرجة (Critical):</span>
+                  <span className="text-rose-600 dark:text-rose-400 font-bold">تذاكر حرجة (Critical):</span>
                   <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{analyticsData.mttrCritical} ساعة</span>
                 </div>
                 <div className="flex justify-between items-center text-[11px]">
-                  <span className="text-amber-600 dark:text-amber-400 font-bold">🟠 أولوية عالية (High):</span>
+                  <span className="text-amber-600 dark:text-amber-400 font-bold">أولوية عالية (High):</span>
                   <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{analyticsData.mttrHigh} ساعة</span>
                 </div>
                 <div className="flex justify-between items-center text-[11px]">
-                  <span className="text-blue-600 dark:text-blue-400 font-bold">🟡 أولوية متوسطة (Medium):</span>
+                  <span className="text-blue-600 dark:text-blue-400 font-bold">أولوية متوسطة (Medium):</span>
                   <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{analyticsData.mttrMedium} ساعة</span>
                 </div>
               </div>
@@ -718,7 +853,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                   <span>نسبة رضا العملاء (CSAT)</span>
                 </span>
                 <span className="text-[10px] bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300 font-bold px-2 py-0.5 rounded-full">
-                  ممتاز ★★★★★
+                  ممتاز
                 </span>
               </div>
 
@@ -748,7 +883,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                       <span className="font-mono text-[10px] text-slate-400 w-8 text-left">{pct}%</span>
                     </div>
                   );
-                })}
+ })}
               </div>
             </div>
 
@@ -832,13 +967,13 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                             catSlaRate >= 95
                               ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
                               : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                          }`}>
+ }`}>
                             {catSlaRate}%
                           </span>
                         </td>
                       </tr>
                     );
-                  })}
+ })}
                 </tbody>
               </table>
             </div>
@@ -893,9 +1028,9 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                     onChange={(e) => setFormFreq(e.target.value as any)}
                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-semibold"
                   >
-                    <option value="weekly">📅 أسبوعي (Weekly)</option>
-                    <option value="monthly">🗓️ شهري (Monthly)</option>
-                    <option value="daily">☀️ يومي (Daily)</option>
+                    <option value="weekly">أسبوعي (Weekly)</option>
+                    <option value="monthly">شهري (Monthly)</option>
+                    <option value="daily">يومي (Daily)</option>
                   </select>
                 </div>
 
@@ -978,7 +1113,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                       onChange={(e) => setFormIncludeMttr(e.target.checked)}
                       className="rounded text-indigo-600 focus:ring-indigo-500"
                     />
-                    <span>⚡ متوسط وقت الحل (MTTR)</span>
+                    <span>متوسط وقت الحل (MTTR)</span>
                   </label>
 
                   <label className="flex items-center gap-2 cursor-pointer">
@@ -998,7 +1133,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                       onChange={(e) => setFormIncludeSla(e.target.checked)}
                       className="rounded text-indigo-600 focus:ring-indigo-500"
                     />
-                    <span>🛡️ الالتزام بالـ SLA والمتأخرات</span>
+                    <span>الالتزام بالـ SLA والمتأخرات</span>
                   </label>
 
                   <label className="flex items-center gap-2 cursor-pointer">
@@ -1008,7 +1143,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                       onChange={(e) => setFormIncludeCats(e.target.checked)}
                       className="rounded text-indigo-600 focus:ring-indigo-500"
                     />
-                    <span>🗂️ تفصيل أداء الأقسام والفرق</span>
+                    <span>تفصيل أداء الأقسام والفرق</span>
                   </label>
                 </div>
               </div>
@@ -1089,7 +1224,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                   <span className="text-xl font-black text-indigo-600 dark:text-indigo-400 font-mono block mt-0.5">
                     {analyticsData.avgMttrHours} س
                   </span>
-                  <span className="text-[9px] text-emerald-600 font-semibold block">⚡ أسرع بـ 18%</span>
+                  <span className="text-[9px] text-emerald-600 font-semibold block">أسرع بـ 18%</span>
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
@@ -1097,7 +1232,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                   <span className="text-xl font-black text-amber-500 font-mono block mt-0.5">
                     {analyticsData.csatSatisfactionRate}%
                   </span>
-                  <span className="text-[9px] text-slate-400 font-semibold block">★ {analyticsData.avgCsat} من 5</span>
+                  <span className="text-[9px] text-slate-400 font-semibold block">{analyticsData.avgCsat} من 5</span>
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
@@ -1145,7 +1280,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                         </div>
                       </div>
                     );
-                  })}
+ })}
                 </div>
               </div>
             </div>
@@ -1159,7 +1294,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                   className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition flex items-center gap-1.5"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  <span>{copiedSummary ? 'تم النسخ بنجاح! ✓' : 'نسخ الملخص للإدارة'}</span>
+                  <span>{copiedSummary ? 'تم النسخ بنجاح!' : 'نسخ الملخص للإدارة'}</span>
                 </button>
 
                 <button
@@ -1182,11 +1317,20 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSendEmailSimulation(previewReport)}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold transition shadow-md shadow-emerald-600/30 flex items-center gap-1.5"
+                  onClick={() => handleSendViaSmtp(previewReport)}
+                  disabled={sendingScheduleId === previewReport.id}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-xl font-bold transition shadow-md shadow-emerald-600/30 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>إرسال التقرير للمستلمين الآن ✉️</span>
+                  <span>{sendingScheduleId === previewReport.id ? 'جارٍ الإرسال...' : 'إرسال فوري بالبريد'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSendEmailSimulation(previewReport)}
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>mailto</span>
                 </button>
               </div>
             </div>
@@ -1202,8 +1346,8 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
           if (pendingDeleteScheduleId) {
             const updated = schedules.filter((s) => s.id !== pendingDeleteScheduleId);
             saveSchedules(updated);
-          }
-        }}
+ }
+ }}
         onCancel={() => setPendingDeleteScheduleId(null)}
       />
     </div>

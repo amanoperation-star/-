@@ -30,11 +30,15 @@ import {
 import { AppUser, CrisisIncident } from '../types';
 import {
   computeCrisisDuration,
+  computeCrisisDurationMs,
+  computeLiveOutageDuration,
   extractCrisisFromImageLocally,
+  formatCrisisDurationMs,
   formatCrisisIncidentText,
   formatCurrentCrisisDateTime,
   fromDateTimeLocalInput,
   isCrisisClosedStatus,
+  parseCrisisDateTime,
   parseCrisisText,
   toDateTimeLocalInput,
 } from '../utils/crisisSeed';
@@ -169,25 +173,41 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Live clock tick (every 30s) so open incidents show ongoing outage duration
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // KPI calculations
   const stats = useMemo(() => {
     const total = incidents.length;
-    const closed = incidents.filter((i) => {
-      const s = (i.status || '').toLowerCase();
-      return s === 'closed' || s === 'resolved';
-    }).length;
+    const closedIncidents = incidents.filter((i) => isCrisisClosedStatus(i.status));
+    const closed = closedIncidents.length;
     const open = total - closed;
     const uniqueSystems = new Set(
       incidents.map((i) => (i.systemAffected || '').trim()).filter(Boolean)
     );
+    const closedDurations = closedIncidents
+      .map((i) => computeCrisisDurationMs(i.startTime, i.closureTime))
+      .filter((ms): ms is number => ms !== null);
+    const avgDowntimeLabel =
+      closedDurations.length > 0
+        ? formatCrisisDurationMs(
+            closedDurations.reduce((sum, ms) => sum + ms, 0) / closedDurations.length,
+            isEn
+          )
+        : null;
     return {
       total,
       closed,
       open,
       systemsCount: uniqueSystems.size,
       systemsList: Array.from(uniqueSystems),
+      avgDowntimeLabel,
     };
-  }, [incidents]);
+  }, [incidents, isEn]);
 
   const statusOptions = useMemo(() => {
     const defaults = ['Open', 'Investigating', 'Monitoring', 'Closed'];
@@ -483,10 +503,26 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
 
     const nowIso = new Date().toISOString();
     const isClosed = isCrisisClosedStatus(formData.status);
+    const effectiveStart = formData.startTime?.trim() || formatCurrentCrisisDateTime();
+    const effectiveClosure = isClosed ? (formData.closureTime?.trim() || formatCurrentCrisisDateTime()) : '';
+
+    if (isClosed) {
+      const startMs = parseCrisisDateTime(effectiveStart);
+      const closeMs = parseCrisisDateTime(effectiveClosure);
+      if (startMs !== null && closeMs !== null && closeMs < startMs) {
+        setFormError(
+          isEn
+            ? 'Closure Time cannot be earlier than Start Time.'
+            : 'وقت الإغلاق لا يمكن أن يكون أسبق من وقت بداية المشكلة.'
+        );
+        return;
+      }
+    }
+
     const normalizedFormData: Omit<CrisisIncident, 'id'> = {
       ...formData,
-      startTime: formData.startTime?.trim() || formatCurrentCrisisDateTime(),
-      closureTime: isClosed ? (formData.closureTime?.trim() || formatCurrentCrisisDateTime()) : '',
+      startTime: effectiveStart,
+      closureTime: effectiveClosure,
       closedBy: isClosed ? (formData.closedBy?.trim() || currentUser.name) : '',
     };
 
@@ -563,19 +599,26 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
   };
 
   const handleExportExcel = () => {
-    const rows = filteredIncidents.map((inc) => ({
-      ID: inc.id,
-      Sender: inc.sender,
-      'System Affected': inc.systemAffected,
-      'Start Time': inc.startTime,
-      'Closure Time': isCrisisClosedStatus(inc.status) ? inc.closureTime : '',
-      Impact: inc.impact,
-      Description: inc.description,
-      'Root cause': inc.rootCause,
-      Owner: inc.owner,
-      Status: inc.status,
-      'Closed By': isCrisisClosedStatus(inc.status) ? (inc.closedBy || '') : '',
-    }));
+    const rows = filteredIncidents.map((inc) => {
+      const isClosed = isCrisisClosedStatus(inc.status);
+      const downtime = isClosed
+        ? computeCrisisDuration(inc.startTime, inc.closureTime, isEn) || ''
+        : '';
+      return {
+        ID: inc.id,
+        Sender: inc.sender,
+        'System Affected': inc.systemAffected,
+        'Start Time': inc.startTime,
+        'Closure Time': isClosed ? inc.closureTime : '',
+        'Downtime Duration': downtime,
+        Impact: inc.impact,
+        Description: inc.description,
+        'Root cause': inc.rootCause,
+        Owner: inc.owner,
+        Status: inc.status,
+        'Closed By': isClosed ? (inc.closedBy || '') : '',
+      };
+    });
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Crisis Management');
@@ -725,8 +768,13 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
             <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
               {stats.closed}
             </p>
+            {stats.avgDowntimeLabel && (
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-300 mt-0.5 tabular-nums">
+                {isEn ? `Avg downtime: ${stats.avgDowntimeLabel}` : `متوسط التعطل: ${stats.avgDowntimeLabel}`}
+              </p>
+            )}
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
         </div>
@@ -849,7 +897,13 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
           {filteredIncidents.map((inc) => {
             const sev = getSeverityAccent(inc.sender);
             const st = getStatusStyle(inc.status);
-            const duration = computeCrisisDuration(inc.startTime, inc.closureTime, isEn);
+            const cardIsClosed = isCrisisClosedStatus(inc.status);
+            const duration = cardIsClosed
+              ? computeCrisisDuration(inc.startTime, inc.closureTime, isEn)
+              : null;
+            const liveDuration = !cardIsClosed
+              ? computeLiveOutageDuration(inc.startTime, nowMs, isEn)
+              : null;
 
             return (
               <div
@@ -907,16 +961,11 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                     <div className="p-2.5 rounded-xl bg-sky-50/70 dark:bg-[#001D2F]/80 border border-sky-100 dark:border-[#00B4C7]/15">
                       <div className="flex items-center justify-between mb-0.5">
                         <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                          <CheckCircle2 className={`w-3 h-3 ${isCrisisClosedStatus(inc.status) ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
+                          <CheckCircle2 className={`w-3 h-3 ${cardIsClosed ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
                           Closure Time
                         </span>
-                        {isCrisisClosedStatus(inc.status) && duration && (
-                          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                            ({duration})
-                          </span>
-                        )}
                       </div>
-                      {isCrisisClosedStatus(inc.status) ? (
+                      {cardIsClosed ? (
                         <div className="space-y-0.5">
                           <span className="font-mono font-bold text-slate-900 dark:text-white block" dir="ltr">
                             {inc.closureTime || '—'}
@@ -933,6 +982,45 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                         </span>
                       )}
                     </div>
+
+                    {/* Dedicated Service Downtime Duration Banner */}
+                    {(duration || liveDuration) && (
+                      <div
+                        className={`sm:col-span-2 px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+                          cardIsClosed
+                            ? 'bg-emerald-50/85 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/35'
+                            : 'bg-amber-50/85 dark:bg-amber-950/35 border-amber-200 dark:border-amber-500/35'
+                        }`}
+                      >
+                        <span
+                          className={`text-[11px] font-bold flex items-center gap-1.5 ${
+                            cardIsClosed
+                              ? 'text-emerald-800 dark:text-emerald-300'
+                              : 'text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {cardIsClosed
+                              ? isEn
+                                ? 'Service Downtime Duration'
+                                : 'مدة تعطل الخدمة'
+                              : isEn
+                              ? 'Ongoing Outage Duration'
+                              : 'مدة التعطل المستمرة الآن'}
+                          </span>
+                        </span>
+                        <span
+                          className={`text-xs font-black tabular-nums ${
+                            cardIsClosed
+                              ? 'text-emerald-700 dark:text-emerald-200'
+                              : 'text-amber-700 dark:text-amber-200'
+                          }`}
+                        >
+                          {cardIsClosed ? duration : liveDuration}
+                        </span>
+                      </div>
+                    )}
 
                     <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#001D2F]/70 border border-slate-200/80 dark:border-[#00B4C7]/15">
                       <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1 mb-0.5">
@@ -1056,6 +1144,7 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                   <th className="p-3 whitespace-nowrap">System Affected</th>
                   <th className="p-3 whitespace-nowrap">Start Time</th>
                   <th className="p-3 whitespace-nowrap">Closure Time</th>
+                  <th className="p-3 whitespace-nowrap">{isEn ? 'Downtime' : 'مدة العطل'}</th>
                   <th className="p-3 whitespace-nowrap">Impact</th>
                   <th className="p-3 min-w-[220px]">Description</th>
                   <th className="p-3 min-w-[180px]">Root cause</th>
@@ -1069,6 +1158,9 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                 {filteredIncidents.map((inc) => {
                   const st = getStatusStyle(inc.status);
                   const rowIsClosed = isCrisisClosedStatus(inc.status);
+                  const rowDuration = rowIsClosed
+                    ? computeCrisisDuration(inc.startTime, inc.closureTime, isEn)
+                    : computeLiveOutageDuration(inc.startTime, nowMs, isEn);
                   return (
                     <tr key={inc.id} className="hover:bg-sky-50/50 dark:hover:bg-[#002B43]/60 transition-colors">
                       <td className="p-3 font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap" dir="ltr">
@@ -1082,6 +1174,15 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                       </td>
                       <td className="p-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap" dir="ltr">
                         {rowIsClosed ? (inc.closureTime || '—') : '—'}
+                      </td>
+                      <td
+                        className={`p-3 font-bold tabular-nums whitespace-nowrap ${
+                          rowIsClosed
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {rowDuration ? (rowIsClosed ? rowDuration : `${rowDuration} (${isEn ? 'open' : 'مستمر'})`) : '—'}
                       </td>
                       <td className="p-3 font-semibold text-slate-800 dark:text-slate-200" dir="auto">
                         {inc.impact || '—'}
@@ -1488,20 +1589,52 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                     </div>
                   </div>
 
-                  {isCrisisClosedStatus(formData.status) && (
-                    <div className="sm:col-span-2 p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-500/30 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>{isEn ? 'Closed By:' : 'تم إغلاق الأزمة بواسطة:'}</span>
-                        <span className="font-black text-slate-900 dark:text-white">
-                          {formData.closedBy || currentUser.name}
-                        </span>
+                  {isCrisisClosedStatus(formData.status) && (() => {
+                    const modalDuration = computeCrisisDuration(formData.startTime, formData.closureTime, isEn);
+                    const startMs = parseCrisisDateTime(formData.startTime);
+                    const closeMs = parseCrisisDateTime(formData.closureTime);
+                    const isReversed = startMs !== null && closeMs !== null && closeMs < startMs;
+                    return (
+                      <div
+                        className={`sm:col-span-2 p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+                          isReversed
+                            ? 'bg-rose-50/85 dark:bg-rose-950/35 border-rose-200 dark:border-rose-500/35'
+                            : 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/30'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                          <CheckCircle2 className={`w-4 h-4 shrink-0 ${isReversed ? 'text-rose-500' : ''}`} />
+                          <span className={isReversed ? 'text-rose-700 dark:text-rose-300' : ''}>
+                            {isReversed
+                              ? isEn
+                                ? 'Closure Time is earlier than Start Time'
+                                : 'وقت الإغلاق أسبق من وقت بداية المشكلة'
+                              : isEn
+                              ? 'Closed By:'
+                              : 'تم إغلاق الأزمة بواسطة:'}
+                          </span>
+                          {!isReversed && (
+                            <span className="font-black text-slate-900 dark:text-white">
+                              {formData.closedBy || currentUser.name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                          {modalDuration && !isReversed && (
+                            <span className="text-emerald-800 dark:text-emerald-200 tabular-nums flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>
+                                {isEn ? `Downtime: ${modalDuration}` : `مدة تعطل الخدمة: ${modalDuration}`}
+                              </span>
+                            </span>
+                          )}
+                          <span className="font-mono text-emerald-700 dark:text-emerald-300" dir="ltr">
+                            {formData.closureTime}
+                          </span>
+                        </div>
                       </div>
-                      <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300" dir="ltr">
-                        {formData.closureTime}
-                      </span>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 <div className="space-y-3 text-xs">

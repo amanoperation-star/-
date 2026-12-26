@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Radio, Check, X, ExternalLink, Trash2 } from 'lucide-react';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { WelcomeHeroBanner } from './components/WelcomeHeroBanner';
@@ -16,6 +17,12 @@ import { CustomerPortalView } from './components/CustomerPortalView';
 import { AgentScratchpad } from './components/AgentScratchpad';
 import { CabBusinessActivityView } from './components/CabBusinessActivityView';
 import { CrisisManagementView } from './components/CrisisManagementView';
+import { MyDailyTasksView, getLocalDateKey, parseLocalDateTime, toLocalDateTimeInput, formatReminderDateTime } from './components/MyDailyTasksView';
+import { TaskReminderAlarmModal } from './components/TaskReminderAlarmModal';
+import { ToastHost } from './components/ToastHost';
+import { showToast } from './utils/toast';
+import { installAuthFetchInterceptor, getSessionToken, clearSessionToken, authFetch } from './utils/authSession';
+import { getDefaultPasswordForRole, hashPassword, isHashedPassword } from './utils/password';
 import { AdminAnalyticsDashboard } from './components/AdminAnalyticsDashboard';
 import { CloudSyncImportModal } from './components/CloudSyncImportModal';
 import { ProductionResetModal, ResetOptions } from './components/ProductionResetModal';
@@ -34,7 +41,8 @@ import {
   ExternalVendor,
   SlaSettings,
   CabBusinessActivity,
-  CrisisIncident
+  CrisisIncident,
+  PersonalTask
 } from './types';
 import { realtimeSync, ActiveUserPresence, SyncConnectionStatus } from './utils/realtimeSync';
 import { realtimeHub } from './utils/realtimeHub';
@@ -112,7 +120,10 @@ const normalizeLegacyBranding = (raw: GeneralSettings): GeneralSettings => {
 };
 
 export default function App() {
-  const { language, direction } = useLanguage();
+  const { language, direction, setLanguage } = useLanguage();
+  useEffect(() => {
+    installAuthFetchInterceptor();
+  }, []);
   // Core states
   const [issues, setIssues] = useState<Issue[]>(() => {
     try {
@@ -151,10 +162,12 @@ export default function App() {
   const [users, setUsers] = useState<AppUser[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_USERS');
-      return saved ? JSON.parse(saved) : INITIAL_USERS;
-    } catch {
-      return INITIAL_USERS;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return INITIAL_USERS;
   });
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
@@ -175,8 +188,9 @@ export default function App() {
         localStorage.getItem(STORAGE_KEY + '_CURRENT_USER_ID');
       if (savedUserId) {
         const savedUsers = localStorage.getItem(STORAGE_KEY + '_USERS');
-        const list: AppUser[] = savedUsers ? JSON.parse(savedUsers) : INITIAL_USERS;
-        const found = list.find((u) => u.id === savedUserId);
+        const parsedUsers = savedUsers ? JSON.parse(savedUsers) : null;
+        const list: AppUser[] = Array.isArray(parsedUsers) && parsedUsers.length > 0 ? parsedUsers : INITIAL_USERS;
+        const found = list.find((u) => u && u.id === savedUserId);
         if (found) return found;
       }
     } catch {}
@@ -186,37 +200,45 @@ export default function App() {
   const [categories, setCategories] = useState<CategoryRule[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_CATEGORIES');
-      return saved ? JSON.parse(saved) : INITIAL_CATEGORIES;
-    } catch {
-      return INITIAL_CATEGORIES;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_CATEGORIES;
   });
 
   const [tags, setTags] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_TAGS');
-      return saved ? JSON.parse(saved) : INITIAL_TAGS;
-    } catch {
-      return INITIAL_TAGS;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_TAGS;
   });
 
   const [cannedResponses, setCannedResponses] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_CANNED');
-      return saved ? JSON.parse(saved) : INITIAL_CANNED_RESPONSES;
-    } catch {
-      return INITIAL_CANNED_RESPONSES;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_CANNED_RESPONSES;
   });
 
   const [soundSettings, setSoundSettings] = useState<SoundSettings>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_SOUND');
-      return saved ? JSON.parse(saved) : INITIAL_SOUND_SETTINGS;
-    } catch {
-      return INITIAL_SOUND_SETTINGS;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return { ...INITIAL_SOUND_SETTINGS, ...parsed };
+      }
+    } catch {}
+    return INITIAL_SOUND_SETTINGS;
   });
 
   const [supabaseConfig, setSupabaseConfig] = useState<SupabaseConfig>(() => {
@@ -224,7 +246,7 @@ export default function App() {
       const saved = localStorage.getItem(STORAGE_KEY + '_SUPABASE');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.url && parsed.url.includes('supabase.co')) {
+        if (parsed && typeof parsed === 'object' && parsed.url && parsed.url.includes('supabase.co')) {
           return { ...parsed, connected: true };
         }
       }
@@ -240,37 +262,45 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_AUDIT');
-      return saved ? JSON.parse(saved) : INITIAL_AUDIT_LOGS;
-    } catch {
-      return INITIAL_AUDIT_LOGS;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_AUDIT_LOGS;
   });
 
   const [generalSettings, setGeneralSettings] = useState<GeneralSettings>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_GENERAL');
-      return saved ? normalizeLegacyBranding(JSON.parse(saved)) : INITIAL_GENERAL_SETTINGS;
-    } catch {
-      return INITIAL_GENERAL_SETTINGS;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return normalizeLegacyBranding(parsed);
+      }
+    } catch {}
+    return INITIAL_GENERAL_SETTINGS;
   });
 
   const [externalVendors, setExternalVendors] = useState<ExternalVendor[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_EXTERNAL_VENDORS');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
   });
 
   const [slaSettings, setSlaSettings] = useState<SlaSettings>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_SLA_SETTINGS');
-      return saved ? { ...DEFAULT_SLA_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SLA_SETTINGS;
-    } catch {
-      return DEFAULT_SLA_SETTINGS;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return { ...DEFAULT_SLA_SETTINGS, ...parsed };
+      }
+    } catch {}
+    return DEFAULT_SLA_SETTINGS;
   });
 
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
@@ -447,7 +477,7 @@ export default function App() {
   }, [appSkin]);
 
   // Tab & Navigation: Default to 'home' (الصفحة الرئيسية) with the welcome banner!
-  type AppTabId = 'home' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
+  type AppTabId = 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
   const [currentTab, setCurrentTabState] = useState<AppTabId>('home');
   const [tabHistory, setTabHistory] = useState<AppTabId[]>([]);
   const currentTabRef = useRef<AppTabId>('home');
@@ -539,6 +569,105 @@ export default function App() {
       undefined,
       'warning'
     );
+  };
+
+  // Personal Daily Tasks state (scoped per employee via userId)
+  const [personalTasks, setPersonalTasks] = useState<PersonalTask[]>(() => {
+    try {
+      const saved = localStorage.getItem('ENTERPRISE_PERSONAL_TASKS_V1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(personalTasks));
+    } catch {}
+  }, [personalTasks]);
+
+  const [dueAlarmTasks, setDueAlarmTasks] = useState<PersonalTask[]>([]);
+
+  const handleAddPersonalTask = (task: PersonalTask) => {
+    const next = [task, ...personalTasksRef.current];
+    personalTasksRef.current = next;
+    setPersonalTasks(next);
+    try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ personalTasks: next });
+    upsertSinglePersonalTaskToSupabase(task).catch(() => {});
+  };
+
+  const handleUpdatePersonalTask = (updated: PersonalTask) => {
+    const next = personalTasksRef.current.map((t) => (t.id === updated.id ? updated : t));
+    personalTasksRef.current = next;
+    setPersonalTasks(next);
+    try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ personalTasks: next });
+    upsertSinglePersonalTaskToSupabase(updated).catch(() => {});
+  };
+
+  const handleDeletePersonalTask = (id: string) => {
+    const next = personalTasksRef.current.filter((t) => t.id !== id);
+    personalTasksRef.current = next;
+    setPersonalTasks(next);
+    setDueAlarmTasks((prev) => prev.filter((t) => t.id !== id));
+    try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ personalTasks: next });
+    deleteSinglePersonalTaskFromSupabase(id).catch(() => {});
+  };
+
+  const handleBulkAddPersonalTasks = (newTasks: PersonalTask[]) => {
+    if (!newTasks.length) return;
+    const next = [...newTasks, ...personalTasksRef.current];
+    personalTasksRef.current = next;
+    setPersonalTasks(next);
+    try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ personalTasks: next });
+    for (const nt of newTasks) {
+      upsertSinglePersonalTaskToSupabase(nt).catch(() => {});
+    }
+  };
+
+  const handleDismissTaskAlarm = (task: PersonalTask) => {
+    const updated: PersonalTask = {
+      ...task,
+      reminderDismissed: true,
+      reminderTriggeredAt: task.reminderTriggeredAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    setDueAlarmTasks((prev) => prev.filter((t) => t.id !== task.id));
+    handleUpdatePersonalTask(updated);
+  };
+
+  const handleSnoozeTaskAlarm = (task: PersonalTask, minutes = 15) => {
+    const nextTime = new Date(Date.now() + minutes * 60 * 1000);
+    nextTime.setSeconds(0, 0);
+    const updated: PersonalTask = {
+      ...task,
+      followUpDateTime: toLocalDateTimeInput(nextTime),
+      reminderTriggeredAt: undefined,
+      reminderDismissed: false,
+      updatedAt: new Date().toISOString(),
+    };
+    setDueAlarmTasks((prev) => prev.filter((t) => t.id !== task.id));
+    handleUpdatePersonalTask(updated);
+  };
+
+  const handleCompleteTaskFromAlarm = (task: PersonalTask) => {
+    const nowIso = new Date().toISOString();
+    const updated: PersonalTask = {
+      ...task,
+      bucket: 'done_today',
+      completedAt: nowIso,
+      reminderDismissed: true,
+      reminderTriggeredAt: task.reminderTriggeredAt || nowIso,
+      updatedAt: nowIso,
+    };
+    setDueAlarmTasks((prev) => prev.filter((t) => t.id !== task.id));
+    handleUpdatePersonalTask(updated);
   };
   const [adminSubTab, setAdminSubTab] = useState<'general' | 'backup' | 'users' | 'login_history' | 'tags' | 'audio' | 'reports' | 'categories' | 'canned' | 'supabase' | 'csat' | 'audit'>('general');
   const [initialFilterStatus, setInitialFilterStatus] = useState<string>('ALL');
@@ -690,16 +819,104 @@ export default function App() {
     } catch {}
   }, [isSidebarCollapsed]);
 
+  // Cloud-sync per-user UI preferences (theme, appSkin, language, systemBrightness, sidebarCollapsed)
+  const prefsLoadedForUserRef = useRef<string | null>(null);
+  const prefsApplyingRef = useRef(false);
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser?.id) return;
+    let active = true;
+    prefsLoadedForUserRef.current = null;
+    fetch(`/api/user-preferences/${encodeURIComponent(currentUser.id)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active) return;
+        const prefs = data?.preferences;
+        if (prefs && typeof prefs === 'object') {
+          prefsApplyingRef.current = true;
+          if (prefs.theme === 'dark' || prefs.theme === 'light') {
+            setTheme(prefs.theme);
+          }
+          if (
+            prefs.appSkin === 'standard' ||
+            prefs.appSkin === 'amethyst' ||
+            prefs.appSkin === 'cyberpunk' ||
+            prefs.appSkin === 'ocean'
+          ) {
+            setAppSkin(prefs.appSkin);
+          }
+          if (prefs.language === 'ar' || prefs.language === 'en') {
+            setLanguage(prefs.language);
+          }
+          if (typeof prefs.sidebarCollapsed === 'boolean') {
+            setIsSidebarCollapsed(prefs.sidebarCollapsed);
+          }
+          if (typeof prefs.systemBrightness === 'number' && Number.isFinite(prefs.systemBrightness)) {
+            setGeneralSettings((prev) =>
+              prev.systemBrightness === prefs.systemBrightness
+                ? prev
+                : { ...prev, systemBrightness: prefs.systemBrightness }
+            );
+          }
+          setTimeout(() => {
+            prefsApplyingRef.current = false;
+          }, 100);
+        }
+        prefsLoadedForUserRef.current = currentUser.id;
+      })
+      .catch(() => {
+        if (active) prefsLoadedForUserRef.current = currentUser.id;
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, currentUser?.id, setLanguage]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser?.id) return;
+    if (prefsLoadedForUserRef.current !== currentUser.id) return;
+    if (prefsApplyingRef.current) return;
+    if (!getSessionToken()) return;
+
+    const timer = window.setTimeout(() => {
+      authFetch(`/api/user-preferences/${encodeURIComponent(currentUser.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          preferences: {
+            theme,
+            appSkin,
+            language,
+            systemBrightness: generalSettings.systemBrightness,
+            sidebarCollapsed: isSidebarCollapsed,
+          },
+        }),
+      }).catch(() => {});
+    }, 600);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isAuthenticated,
+    currentUser?.id,
+    theme,
+    appSkin,
+    language,
+    generalSettings.systemBrightness,
+    isSidebarCollapsed,
+  ]);
+
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // CAB Business Activities State
   const [cabActivities, setCabActivities] = useState<CabBusinessActivity[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_CAB_ACTIVITIES');
-      return saved ? JSON.parse(saved) : INITIAL_CAB_ACTIVITIES;
-    } catch {
-      return INITIAL_CAB_ACTIVITIES;
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_CAB_ACTIVITIES;
   });
 
   useEffect(() => {
@@ -797,6 +1014,8 @@ export default function App() {
     switch (tab) {
       case 'home':
         return hasPermission(user, 'page.home');
+      case 'my-tasks':
+        return hasPermission(user, 'page.my_tasks');
       case 'issues':
         return hasPermission(user, 'page.issues');
       case 'issue-mgmt':
@@ -825,6 +1044,7 @@ export default function App() {
   const getFirstAllowedTab = useCallback((user: AppUser): AppTabId => {
     const order: AppTabId[] = [
       'home',
+      'my-tasks',
       'issues',
       'issue-mgmt',
       'crisis',
@@ -1131,6 +1351,8 @@ export default function App() {
   managedIssuesRef.current = managedIssues;
   const savedPresentationsRef = useRef(savedPresentations);
   savedPresentationsRef.current = savedPresentations;
+  const personalTasksRef = useRef(personalTasks);
+  personalTasksRef.current = personalTasks;
   const notificationsRef = useRef(notifications);
   notificationsRef.current = notifications;
   const currentUserRef = useRef(currentUser);
@@ -1154,6 +1376,7 @@ export default function App() {
     crisisIncidents: overrides.crisisIncidents ?? crisisIncidentsRef.current,
     managedIssues: overrides.managedIssues ?? managedIssuesRef.current,
     savedPresentations: overrides.savedPresentations ?? savedPresentationsRef.current,
+    personalTasks: overrides.personalTasks ?? personalTasksRef.current,
     deletedIssueIds: Array.from(deletedIssueIdsRef.current),
     notifications: (overrides.notifications ?? notificationsRef.current).slice(0, 50),
     senderId: realtimeHub.getClientInstanceId(),
@@ -1351,6 +1574,18 @@ export default function App() {
             localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(serverState.savedPresentations));
           } catch {}
         }
+        if (Array.isArray(serverState.personalTasks) && (hasAppliedInitialServerStateRef.current || serverState.personalTasks.length > 0)) {
+          personalTasksRef.current = serverState.personalTasks;
+          setPersonalTasks(serverState.personalTasks);
+          try {
+            localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(serverState.personalTasks));
+          } catch {}
+        }
+        if (Array.isArray(serverState.scheduledReports) && (hasAppliedInitialServerStateRef.current || serverState.scheduledReports.length > 0)) {
+          try {
+            localStorage.setItem('ENTERPRISE_SCHEDULED_REPORTS', JSON.stringify(serverState.scheduledReports));
+          } catch {}
+        }
       } else {
         // Flush all unconfirmed local state immediately to server
         syncFullStateToServer();
@@ -1489,6 +1724,7 @@ export default function App() {
     crisisIncidents,
     managedIssues,
     savedPresentations,
+    personalTasks,
   ]);
 
   // Flush any unconfirmed local state immediately via sendBeacon when tab/browser closes or hides
@@ -1549,7 +1785,7 @@ export default function App() {
       department: row.department || 'الدعم الفني',
       avatar: row.avatar || row.avatar_url || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
       permissions: Array.isArray(row.permissions) ? row.permissions : [],
-      password: row.password || '123456',
+      password: row.password || getDefaultPasswordForRole(row.role),
     };
   };
 
@@ -1598,6 +1834,28 @@ export default function App() {
       closedBy: row.closed_by || row.closedBy || undefined,
       createdAt: row.created_at || row.createdAt || new Date().toISOString(),
       updatedAt: row.updated_at || row.updatedAt || undefined,
+    };
+  };
+
+  const mapSingleRowToPersonalTask = (row: any): PersonalTask => {
+    return {
+      id: row.id,
+      userId: row.user_id || row.userId || '',
+      userName: row.user_name || row.userName || undefined,
+      dateKey: row.date_key || row.dateKey || '',
+      bucket: row.bucket || 'new',
+      title: row.title || '',
+      notes: row.notes || undefined,
+      priority: row.priority || 'Normal',
+      waitingOn: row.waiting_on || row.waitingOn || undefined,
+      followUpAt: row.follow_up_at || row.followUpAt || undefined,
+      followUpDateTime: row.follow_up_date_time || row.followUpDateTime || undefined,
+      reminderTriggeredAt: row.reminder_triggered_at || row.reminderTriggeredAt || undefined,
+      reminderDismissed: Boolean(row.reminder_dismissed ?? row.reminderDismissed),
+      linkedTicketId: row.linked_ticket_id || row.linkedTicketId || undefined,
+      completedAt: row.completed_at || row.completedAt || undefined,
+      createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+      updatedAt: row.updated_at || row.updatedAt || new Date().toISOString(),
     };
   };
 
@@ -1714,6 +1972,47 @@ export default function App() {
     }
   };
 
+  const handlePersonalTaskRealtime = (payload: any) => {
+    console.log('[Realtime Event Received - personal_tasks]:', payload);
+    if (payload.eventType === 'INSERT' && payload.new) {
+      const incoming = mapSingleRowToPersonalTask(payload.new);
+      setPersonalTasks((prev) => {
+        if (prev.some((item) => item.id === incoming.id)) return prev;
+        const next = [incoming, ...prev];
+        personalTasksRef.current = next;
+        try {
+          localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } else if (payload.eventType === 'UPDATE' && payload.new) {
+      const updated = mapSingleRowToPersonalTask(payload.new);
+      setPersonalTasks((prev) => {
+        const exists = prev.some((item) => item.id === updated.id);
+        const next = exists
+          ? prev.map((item) => (item.id === updated.id ? updated : item))
+          : [updated, ...prev];
+        personalTasksRef.current = next;
+        try {
+          localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } else if (payload.eventType === 'DELETE' && payload.old) {
+      const oldRow = payload.old;
+      if (oldRow && oldRow.id) {
+        setPersonalTasks((prev) => {
+          const next = prev.filter((item) => item.id !== oldRow.id);
+          personalTasksRef.current = next;
+          try {
+            localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+      }
+    }
+  };
+
   const handleAuditRealtime = (payload: any) => {
     console.log('[Realtime Event Received - audit_logs]:', payload);
     if (payload.eventType === 'INSERT' && payload.new) {
@@ -1769,48 +2068,90 @@ export default function App() {
   // Supabase Realtime DB Changes Subscription for all tables
   useEffect(() => {
     const client = supabase;
-    if (!client) return;
+    if (!client || !supabaseConfig.connected || !isSupabaseUrlReachable(supabaseConfig.url)) {
+      return;
+    }
 
-    const channel = client
-      .channel('system:global_sync')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'issues' },
-        (payload) => handleIssueRealtime(payload)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'app_users' },
-        (payload) => handleUserRealtime(payload)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'cab_activities' },
-        (payload) => handleCabRealtime(payload)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'crisis_incidents' },
-        (payload) => handleCrisisRealtime(payload)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'audit_logs' },
-        (payload) => handleAuditRealtime(payload)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'system_cloud_store' },
-        (payload) => handleStoreRealtime(payload)
-      )
-      .subscribe((status) => {
-        console.log('[System Global Realtime Status]:', status);
-      });
+    let cancelled = false;
+    let activeChannel: ReturnType<typeof client.channel> | null = null;
+
+    const startRealtimeSubscription = async () => {
+      try {
+        const healthRes = await fetch('/api/health').catch(() => null);
+        if (cancelled) return;
+        if (healthRes && healthRes.ok) {
+          const health = await healthRes.json().catch(() => null);
+          if (health && health.supabaseReachable === false) {
+            markSupabaseUrlUnreachable(supabaseConfig.url);
+            return;
+          }
+        }
+      } catch {}
+
+      if (cancelled || !isSupabaseUrlReachable(supabaseConfig.url)) return;
+
+      activeChannel = client
+        .channel('system:global_sync')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'issues' },
+          (payload) => handleIssueRealtime(payload)
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'app_users' },
+          (payload) => handleUserRealtime(payload)
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'cab_activities' },
+          (payload) => handleCabRealtime(payload)
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'crisis_incidents' },
+          (payload) => handleCrisisRealtime(payload)
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'personal_tasks' },
+          (payload) => handlePersonalTaskRealtime(payload)
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'audit_logs' },
+          (payload) => handleAuditRealtime(payload)
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'system_cloud_store' },
+          (payload) => handleStoreRealtime(payload)
+        )
+        .subscribe((status) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            markSupabaseUrlUnreachable(supabaseConfig.url);
+            if (activeChannel) {
+              try {
+                client.removeChannel(activeChannel);
+              } catch {}
+              activeChannel = null;
+            }
+          }
+        });
+    };
+
+    startRealtimeSubscription();
 
     return () => {
-      client.removeChannel(channel);
+      cancelled = true;
+      if (activeChannel) {
+        try {
+          client.removeChannel(activeChannel);
+        } catch {}
+        activeChannel = null;
+      }
     };
-  }, [supabaseConfig.url, supabaseConfig.key]);
+  }, [supabaseConfig.url, supabaseConfig.key, supabaseConfig.connected]);
 
   // Accurate stopwatch ticker that triggers synchronized second updates across all running tickets
   const [, setGlobalTimerTick] = useState(0);
@@ -1954,7 +2295,7 @@ export default function App() {
             department: row.department,
             avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
             permissions: Array.isArray(row.permissions) ? row.permissions : [],
-            password: row.password || '123456',
+            password: row.password || getDefaultPasswordForRole(row.role),
           }));
           usersRef.current = mappedUsers;
           setUsers(mappedUsers);
@@ -3097,7 +3438,7 @@ export default function App() {
         department: user.department,
         avatar: user.avatar,
         permissions: user.permissions || [],
-        password: user.password || '123456',
+        password: user.password || getDefaultPasswordForRole(user.role),
       };
       const { error } = await supabaseRef.current.from('app_users').upsert(payload, { onConflict: 'id' });
       if (error) handleSupabaseFailure(error);
@@ -3209,6 +3550,127 @@ export default function App() {
       }
     }
   };
+
+  const upsertSinglePersonalTaskToSupabase = async (task: PersonalTask) => {
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    try {
+      const payload = {
+        id: task.id,
+        user_id: task.userId,
+        user_name: task.userName || null,
+        date_key: task.dateKey,
+        bucket: task.bucket || 'new',
+        title: task.title,
+        notes: task.notes || null,
+        priority: task.priority || 'Normal',
+        waiting_on: task.waitingOn || null,
+        follow_up_at: task.followUpAt || null,
+        follow_up_date_time: task.followUpDateTime || null,
+        reminder_triggered_at: task.reminderTriggeredAt || null,
+        reminder_dismissed: Boolean(task.reminderDismissed),
+        linked_ticket_id: task.linkedTicketId || null,
+        completed_at: task.completedAt || null,
+        created_at: task.createdAt || new Date().toISOString(),
+        updated_at: task.updatedAt || new Date().toISOString(),
+      };
+      const { error } = await supabaseRef.current.from('personal_tasks').upsert(payload, { onConflict: 'id' });
+      if (error && !error.message?.includes('does not exist')) {
+        handleSupabaseFailure(error);
+      }
+    } catch (err) {
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] PersonalTask upsert note:', err);
+      }
+    }
+  };
+
+  const deleteSinglePersonalTaskFromSupabase = async (taskId: string) => {
+    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    try {
+      const { error } = await supabaseRef.current.from('personal_tasks').delete().eq('id', taskId);
+      if (error && !error.message?.includes('does not exist')) {
+        handleSupabaseFailure(error);
+      }
+    } catch (err) {
+      if (!handleSupabaseFailure(err)) {
+        console.warn('[Supabase] PersonalTask delete note:', err);
+      }
+    }
+  };
+
+  // Global Personal Task Alarm Checker (runs every 10s across all tabs)
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser) {
+      setDueAlarmTasks([]);
+      return;
+    }
+
+    const checkAlarms = () => {
+      const now = Date.now();
+      const myTasks = personalTasksRef.current.filter((t) => t.userId === currentUser.id);
+      const dueNow: PersonalTask[] = [];
+      const newlyTriggeredIds: string[] = [];
+
+      for (const task of myTasks) {
+        if (task.bucket === 'done_today' || task.reminderDismissed || !task.followUpDateTime) {
+          continue;
+        }
+        const target = parseLocalDateTime(task.followUpDateTime);
+        if (!target) continue;
+        if (target.getTime() <= now) {
+          dueNow.push(task);
+          if (!task.reminderTriggeredAt) {
+            newlyTriggeredIds.push(task.id);
+          }
+        }
+      }
+
+      setDueAlarmTasks(dueNow);
+
+      if (newlyTriggeredIds.length > 0) {
+        const triggerIso = new Date().toISOString();
+        const nextAll = personalTasksRef.current.map((t) =>
+          newlyTriggeredIds.includes(t.id)
+            ? { ...t, reminderTriggeredAt: triggerIso, updatedAt: triggerIso }
+            : t
+        );
+        personalTasksRef.current = nextAll;
+        setPersonalTasks(nextAll);
+        try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(nextAll)); } catch {}
+        syncFullStateToServer({ personalTasks: nextAll });
+
+        if (!soundSettingsRef.current?.muted) {
+          playNotificationChime(
+            Math.max(soundSettingsRef.current?.volume ?? 0.85, 0.85),
+            soundSettingsRef.current?.customNotificationUrl || soundSettingsRef.current?.alarmUrl
+          );
+        }
+
+        for (const id of newlyTriggeredIds) {
+          const task = dueNow.find((d) => d.id === id);
+          if (!task) continue;
+          addNotification(
+            '⏰ تنبيه متابعة مهمة',
+            `حان موعد متابعة المهمة: ${task.title}`,
+            undefined,
+            'warning'
+          );
+          if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+            try {
+              new Notification('تنبيه متابعة مهمة — مهامي اليومية', {
+                body: task.title,
+                tag: `personal-task-${task.id}`,
+              });
+            } catch {}
+          }
+        }
+      }
+    };
+
+    checkAlarms();
+    const interval = window.setInterval(checkAlarms, 10000);
+    return () => window.clearInterval(interval);
+  }, [isAuthenticated, currentUser, personalTasks]);
 
   // Add or Update Ticket
   const handleSaveIssue = (data: Partial<Issue>) => {
@@ -4121,6 +4583,8 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    clearSessionToken();
+    prefsLoadedForUserRef.current = null;
     setIsAuthenticated(false);
     try {
       sessionStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED');
@@ -4150,83 +4614,162 @@ export default function App() {
   };
 
   const handleUpdateUserPassword = (userId: string, newPassword: string) => {
-    const nextUsers = usersRef.current.map((item) =>
-      item.id === userId ? { ...item, password: newPassword } : item
-    );
-    const updatedUser = nextUsers.find((item) => item.id === userId);
-    usersRef.current = nextUsers;
-    setUsers(nextUsers);
-    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
-    if (updatedUser && currentUserRef.current?.id === userId) {
-      setCurrentUser(updatedUser);
+    const applyUpdate = (finalPassword: string) => {
+      const nextUsers = usersRef.current.map((item) =>
+        item.id === userId ? { ...item, password: finalPassword } : item
+      );
+      const updatedUser = nextUsers.find((item) => item.id === userId);
+      usersRef.current = nextUsers;
+      setUsers(nextUsers);
+      try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
+      if (updatedUser && currentUserRef.current?.id === userId) {
+        setCurrentUser(updatedUser);
+      }
+      if (updatedUser) {
+        upsertSingleUserToSupabase(updatedUser);
+      }
+      syncFullStateToServer({ users: nextUsers });
+      addAuditLog('تغيير كلمة المرور', `تم تحديث كلمة المرور للموظف (${updatedUser?.name || userId}) بنجاح.`);
+      addNotification('تغيير كلمة المرور 🔐', `تم تحديث كلمة المرور للموظف (${updatedUser?.name || userId}) بنجاح`, undefined, 'info');
+    };
+    if (isHashedPassword(newPassword)) {
+      applyUpdate(newPassword);
+    } else {
+      void hashPassword(newPassword).then(applyUpdate);
     }
-    if (updatedUser) {
-      upsertSingleUserToSupabase(updatedUser);
-    }
-    syncFullStateToServer({ users: nextUsers });
-    addAuditLog('تغيير كلمة المرور', `تم تحديث كلمة المرور للموظف (${updatedUser?.name || userId}) بنجاح.`);
-    addNotification('تغيير كلمة المرور 🔐', `تم تحديث كلمة المرور للموظف (${updatedUser?.name || userId}) بنجاح`, undefined, 'info');
   };
 
   const handleAddUser = (userData: Omit<AppUser, 'id'>) => {
-    const newUser: AppUser = {
-      id: `usr-${Date.now()}`,
-      ...userData,
+    const create = (finalPassword: string) => {
+      const newUser: AppUser = {
+        id: `usr-${Date.now()}`,
+        ...userData,
+        password: finalPassword,
+      };
+      const nextUsers = [...usersRef.current, newUser];
+      usersRef.current = nextUsers;
+      setUsers(nextUsers);
+      try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
+      upsertSingleUserToSupabase(newUser);
+      syncFullStateToServer({ users: nextUsers });
+      addAuditLog('إضافة موظف', `تم إنشاء حساب ${userData.name} بالدور ${userData.role} وتحديد كلمة المرور والصلاحيات`);
+      addNotification(
+        `إضافة موظف جديد 👤`,
+        `تم إنشاء حساب ${userData.name} بالدور (${userData.role})`,
+        undefined,
+        'success'
+      );
     };
-    const nextUsers = [...usersRef.current, newUser];
+    const rawPass = userData.password || getDefaultPasswordForRole(userData.role);
+    if (isHashedPassword(rawPass)) {
+      create(rawPass);
+    } else {
+      void hashPassword(rawPass).then(create);
+    }
+  };
+
+  const handleBulkImportUsers = ({
+    toAdd,
+    toUpdate,
+  }: {
+    toAdd: Omit<AppUser, 'id'>[];
+    toUpdate: { userId: string; updates: Partial<AppUser> }[];
+  }) => {
+    const baseTs = Date.now();
+    const addedUsers: AppUser[] = toAdd.map((userData, idx) => ({
+      id: `usr-${baseTs}-${idx}`,
+      ...userData,
+    }));
+
+    const updateMap = new Map(toUpdate.map((u) => [u.userId, u.updates]));
+    const updatedExisting = usersRef.current.map((item) => {
+      const patch = updateMap.get(item.id);
+      if (!patch) return item;
+      const merged = { ...item, ...patch };
+      if (patch.name && !patch.avatar && (!item.avatar || item.avatar.length <= 2)) {
+        merged.avatar = patch.name.trim().charAt(0).toUpperCase() || item.avatar;
+      }
+      return merged;
+    });
+
+    const nextUsers = [...updatedExisting, ...addedUsers];
     usersRef.current = nextUsers;
     setUsers(nextUsers);
     try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
-    upsertSingleUserToSupabase(newUser);
+
+    for (const nu of addedUsers) {
+      upsertSingleUserToSupabase(nu);
+    }
+    for (const u of toUpdate) {
+      const full = nextUsers.find((item) => item.id === u.userId);
+      if (full) {
+        upsertSingleUserToSupabase(full);
+        if (currentUserRef.current?.id === full.id) setCurrentUser(full);
+      }
+    }
     syncFullStateToServer({ users: nextUsers });
-    addAuditLog('إضافة موظف', `تم إنشاء حساب ${userData.name} بالدور ${userData.role} وتحديد كلمة المرور والصلاحيات`);
+
+    addAuditLog(
+      'استيراد حسابات موظفين (Excel)',
+      `تم إضافة ${addedUsers.length} حساب جديد وتحديث ${toUpdate.length} حساب موجود من شيت Excel.`
+    );
     addNotification(
-      `إضافة موظف جديد 👤`,
-      `تم إنشاء حساب ${userData.name} بالدور (${userData.role})`,
+      'استيراد شيت اليوزرات بنجاح',
+      `تم إضافة ${addedUsers.length} موظف${toUpdate.length > 0 ? ` وتحديث ${toUpdate.length}` : ''} بنجاح`,
       undefined,
       'success'
     );
   };
 
   const handleUpdateUser = (userId: string, updates: Partial<AppUser>) => {
-    const nextUsers = usersRef.current.map((item) => {
-      if (item.id === userId) {
-        const cleanUpdates = { ...updates };
-        if (cleanUpdates.name && !cleanUpdates.avatar) {
-          const isSingleCharAvatar = !item.avatar || item.avatar.length <= 2;
-          if (isSingleCharAvatar) {
-            cleanUpdates.avatar = cleanUpdates.name.trim().charAt(0) || item.avatar;
+    const applyUpdate = (resolvedUpdates: Partial<AppUser>) => {
+      const nextUsers = usersRef.current.map((item) => {
+        if (item.id === userId) {
+          const cleanUpdates = { ...resolvedUpdates };
+          if (cleanUpdates.name && !cleanUpdates.avatar) {
+            const isSingleCharAvatar = !item.avatar || item.avatar.length <= 2;
+            if (isSingleCharAvatar) {
+              cleanUpdates.avatar = cleanUpdates.name.trim().charAt(0) || item.avatar;
+            }
           }
+          return { ...item, ...cleanUpdates };
         }
-        return { ...item, ...cleanUpdates };
+        return item;
+      });
+
+      const updatedUser = nextUsers.find((item) => item.id === userId);
+      if (!updatedUser) return;
+
+      usersRef.current = nextUsers;
+      setUsers(nextUsers);
+      try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
+
+      if (currentUserRef.current?.id === userId) {
+        setCurrentUser(updatedUser);
       }
-      return item;
-    });
 
-    const updatedUser = nextUsers.find((item) => item.id === userId);
-    if (!updatedUser) return;
+      upsertSingleUserToSupabase(updatedUser);
+      syncFullStateToServer({ users: nextUsers });
 
-    usersRef.current = nextUsers;
-    setUsers(nextUsers);
-    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
+      addAuditLog(
+        'تعديل بيانات موظف',
+        `تم تحديث بيانات الموظف (${updatedUser.name} - ${updatedUser.role} • ${updatedUser.department}) بنجاح.`
+      );
+      addNotification(
+        'تعديل بيانات موظف ✏️',
+        `تم تحديث بيانات الموظف (${updatedUser.name}) وحفظها بنجاح`,
+        undefined,
+        'success'
+      );
+    };
 
-    if (currentUserRef.current?.id === userId) {
-      setCurrentUser(updatedUser);
+    if (updates.password && !isHashedPassword(updates.password)) {
+      void hashPassword(updates.password).then((hashed) => {
+        applyUpdate({ ...updates, password: hashed });
+      });
+    } else {
+      applyUpdate(updates);
     }
-
-    upsertSingleUserToSupabase(updatedUser);
-    syncFullStateToServer({ users: nextUsers });
-
-    addAuditLog(
-      'تعديل بيانات موظف',
-      `تم تحديث بيانات الموظف (${updatedUser.name} - ${updatedUser.role} • ${updatedUser.department}) بنجاح.`
-    );
-    addNotification(
-      'تعديل بيانات موظف ✏️',
-      `تم تحديث بيانات الموظف (${updatedUser.name}) وحفظها بنجاح`,
-      undefined,
-      'success'
-    );
   };
 
   const handleUpdateUserPermissions = (userId: string, newPermissions: string[]) => {
@@ -4265,7 +4808,7 @@ export default function App() {
   // Tag Management
   const handleAddTag = (newTag: string) => {
     if (tags.includes(newTag)) {
-      alert('هذا الوسم مضاف مسبقاً!');
+      showToast('هذا الوسم مضاف مسبقاً!', 'warning');
       return;
     }
     setTags((prev) => [...prev, newTag]);
@@ -4373,11 +4916,26 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(newConfig));
     } catch {}
 
+    let serverSyncBlocked = false;
+    try {
+      const cfgRes = await authFetch('/api/supabase-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newConfig),
+      });
+      if (cfgRes.status === 401 || cfgRes.status === 403) {
+        serverSyncBlocked = true;
+        showToast('تم الحفظ محلياً، ويلزم تسجيل الدخول مجدداً بحساب مدير النظام لمزامنة إعدادات السحابة مع الخادم.', 'warning');
+      }
+    } catch {}
+
     addAuditLog('إعداد السحابة', 'تم حفظ وتحديث بيانات السحابة (Project URL & API Key) مركزياً لكافة الأجهزة');
-    alert('✅ تم حفظ وتسجيل بيانات السحابة مركزياً بنجاح!\nالمنظومة ستقوم بإعادة التحميل الآن لتطبيق الإعدادات الجديدة.');
+    if (!serverSyncBlocked) {
+      showToast('تم حفظ بيانات السحابة مركزياً بنجاح! جاري إعادة التحميل...', 'success');
+    }
     setTimeout(() => {
       window.location.reload();
-    }, 500);
+    }, serverSyncBlocked ? 1800 : 900);
   };
 
   // Test Supabase Connection with Publishable API Key
@@ -4413,7 +4971,7 @@ export default function App() {
   // Full Push to Supabase (Issues, Users, CAB, Settings)
   const handleSyncSupabaseNow = async (silent = false) => {
     if (!supabaseRef.current) {
-      if (!silent) alert('يرجى التأكد من إدخال Project URL و Publishable API Key صالحين أولاً!');
+      if (!silent) showToast('يرجى التأكد من إدخال Project URL و Publishable API Key صالحين أولاً!', 'warning');
       return;
     }
     if (!silent) {
@@ -4512,7 +5070,7 @@ export default function App() {
         department: u.department,
         avatar: u.avatar,
         permissions: u.permissions || [],
-        password: u.password || '123456',
+        password: u.password || getDefaultPasswordForRole(u.role),
       }));
 
       const { error: usersError } = await client.from('app_users').upsert(usersPayload, { onConflict: 'id' });
@@ -4578,6 +5136,33 @@ export default function App() {
         }
       }
 
+      // 3.6 Upsert personal_tasks if available
+      if (personalTasks && personalTasks.length > 0) {
+        const ptPayload = personalTasks.map((t) => ({
+          id: t.id,
+          user_id: t.userId,
+          user_name: t.userName || null,
+          date_key: t.dateKey,
+          bucket: t.bucket || 'new',
+          title: t.title,
+          notes: t.notes || null,
+          priority: t.priority || 'Normal',
+          waiting_on: t.waitingOn || null,
+          follow_up_at: t.followUpAt || null,
+          follow_up_date_time: t.followUpDateTime || null,
+          reminder_triggered_at: t.reminderTriggeredAt || null,
+          reminder_dismissed: Boolean(t.reminderDismissed),
+          linked_ticket_id: t.linkedTicketId || null,
+          completed_at: t.completedAt || null,
+          created_at: t.createdAt || new Date().toISOString(),
+          updated_at: t.updatedAt || new Date().toISOString(),
+        }));
+        const { error: ptError } = await client.from('personal_tasks').upsert(ptPayload, { onConflict: 'id' });
+        if (ptError && !ptError.message?.includes('does not exist')) {
+          console.warn('PersonalTasks sync note:', ptError);
+        }
+      }
+
       // 4. Upsert system_cloud_store (categories, tags, canned responses, settings, vendors, sla)
       const systemStorePayload = [
         { key: 'categories', data: categories, updated_at: new Date().toISOString() },
@@ -4604,20 +5189,16 @@ export default function App() {
       }
 
       if (!silent) {
-        alert(
-          `✅ تمت المزامنة الشاملة وحفظ كل البيانات في السحابة بنجاح!\n\n` +
-          `• تذاكر وبلاغات: ${issues.length} تذكرة محفوظة\n` +
-          `• مستخدمين وصلاحيات: ${users.length} مستخدم مع كلمات المرور\n` +
-          `• أنشطة CAB لاعتماد التغيير: ${cabActivities.length} نشاط\n` +
-          `• سجلات مركز الأزمات: ${crisisIncidents.length} أزمة\n` +
-          `• أقسام وقواعد توجيه: ${categories.length} قسم\n` +
-          `• الوسوم والردود الجاهزة والإعدادات العامة محفوظة بالكامل.`
+        showToast(
+          `تمت المزامنة الشاملة بنجاح (${issues.length} تذكرة • ${users.length} مستخدم • ${cabActivities.length} CAB • ${crisisIncidents.length} أزمة • ${personalTasks.length} مهمة)`,
+          'success',
+          5000
         );
       }
       addAuditLog('مزامنة سحابية شاملة', `تم حفظ وتحديث ${issues.length} تذكرة و ${users.length} مستخدم و ${cabActivities.length} نشاط CAB و ${crisisIncidents.length} سجل أزمة في Supabase`);
     } catch (e: any) {
       if (!silent) {
-        alert(`تنبيه المزامنة: ${e.message || 'تأكد من إنشاء الجداول عبر كود SQL المتاح في المنظومة'}`);
+        showToast(`تنبيه المزامنة: ${e.message || 'تأكد من إنشاء الجداول عبر كود SQL المتاح في المنظومة'}`, 'error', 5000);
       }
     }
   };
@@ -4674,7 +5255,7 @@ export default function App() {
           department: row.department,
           avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
           permissions: Array.isArray(row.permissions) ? row.permissions : [],
-          password: row.password || '123456',
+          password: row.password || getDefaultPasswordForRole(row.role),
         }));
         setUsers(mappedUsers);
         try {
@@ -4727,6 +5308,17 @@ export default function App() {
           localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(mappedCrisis));
         } catch {}
         pulledCrisis = mappedCrisis.length;
+      }
+
+      // 3.6 Pull personal_tasks
+      const { data: ptData, error: ptErr } = await client.from('personal_tasks').select('*');
+      if (!ptErr && ptData && ptData.length > 0) {
+        const mappedPt: PersonalTask[] = ptData.map(mapSingleRowToPersonalTask);
+        personalTasksRef.current = mappedPt;
+        setPersonalTasks(mappedPt);
+        try {
+          localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(mappedPt));
+        } catch {}
       }
 
       // 4. Pull system_cloud_store
@@ -4871,53 +5463,199 @@ export default function App() {
 
   // Full System Restore handler (Overwrite or Merge)
   const handleRestoreBackup = (backup: SystemBackupData, mode: 'overwrite' | 'merge') => {
+    const syncPayload: Record<string, any> = {};
     if (mode === 'overwrite') {
-      if (Array.isArray(backup.issues)) setIssues(backup.issues);
-      if (Array.isArray(backup.users) && backup.users.length > 0) setUsers(backup.users);
-      if (Array.isArray(backup.categories) && backup.categories.length > 0) setCategories(backup.categories);
-      if (Array.isArray(backup.tags) && backup.tags.length > 0) setTags(backup.tags);
-      if (Array.isArray(backup.cannedResponses) && backup.cannedResponses.length > 0) setCannedResponses(backup.cannedResponses);
-      if (backup.soundSettings) setSoundSettings(backup.soundSettings);
-      if (backup.generalSettings) setGeneralSettings(backup.generalSettings);
-      if (Array.isArray(backup.auditLogs)) setAuditLogs(backup.auditLogs);
+      if (Array.isArray(backup.issues)) {
+        issuesRef.current = backup.issues;
+        setIssues(backup.issues);
+        syncPayload.issues = backup.issues;
+      }
+      if (Array.isArray(backup.users) && backup.users.length > 0) {
+        usersRef.current = backup.users;
+        setUsers(backup.users);
+        syncPayload.users = backup.users;
+      }
+      if (Array.isArray(backup.categories) && backup.categories.length > 0) {
+        categoriesRef.current = backup.categories;
+        setCategories(backup.categories);
+        syncPayload.categories = backup.categories;
+      }
+      if (Array.isArray(backup.tags) && backup.tags.length > 0) {
+        tagsRef.current = backup.tags;
+        setTags(backup.tags);
+        syncPayload.tags = backup.tags;
+      }
+      if (Array.isArray(backup.cannedResponses) && backup.cannedResponses.length > 0) {
+        cannedResponsesRef.current = backup.cannedResponses;
+        setCannedResponses(backup.cannedResponses);
+        syncPayload.cannedResponses = backup.cannedResponses;
+      }
+      if (backup.soundSettings) {
+        soundSettingsRef.current = backup.soundSettings;
+        setSoundSettings(backup.soundSettings);
+        syncPayload.soundSettings = backup.soundSettings;
+      }
+      if (backup.generalSettings) {
+        generalSettingsRef.current = backup.generalSettings;
+        setGeneralSettings(backup.generalSettings);
+        syncPayload.generalSettings = backup.generalSettings;
+      }
+      if (Array.isArray(backup.auditLogs)) {
+        auditLogsRef.current = backup.auditLogs;
+        setAuditLogs(backup.auditLogs);
+        syncPayload.auditLogs = backup.auditLogs;
+      }
+      if (Array.isArray(backup.externalVendors)) {
+        externalVendorsRef.current = backup.externalVendors;
+        setExternalVendors(backup.externalVendors);
+        try { localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(backup.externalVendors)); } catch {}
+        syncPayload.externalVendors = backup.externalVendors;
+      }
+      if (backup.slaSettings) {
+        slaSettingsRef.current = backup.slaSettings;
+        setSlaSettings(backup.slaSettings);
+        try { localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(backup.slaSettings)); } catch {}
+        syncPayload.slaSettings = backup.slaSettings;
+      }
+      if (Array.isArray(backup.cabActivities)) {
+        cabActivitiesRef.current = backup.cabActivities;
+        setCabActivities(backup.cabActivities);
+        try { localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(backup.cabActivities)); } catch {}
+        syncPayload.cabActivities = backup.cabActivities;
+      }
+      if (Array.isArray(backup.crisisIncidents)) {
+        crisisIncidentsRef.current = backup.crisisIncidents;
+        setCrisisIncidents(backup.crisisIncidents);
+        try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(backup.crisisIncidents)); } catch {}
+        syncPayload.crisisIncidents = backup.crisisIncidents;
+      }
+      if (Array.isArray(backup.personalTasks)) {
+        personalTasksRef.current = backup.personalTasks;
+        setPersonalTasks(backup.personalTasks);
+        try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(backup.personalTasks)); } catch {}
+        syncPayload.personalTasks = backup.personalTasks;
+      }
+      if (Array.isArray(backup.savedPresentations)) {
+        savedPresentationsRef.current = backup.savedPresentations;
+        setSavedPresentations(backup.savedPresentations);
+        try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(backup.savedPresentations)); } catch {}
+        syncPayload.savedPresentations = backup.savedPresentations;
+      }
+      if (Array.isArray(backup.scheduledReports)) {
+        try { localStorage.setItem('ENTERPRISE_SCHEDULED_REPORTS', JSON.stringify(backup.scheduledReports)); } catch {}
+        syncPayload.scheduledReports = backup.scheduledReports;
+        authFetch('/api/scheduled-reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scheduledReports: backup.scheduledReports }),
+        }).catch(() => {});
+      }
+      if (Object.keys(syncPayload).length > 0) {
+        syncFullStateToServer(syncPayload);
+      }
       addAuditLog('استعادة نسخة احتياطية', `استبدال شامل لكافة بيانات المنظومة من نسخة احتياطية (${backup.issues?.length || 0} تذكرة)`);
       addNotification(
-        'استعادة نسخة احتياطية 💾',
+        'استعادة نسخة احتياطية',
         `تم استبدال واستعادة كافة بيانات المنظومة بنجاح (${backup.issues?.length || 0} تذكرة)`,
         undefined,
         'success'
       );
     } else {
       // Merge mode: Add missing items without overwriting existing IDs
+      const mergeById = <T extends { id?: string }>(prev: T[], incoming: T[]): T[] => {
+        const existingIds = new Set(prev.map((item) => item.id).filter(Boolean));
+        const additions = incoming.filter((item) => !item.id || !existingIds.has(item.id));
+        return [...prev, ...additions];
+      };
       if (Array.isArray(backup.issues)) {
-        setIssues((prev) => {
-          const existingIds = new Set(prev.map((i) => i.id));
-          const newIssues = backup.issues.filter((i) => !existingIds.has(i.id));
-          return [...prev, ...newIssues];
-        });
+        const next = mergeById(issuesRef.current, backup.issues);
+        issuesRef.current = next;
+        setIssues(next);
+        syncPayload.issues = next;
       }
       if (Array.isArray(backup.categories)) {
-        setCategories((prev) => {
-          const existingCatNames = new Set(prev.map((c) => c.name.toLowerCase()));
-          const newCats = backup.categories.filter((c) => !existingCatNames.has(c.name.toLowerCase()));
-          return [...prev, ...newCats];
-        });
+        const existingCatNames = new Set(categoriesRef.current.map((c) => c.name.toLowerCase()));
+        const newCats = backup.categories.filter((c) => !existingCatNames.has(c.name.toLowerCase()));
+        const next = [...categoriesRef.current, ...newCats];
+        categoriesRef.current = next;
+        setCategories(next);
+        syncPayload.categories = next;
       }
       if (Array.isArray(backup.users)) {
-        setUsers((prev) => {
-          const existingUsernames = new Set(prev.map((u) => u.username.toLowerCase()));
-          const newUsers = backup.users.filter((u) => !existingUsernames.has(u.username.toLowerCase()));
-          return [...prev, ...newUsers];
-        });
+        const existingUsernames = new Set(usersRef.current.map((u) => u.username.toLowerCase()));
+        const newUsers = backup.users.filter((u) => !existingUsernames.has(u.username.toLowerCase()));
+        const next = [...usersRef.current, ...newUsers];
+        usersRef.current = next;
+        setUsers(next);
+        syncPayload.users = next;
       }
       if (Array.isArray(backup.tags)) {
-        setTags((prev) => Array.from(new Set([...prev, ...backup.tags])));
+        const next = Array.from(new Set([...tagsRef.current, ...backup.tags]));
+        tagsRef.current = next;
+        setTags(next);
+        syncPayload.tags = next;
       }
       if (Array.isArray(backup.cannedResponses)) {
-        setCannedResponses((prev) => Array.from(new Set([...prev, ...backup.cannedResponses])));
+        const next = Array.from(new Set([...cannedResponsesRef.current, ...backup.cannedResponses]));
+        cannedResponsesRef.current = next;
+        setCannedResponses(next);
+        syncPayload.cannedResponses = next;
+      }
+      if (Array.isArray(backup.externalVendors)) {
+        const next = mergeById(externalVendorsRef.current, backup.externalVendors);
+        externalVendorsRef.current = next;
+        setExternalVendors(next);
+        try { localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(next)); } catch {}
+        syncPayload.externalVendors = next;
+      }
+      if (Array.isArray(backup.cabActivities)) {
+        const next = mergeById(cabActivitiesRef.current, backup.cabActivities);
+        cabActivitiesRef.current = next;
+        setCabActivities(next);
+        try { localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(next)); } catch {}
+        syncPayload.cabActivities = next;
+      }
+      if (Array.isArray(backup.crisisIncidents)) {
+        const next = mergeById(crisisIncidentsRef.current, backup.crisisIncidents);
+        crisisIncidentsRef.current = next;
+        setCrisisIncidents(next);
+        try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
+        syncPayload.crisisIncidents = next;
+      }
+      if (Array.isArray(backup.personalTasks)) {
+        const next = mergeById(personalTasksRef.current, backup.personalTasks);
+        personalTasksRef.current = next;
+        setPersonalTasks(next);
+        try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
+        syncPayload.personalTasks = next;
+      }
+      if (Array.isArray(backup.savedPresentations)) {
+        const next = mergeById(savedPresentationsRef.current, backup.savedPresentations);
+        savedPresentationsRef.current = next;
+        setSavedPresentations(next);
+        try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(next)); } catch {}
+        syncPayload.savedPresentations = next;
+      }
+      if (Array.isArray(backup.scheduledReports)) {
+        let existingReports: any[] = [];
+        try {
+          const raw = localStorage.getItem('ENTERPRISE_SCHEDULED_REPORTS');
+          if (raw) existingReports = JSON.parse(raw);
+        } catch {}
+        const mergedReports = mergeById(Array.isArray(existingReports) ? existingReports : [], backup.scheduledReports);
+        try { localStorage.setItem('ENTERPRISE_SCHEDULED_REPORTS', JSON.stringify(mergedReports)); } catch {}
+        syncPayload.scheduledReports = mergedReports;
+        authFetch('/api/scheduled-reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scheduledReports: mergedReports }),
+        }).catch(() => {});
+      }
+      if (Object.keys(syncPayload).length > 0) {
+        syncFullStateToServer(syncPayload);
       }
       addAuditLog('دمج نسخة احتياطية', `تم دمج بيانات جديدة من نسخة احتياطية ذكياً`);
-      addNotification('دمج نسخة احتياطية 💾', 'تم دمج البيانات الجديدة من النسخة الاحتياطية بنجاح', undefined, 'success');
+      addNotification('دمج نسخة احتياطية', 'تم دمج البيانات الجديدة من النسخة الاحتياطية بنجاح', undefined, 'success');
     }
   };
 
@@ -5043,11 +5781,14 @@ export default function App() {
       setResetStepText('3/4: تصفير ذاكرة الخادم وقاعدة البيانات السحابية (db.json)...');
       // 3. Backend API Reset
       try {
-        await fetch('/api/system/reset-production', {
+        const resetRes = await authFetch('/api/system/reset-production', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ actor: currentUser.name, options }),
         });
+        if (resetRes.status === 401 || resetRes.status === 403) {
+          showToast('يلزم تسجيل الدخول مجدداً بحساب مدير النظام لإتمام مسح بيانات الخادم.', 'warning');
+        }
       } catch (err) {
         console.warn('[Server-Reset] Error:', err);
       }
@@ -5356,24 +6097,52 @@ export default function App() {
   return (
     <BadgeStyleProvider style={generalSettings.badgeStyle || 'clean-arabic'}>
       <style dangerouslySetInnerHTML={{ __html: getDynamicStyles() }} />
-      <div className={`min-h-screen bg-[#EBF4FC] dark:bg-[#00243A] text-slate-900 dark:text-slate-100 flex font-['Cairo',sans-serif] transition-all duration-300 skin-${appSkin} relative overflow-x-hidden`} dir={direction}>
-        {/* Fixed Internal TOOL Background matching Picture1_0fcef6f8.jpg */}
-        <div className="hidden dark:block fixed inset-0 z-0 pointer-events-none select-none bg-[#00243A]" dir="ltr">
-          <img
-            src={toolBgImage}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-right"
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(135deg, rgba(0, 26, 44, 0.55) 0%, rgba(0, 36, 58, 0.32) 55%, rgba(0, 28, 46, 0.42) 100%), radial-gradient(circle at 18% 22%, rgba(0, 180, 199, 0.12) 0%, transparent 48%)',
-            }}
-          />
-        </div>
+      <div className={`min-h-screen bg-[#F4F9FF] dark:bg-[#063A5A] text-slate-900 dark:text-slate-100 flex font-['Cairo',sans-serif] transition-all duration-300 skin-${appSkin} relative overflow-x-hidden`} dir={direction}>
+        {/* Fixed Internal TOOL Background with dynamic user-adjustable illumination */}
+        {(() => {
+          const brightnessPct = Math.min(145, Math.max(85, generalSettings.systemBrightness ?? 118));
+          const factor = brightnessPct / 100;
+          const imgBrightness = (factor * 1.18).toFixed(2);
+          const extraLightOpacity = brightnessPct > 100 ? Math.min(0.22, ((brightnessPct - 100) / 45) * 0.22) : 0;
+          const dimOpacity = brightnessPct < 100 ? Math.min(0.22, ((100 - brightnessPct) / 15) * 0.22) : 0;
+
+          return (
+            <>
+              <div className="hidden dark:block fixed inset-0 z-0 pointer-events-none select-none bg-[#063A5A]" dir="ltr">
+                <img
+                  src={toolBgImage}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-right transition-[filter] duration-200"
+                  style={{ filter: `brightness(${imgBrightness}) contrast(1.04) saturate(1.10)` }}
+                />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'linear-gradient(135deg, rgba(14, 96, 148, 0.24) 0%, rgba(10, 74, 114, 0.08) 55%, rgba(14, 90, 138, 0.18) 100%), radial-gradient(circle at 18% 18%, rgba(56, 189, 248, 0.30) 0%, transparent 52%), radial-gradient(circle at 72% 82%, rgba(34, 211, 238, 0.24) 0%, transparent 50%)',
+                  }}
+                />
+              </div>
+              {extraLightOpacity > 0 && (
+                <div
+                  className="fixed inset-0 z-[1] pointer-events-none select-none transition-opacity duration-200"
+                  style={{
+                    backgroundColor: theme === 'dark' ? '#E0F2FE' : '#FFFFFF',
+                    opacity: extraLightOpacity,
+                  }}
+                />
+              )}
+              {dimOpacity > 0 && (
+                <div
+                  className="fixed inset-0 z-[1] pointer-events-none select-none transition-opacity duration-200 bg-slate-950"
+                  style={{ opacity: dimOpacity }}
+                />
+              )}
+            </>
+          );
+        })()}
 
         {/* Dedicated Modern Sidebar Navigation */}
         <Sidebar
@@ -5386,6 +6155,7 @@ export default function App() {
           issues={issues}
           cabActivities={cabActivities}
           crisisIncidents={crisisIncidents}
+          personalTasks={personalTasks}
           breachedCount={breachedCount}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
@@ -5469,82 +6239,122 @@ export default function App() {
             hideSecondaryNav={true}
           />
 
-      {/* Floating Multi-Region Live Notification Toast */}
-      {liveToast && (
-        <div
-          onMouseEnter={() => setIsToastPaused(true)}
-          onMouseLeave={() => setIsToastPaused(false)}
-          className="fixed bottom-6 left-6 z-50 max-w-sm w-full bg-white dark:bg-slate-900 border-2 border-emerald-500 rounded-2xl shadow-[0_10px_35px_rgba(16,185,129,0.35)] p-4 animate-scaleUp transition-all duration-300 backdrop-blur-md"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400">
-              <span className="relative flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-              </span>
-            </div>
-            <div className="flex-1">
-              <div className="flex items-center justify-between">
-                <h4 className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>تنبيه سحابي فوري 🌐</span>
-                </h4>
-                {isToastPaused && (
-                  <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold px-1.5 py-0.5 rounded">
-                    مثبّت للقراءة 📌
+      {/* Floating Multi-Region Live Notification Bar */}
+      {liveToast && (() => {
+        const isDeleteAlert = /حذف|delete|removed/i.test(`${liveToast.title} ${liveToast.desc}`);
+        const isEn = language === 'en';
+        const cleanTitle = liveToast.title.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim();
+        const accentBorder = isDeleteAlert
+          ? 'border-rose-300/80 dark:border-rose-400/40 shadow-[0_12px_32px_-12px_rgba(244,63,94,0.35)]'
+          : 'border-cyan-300/80 dark:border-cyan-400/35 shadow-[0_12px_32px_-12px_rgba(6,182,212,0.32)]';
+        const iconWrap = isDeleteAlert
+          ? 'bg-rose-500/12 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300'
+          : 'bg-cyan-500/12 text-cyan-600 dark:bg-cyan-400/15 dark:text-cyan-300';
+        const titleColor = isDeleteAlert
+          ? 'text-rose-700 dark:text-rose-300'
+          : 'text-cyan-700 dark:text-cyan-300';
+        const barGradient = isDeleteAlert
+          ? 'from-rose-500 via-rose-400 to-amber-400'
+          : 'from-cyan-400 via-sky-400 to-emerald-400';
+
+        return (
+          <div
+            dir={direction}
+            onMouseEnter={() => setIsToastPaused(true)}
+            onMouseLeave={() => setIsToastPaused(false)}
+            role="status"
+            aria-live="polite"
+            className={`fixed bottom-4 left-4 z-[85] w-[calc(100%-2rem)] sm:w-auto sm:min-w-[360px] sm:max-w-[540px] rounded-2xl bg-white/95 dark:bg-[#07334F]/95 border ${accentBorder} backdrop-blur-xl overflow-hidden transition-all duration-300`}
+          >
+            <div className="flex items-center gap-3 px-3.5 py-2.5">
+              {/* Compact Icon */}
+              <div className={`relative w-8 h-8 rounded-xl shrink-0 flex items-center justify-center ${iconWrap}`}>
+                {isDeleteAlert ? (
+                  <Trash2 className="w-4 h-4" />
+                ) : (
+                  <Radio className="w-4 h-4" />
+                )}
+                <span
+                  className={`absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full ${
+                    isDeleteAlert ? 'bg-rose-500' : 'bg-emerald-400'
+                  } ring-2 ring-white dark:ring-[#07334F]`}
+                />
+              </div>
+
+              {/* Compact Content */}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className={`text-[11px] font-extrabold truncate ${titleColor}`}>
+                    {cleanTitle || (isEn ? 'Live Update' : 'تحديث مباشر')}
                   </span>
+                  <span className="text-[10px] text-slate-400 dark:text-slate-400/80 shrink-0">•</span>
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-300/80 shrink-0">
+                    {isToastPaused ? (isEn ? 'Paused' : 'مثبّت') : (isEn ? 'Just now' : 'الآن')}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-slate-800 dark:text-white/95 truncate mt-0.5" title={liveToast.desc}>
+                  {liveToast.desc}
+                </p>
+                {(liveToast.author || liveToast.location) && (
+                  <p className="text-[10px] text-slate-500 dark:text-slate-300/70 truncate mt-0.5">
+                    {liveToast.author}
+                    {liveToast.location ? ` • ${liveToast.location}` : ''}
+                  </p>
                 )}
               </div>
-              <p className="font-bold text-emerald-600 dark:text-emerald-400 text-xs mt-0.5">
-                {liveToast.title}
-              </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                {liveToast.desc}
-              </p>
-              <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between">
-                <span>بواسطة: {liveToast.author} {liveToast.location ? `• ${liveToast.location}` : ''}</span>
-                <span className="font-mono text-emerald-500 font-bold">الآن ⚡</span>
+
+              {/* Inline Actions */}
+              <div className="flex items-center gap-1 shrink-0">
+                {liveToast.ticketId ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (liveToast.ticketId) handleSelectTicketById(liveToast.ticketId);
+                      setLiveToast(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>{isEn ? 'Open' : 'فتح'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setLiveToast(null)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                      isDeleteAlert
+                        ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-700 dark:text-rose-200 border border-rose-300/60 dark:border-rose-400/30'
+                        : 'bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-200 border border-emerald-300/60 dark:border-emerald-400/30'
+                    }`}
+                    title={isEn ? 'Acknowledge' : 'تم الاستلام'}
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>{isEn ? 'OK' : 'تم'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLiveToast(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:text-slate-300/70 dark:hover:text-white dark:hover:bg-white/10 transition cursor-pointer"
+                  title={isEn ? 'Dismiss' : 'إغلاق'}
+                  aria-label={isEn ? 'Close' : 'إغلاق'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
-            <button
-              onClick={() => setLiveToast(null)}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 text-xs font-bold cursor-pointer"
-              title="إغلاق التنبيه"
-            >
-              ✕
-            </button>
+
+            {/* Ultra-thin accent bar */}
+            <div className="h-[2px] w-full bg-slate-100 dark:bg-white/5 overflow-hidden">
+              <div
+                className={`h-full w-full bg-gradient-to-l ${barGradient} ${
+                  isToastPaused ? 'opacity-100' : 'opacity-80 animate-pulse'
+                }`}
+              />
+            </div>
           </div>
-          <div className="mt-3 flex gap-2">
-            {liveToast.ticketId ? (
-              <button
-                onClick={() => {
-                  if (liveToast.ticketId) handleSelectTicketById(liveToast.ticketId);
-                  setLiveToast(null);
-                }}
-                className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow shadow-emerald-600/20 active:scale-95 cursor-pointer"
-              >
-                فتح وعرض التذكرة الآن 👁️
-              </button>
-            ) : (
-              <button
-                onClick={() => setLiveToast(null)}
-                className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow shadow-emerald-600/20 active:scale-95 cursor-pointer"
-              >
-                تم الاستلام ✓
-              </button>
-            )}
-            <button
-              onClick={() => setLiveToast(null)}
-              className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold transition cursor-pointer"
-            >
-              تجاهل
-            </button>
-          </div>
-          {/* Active Status Pulse Bar */}
-          <div className="w-full bg-slate-100 dark:bg-slate-800 h-1 rounded-full overflow-hidden mt-2.5">
-            <div className={`h-full bg-emerald-500 rounded-full transition-all duration-300 ${isToastPaused ? 'w-full' : 'animate-pulse w-full'}`} />
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Main Content Area */}
       <main className="max-w-7xl mx-auto px-4 py-6 flex-grow w-full space-y-6 relative z-10">
@@ -5552,14 +6362,15 @@ export default function App() {
         {currentTab !== 'home' && (() => {
           const tabNames: Record<AppTabId, { ar: string; en: string }> = {
             home: { ar: 'الرئيسية', en: 'Home' },
-            issues: { ar: 'سجل المشاكل والبلاغات', en: 'Tickets & Issues Log' },
+            'my-tasks': { ar: 'مهامي اليومية', en: 'My Daily Tasks' },
+            issues: { ar: 'بلاغات العملاء المباشرة', en: 'Direct Client Tickets' },
             dashboard: { ar: 'لوحة المؤشرات العامة', en: 'KPI Dashboard' },
             sla: { ar: 'إدارة اتفاقيات SLA', en: 'SLA Management' },
             customer: { ar: 'بوابة متابعة العميل', en: 'Customer Portal' },
             cab: { ar: 'اعتماد التغييرات (CAB)', en: 'CAB Board' },
             crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Management Center' },
             analytics: { ar: 'تقارير الأداء', en: 'Performance Analytics' },
-            'issue-mgmt': { ar: 'إدارة المشاكل (Issue Management)', en: 'Issue Management' },
+            'issue-mgmt': { ar: 'الأعطال التشغيلية والخدمات', en: 'Operational & Service Issues' },
             presentations: { ar: 'مركز العروض التقديمية', en: 'Presentation Center' },
             admin: { ar: 'لوحة الإدارة والضبط الشامل', en: 'Admin & Control Panel' },
           };
@@ -5569,7 +6380,7 @@ export default function App() {
           const currLabel = language === 'en' ? tabNames[currentTab].en : tabNames[currentTab].ar;
 
           return (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-white/90 dark:bg-[#00243A]/82 border border-slate-200 dark:border-[#00B4C7]/25 shadow-[0_8px_24px_-8px_rgba(0,180,199,0.22)] backdrop-blur-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-white/95 dark:bg-[#073A5B]/90 border border-sky-200 dark:border-[#38BDF8]/36 shadow-[0_8px_24px_-8px_rgba(14,165,233,0.22)] dark:shadow-[0_10px_28px_-8px_rgba(34,211,238,0.28),inset_0_1px_0_rgba(186,230,253,0.16)] backdrop-blur-xl">
               <div className="flex items-center gap-3 flex-wrap">
                 <button
                   type="button"
@@ -5625,6 +6436,53 @@ export default function App() {
             onlineCount={totalConnections || 1}
             managedIssuesCount={managedIssues.length}
             crisisIncidentsCount={crisisIncidents.length}
+            myTasksPendingCount={personalTasks.filter(
+              (pt) =>
+                pt.userId === currentUser.id &&
+                pt.dateKey === getLocalDateKey() &&
+                (pt.bucket === 'new' || pt.bucket === 'remaining' || pt.bucket === 'blocked')
+            ).length}
+            myTodaySummary={(() => {
+              const todayKey = getLocalDateKey();
+              const mineToday = personalTasks.filter(
+                (pt) => pt.userId === currentUser.id && pt.dateKey === todayKey
+              );
+              const upcoming = personalTasks
+                .filter(
+                  (pt) =>
+                    pt.userId === currentUser.id &&
+                    pt.bucket !== 'done_today' &&
+                    !pt.reminderDismissed &&
+                    pt.followUpDateTime
+                )
+                .map((pt) => ({ task: pt, dt: parseLocalDateTime(pt.followUpDateTime) }))
+                .filter((x) => x.dt !== null)
+                .sort((a, b) => (a.dt!.getTime() - b.dt!.getTime()));
+              const nextRem = upcoming[0];
+              return {
+                newCount: mineToday.filter((pt) => pt.bucket === 'new').length,
+                doneCount: mineToday.filter((pt) => pt.bucket === 'done_today').length,
+                pendingCount: mineToday.filter((pt) => pt.bucket === 'remaining').length,
+                onHoldCount: mineToday.filter((pt) => pt.bucket === 'blocked').length,
+                followUpCount: mineToday.filter((pt) => pt.bucket === 'followup_tomorrow').length,
+                nextReminderText: nextRem
+                  ? `${formatReminderDateTime(nextRem.task.followUpDateTime, language === 'en')} — ${nextRem.task.title}`
+                  : undefined,
+              };
+            })()}
+          />
+        )}
+
+        {/* Dedicated Personal Employee Daily Tasks View */}
+        {hasPermission(currentUser, 'page.my_tasks') && currentTab === 'my-tasks' && (
+          <MyDailyTasksView
+            tasks={personalTasks}
+            currentUser={currentUser}
+            issues={issues}
+            onAddTask={handleAddPersonalTask}
+            onUpdateTask={handleUpdatePersonalTask}
+            onDeleteTask={handleDeletePersonalTask}
+            onBulkAddTasks={handleBulkAddPersonalTasks}
           />
         )}
 
@@ -5771,6 +6629,7 @@ export default function App() {
             initialTab={adminSubTab}
             users={users}
             onAddUser={handleAddUser}
+            onBulkImportUsers={handleBulkImportUsers}
             onUpdateUser={handleUpdateUser}
             onDeleteUser={handleDeleteUser}
             onUpdateUserPermissions={handleUpdateUserPermissions}
@@ -5829,6 +6688,9 @@ export default function App() {
             onNavigateToSla={() => setCurrentTab('sla')}
             cabActivities={cabActivities}
             crisisIncidents={crisisIncidents}
+            personalTasks={personalTasks}
+            savedPresentations={savedPresentations}
+            slaSettings={slaSettings}
           />
         )}
       </main>
@@ -5987,6 +6849,17 @@ export default function App() {
           notificationsCount: notifications.length,
         }}
       />
+
+      {isAuthenticated && currentUser && dueAlarmTasks.length > 0 && (
+        <TaskReminderAlarmModal
+          tasks={dueAlarmTasks}
+          onDismiss={handleDismissTaskAlarm}
+          onSnooze={handleSnoozeTaskAlarm}
+          onComplete={handleCompleteTaskFromAlarm}
+          onOpenMyTasks={() => setCurrentTab('my-tasks')}
+        />
+      )}
+      <ToastHost />
     </div>
     </BadgeStyleProvider>
   );

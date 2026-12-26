@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { showToast } from '../utils/toast';
 import { 
   Database, 
   Download, 
@@ -21,7 +22,12 @@ import {
   SoundSettings, 
   GeneralSettings, 
   AuditLog, 
-  SystemBackupData 
+  SystemBackupData,
+  ExternalVendor,
+  SlaSettings,
+  CabBusinessActivity,
+  CrisisIncident,
+  PersonalTask,
 } from '../types';
 
 interface BackupRestoreTabProps {
@@ -33,6 +39,12 @@ interface BackupRestoreTabProps {
   soundSettings: SoundSettings;
   generalSettings: GeneralSettings;
   auditLogs: AuditLog[];
+  externalVendors?: ExternalVendor[];
+  slaSettings?: SlaSettings;
+  cabActivities?: CabBusinessActivity[];
+  crisisIncidents?: CrisisIncident[];
+  personalTasks?: PersonalTask[];
+  savedPresentations?: any[];
   onRestoreBackup: (backup: SystemBackupData, mode: 'overwrite' | 'merge') => void;
   onResetSystemToDefault: () => void;
 }
@@ -46,6 +58,12 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
   soundSettings,
   generalSettings,
   auditLogs,
+  externalVendors = [],
+  slaSettings,
+  cabActivities = [],
+  crisisIncidents = [],
+  personalTasks = [],
+  savedPresentations = [],
   onRestoreBackup,
   onResetSystemToDefault,
 }) => {
@@ -61,8 +79,17 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
   // 1. Create and download JSON backup file
   const handleDownloadBackup = () => {
     try {
+      let scheduledReports: any[] = [];
+      try {
+        const raw = localStorage.getItem('ENTERPRISE_SCHEDULED_REPORTS');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) scheduledReports = parsed;
+        }
+      } catch {}
+
       const backupPayload: SystemBackupData = {
-        version: '8.5',
+        version: '12.0',
         exportedAt: new Date().toISOString(),
         exportedBy: 'مدير المنظومة (Admin)',
         systemName: generalSettings.appName || 'TOOL',
@@ -74,6 +101,13 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
         soundSettings,
         generalSettings,
         auditLogs: includeAuditLogs ? auditLogs : [],
+        externalVendors,
+        slaSettings,
+        cabActivities,
+        crisisIncidents,
+        personalTasks,
+        savedPresentations,
+        scheduledReports,
       };
 
       const jsonStr = JSON.stringify(backupPayload, null, 2);
@@ -97,7 +131,7 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
       setTimeout(() => setBackupSuccess(false), 4000);
     } catch (err) {
       console.error('Failed to create backup:', err);
-      alert('حدث خطأ أثناء إعداد النسخة الاحتياطية.');
+      showToast('حدث خطأ أثناء إعداد النسخة الاحتياطية.', 'error');
     }
   };
 
@@ -141,6 +175,13 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
           soundSettings: parsed.soundSettings || soundSettings,
           generalSettings: parsed.generalSettings || generalSettings,
           auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+          externalVendors: Array.isArray(parsed.externalVendors) ? parsed.externalVendors : undefined,
+          slaSettings: parsed.slaSettings || undefined,
+          cabActivities: Array.isArray(parsed.cabActivities) ? parsed.cabActivities : undefined,
+          crisisIncidents: Array.isArray(parsed.crisisIncidents) ? parsed.crisisIncidents : undefined,
+          personalTasks: Array.isArray(parsed.personalTasks) ? parsed.personalTasks : undefined,
+          savedPresentations: Array.isArray(parsed.savedPresentations) ? parsed.savedPresentations : undefined,
+          scheduledReports: Array.isArray(parsed.scheduledReports) ? parsed.scheduledReports : undefined,
         });
       } catch (err: any) {
         console.error('Error parsing JSON backup file:', err);
@@ -203,14 +244,14 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
       {backupSuccess && (
         <div className="p-4 bg-emerald-500/15 border border-emerald-500/30 rounded-2xl text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2 animate-fadeIn">
           <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-          <span>تم تجهيز وتحميل ملف النسخة الاحتياطية الكاملة بنجاح إلى جهازك! 💾</span>
+          <span>تم تجهيز وتحميل ملف النسخة الاحتياطية الكاملة بنجاح إلى جهازك!</span>
         </div>
       )}
 
       {restoreSuccessMsg && (
         <div className="p-4 bg-emerald-500/15 border border-emerald-500/30 rounded-2xl text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2 animate-fadeIn">
           <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-          <span>{restoreSuccessMsg} 🎉</span>
+          <span>{restoreSuccessMsg}</span>
         </div>
       )}
 
@@ -222,44 +263,64 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
       )}
 
       {/* Current System Statistics Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
             <FileText className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-[11px] text-slate-400 font-medium">إجمالي التذاكر</div>
-            <div className="text-base font-black text-slate-800 dark:text-white">{issues.length} تذكرة</div>
+            <div className="text-[10.5px] text-slate-400 font-medium">التذاكر</div>
+            <div className="text-sm font-black text-slate-800 dark:text-white tabular-nums">{issues.length}</div>
           </div>
         </div>
 
-        <div className="p-3.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400">
+        <div className="p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400">
             <Layers className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-[11px] text-slate-400 font-medium">الأقسام والتصنيفات</div>
-            <div className="text-base font-black text-slate-800 dark:text-white">{categories.length} قسم</div>
+            <div className="text-[10.5px] text-slate-400 font-medium">CAB</div>
+            <div className="text-sm font-black text-slate-800 dark:text-white tabular-nums">{cabActivities.length}</div>
           </div>
         </div>
 
-        <div className="p-3.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+        <div className="p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="text-[10.5px] text-slate-400 font-medium">الأزمات</div>
+            <div className="text-sm font-black text-slate-800 dark:text-white tabular-nums">{crisisIncidents.length}</div>
+          </div>
+        </div>
+
+        <div className="p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400">
+            <CheckCircle2 className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="text-[10.5px] text-slate-400 font-medium">المهام الشخصية</div>
+            <div className="text-sm font-black text-slate-800 dark:text-white tabular-nums">{personalTasks.length}</div>
+          </div>
+        </div>
+
+        <div className="p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
             <ShieldCheck className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-[11px] text-slate-400 font-medium">المستخدمين المسجلين</div>
-            <div className="text-base font-black text-slate-800 dark:text-white">{users.length} مستخدم</div>
+            <div className="text-[10.5px] text-slate-400 font-medium">المستخدمين</div>
+            <div className="text-sm font-black text-slate-800 dark:text-white tabular-nums">{users.length}</div>
           </div>
         </div>
 
-        <div className="p-3.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
+        <div className="p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
             <Clock className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-[11px] text-slate-400 font-medium">سجلات التدقيق (Audit)</div>
-            <div className="text-base font-black text-slate-800 dark:text-white">{auditLogs.length} حركة</div>
+            <div className="text-[10.5px] text-slate-400 font-medium">سجل التدقيق</div>
+            <div className="text-sm font-black text-slate-800 dark:text-white tabular-nums">{auditLogs.length}</div>
           </div>
         </div>
       </div>
@@ -284,12 +345,14 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
                 <span>محتويات ملف النسخة الاحتياطية:</span>
               </div>
               <ul className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 pr-2">
-                <li>• جميع تذاكر الدعم وسجل التعليقات</li>
+                <li>• جميع تذاكر الدعم والتعليقات</li>
                 <li>• حسابات الموظفين والصلاحيات</li>
-                <li>• قواعد اتفاقيات SLA والتصنيفات</li>
-                <li>• قائمة الوسوم والردود النموذجية</li>
-                <li>• إعدادات الصوت ونغمات التنبيه</li>
-                <li>• نصوص الهوية وحقوق الملكية</li>
+                <li>• المهام الشخصية للموظفين</li>
+                <li>• سجلات مركز الأزمات (Crisis)</li>
+                <li>• أنشطة اعتماد التغيير (CAB)</li>
+                <li>• الجهات الخارجية واتفاقيات SLA</li>
+                <li>• العروض المحفوظة وجداول التقارير</li>
+                <li>• إعدادات الصوت والهوية والوسوم</li>
               </ul>
             </div>
 
@@ -313,7 +376,7 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
               className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-bold text-xs shadow-lg shadow-emerald-600/25 transition flex items-center justify-center gap-2 active:scale-98"
             >
               <Download className="w-4 h-4" />
-              <span>تحميل النسخة الاحتياطية الكاملة (JSON File) 📥</span>
+              <span>تحميل النسخة الاحتياطية الكاملة (JSON File)</span>
             </button>
           </div>
         </div>
@@ -367,6 +430,9 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
                   <div>تذاكر: <strong>{previewBackup.issues?.length || 0}</strong></div>
                   <div>مستخدمين: <strong>{previewBackup.users?.length || 0}</strong></div>
                   <div>أقسام: <strong>{previewBackup.categories?.length || 0}</strong></div>
+                  <div>مهام شخصية: <strong>{previewBackup.personalTasks?.length || 0}</strong></div>
+                  <div>أزمات: <strong>{previewBackup.crisisIncidents?.length || 0}</strong></div>
+                  <div>أنشطة CAB: <strong>{previewBackup.cabActivities?.length || 0}</strong></div>
                 </div>
 
                 {/* Restore Strategy Selection */}
@@ -422,7 +488,7 @@ export const BackupRestoreTab: React.FC<BackupRestoreTabProps> = ({
               }`}
             >
               <Upload className="w-4 h-4" />
-              <span>تطبيق استعادة النسخة الاحتياطية الآن ⚡</span>
+              <span>تطبيق استعادة النسخة الاحتياطية الآن</span>
             </button>
           </div>
         </div>

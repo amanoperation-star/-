@@ -182,6 +182,7 @@ export interface GeneralSettings {
   welcomeBannerDesc?: string;
   welcomeBannerPrimaryBtnText?: string;
   welcomeBannerSecondaryBtnText?: string;
+  systemBrightness?: number; // 85..145 percentage (default 118)
   welcomeBannerShowSecondaryBtn?: boolean;
 }
 
@@ -213,6 +214,11 @@ export interface SystemBackupData {
   auditLogs: AuditLog[];
   externalVendors?: ExternalVendor[];
   slaSettings?: SlaSettings;
+  cabActivities?: CabBusinessActivity[];
+  crisisIncidents?: CrisisIncident[];
+  personalTasks?: PersonalTask[];
+  savedPresentations?: any[];
+  scheduledReports?: ScheduledReport[];
 }
 
 export interface ScheduledReport {
@@ -293,3 +299,33 @@ export interface CrisisIncident {
   updatedAt?: string;
   createdBy?: string;
 }
+
+export type PersonalTaskBucket =
+  | 'new'
+  | 'done_today'
+  | 'remaining'
+  | 'blocked'
+  | 'followup_tomorrow';
+
+export type PersonalTaskPriority = 'Low' | 'Normal' | 'High';
+
+export interface PersonalTask {
+  id: string;
+  userId: string;
+  userName?: string;
+  dateKey: string; // Local YYYY-MM-DD
+  bucket: PersonalTaskBucket;
+  title: string;
+  notes?: string;
+  priority: PersonalTaskPriority;
+  waitingOn?: string; // Who/what the task is waiting on when blocked
+  followUpAt?: string; // Human-readable summary or note for follow-up
+  followUpDateTime?: string; // Exact local date & time (YYYY-MM-DDTHH:mm) for alarm reminder
+  reminderTriggeredAt?: string; // ISO timestamp when alarm already fired
+  reminderDismissed?: boolean; // True once user dismisses/acknowledges the alarm
+  linkedTicketId?: string; // Optional link to an existing ticket ID
+  completedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

@@ -60,23 +60,23 @@ const PRIORITY_LABELS: Record<Priority, string> = {
 
 const STATUS_COLORS: Record<string, string> = {
   Open: '#f43f5e',
-  'In Progress': '#3b82f6',
+ 'In Progress': '#3b82f6',
   Pending: '#f59e0b',
   Resolved: '#10b981',
   Closed: '#64748b',
 };
 
 const DEPARTMENT_PALETTE = [
-  '#6366f1', // Indigo
-  '#8b5cf6', // Violet
-  '#ec4899', // Pink
-  '#06b6d4', // Cyan
-  '#10b981', // Emerald
-  '#f59e0b', // Amber
-  '#3b82f6', // Blue
-  '#14b8a6', // Teal
-  '#84cc16', // Lime
-  '#f43f5e', // Rose
+ '#6366f1', // Indigo
+ '#8b5cf6', // Violet
+ '#ec4899', // Pink
+ '#06b6d4', // Cyan
+ '#10b981', // Emerald
+ '#f59e0b', // Amber
+ '#3b82f6', // Blue
+ '#14b8a6', // Teal
+ '#84cc16', // Lime
+ '#f43f5e', // Rose
 ];
 
 export type TimeRangeFilter = 
@@ -130,41 +130,41 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
 
       if (timeRange === 'today') {
         return issueDate >= startOfToday;
-      } else if (timeRange === 'yesterday') {
+ } else if (timeRange === 'yesterday') {
         return issueDate >= startOfYesterday && issueDate <= endOfYesterday;
-      } else if (timeRange === 'this_week') {
+ } else if (timeRange === 'this_week') {
         return issueDate >= startOfWeek;
-      } else if (timeRange === 'this_month') {
+ } else if (timeRange === 'this_month') {
         return issueDate.getFullYear() === currentYear && issueDate.getMonth() === currentMonth;
-      } else if (timeRange === 'last_month') {
+ } else if (timeRange === 'last_month') {
         const lastMonthIndex = currentMonth === 0 ? 11 : currentMonth - 1;
         const lastMonthYear = currentMonth === 0 ? currentYear - 1 : currentYear;
         return issueDate.getFullYear() === lastMonthYear && issueDate.getMonth() === lastMonthIndex;
-      } else if (timeRange === 'last_30_days') {
+ } else if (timeRange === 'last_30_days') {
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
         return issueDate >= thirtyDaysAgo;
-      } else if (timeRange === 'quarter') {
+ } else if (timeRange === 'quarter') {
         const currentQuarter = Math.floor(currentMonth / 3);
         const issueQuarter = Math.floor(issueDate.getMonth() / 3);
         return issueDate.getFullYear() === currentYear && issueQuarter === currentQuarter;
-      } else if (timeRange === 'custom') {
+ } else if (timeRange === 'custom') {
         if (customStartDate) {
           const start = new Date(customStartDate);
           start.setHours(0, 0, 0, 0);
           if (issueDate < start) return false;
-        }
+ }
         if (customEndDate) {
           const end = new Date(customEndDate);
           end.setHours(23, 59, 59, 999);
           if (issueDate > end) return false;
-        }
+ }
         return true;
-      }
+ }
 
       return true; // 'all'
-    });
-  }, [issues, timeRange, customStartDate, customEndDate, sourceFilter]);
+ });
+ }, [issues, timeRange, customStartDate, customEndDate, sourceFilter]);
 
   // Key KPI calculations
   const totalCount = filteredIssues.length;
@@ -188,11 +188,11 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
         name: cat.name,
         total: 0,
         Open: 0,
-        'In Progress': 0,
+ 'In Progress': 0,
         Resolved: 0,
         Critical: 0,
-      };
-    });
+ };
+ });
 
     // Populate with filtered issues
     filteredIssues.forEach((issue) => {
@@ -202,23 +202,23 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
           name: deptName,
           total: 0,
           Open: 0,
-          'In Progress': 0,
+ 'In Progress': 0,
           Resolved: 0,
           Critical: 0,
-        };
-      }
+ };
+ }
       deptMap[deptName].total += 1;
       if (issue.status === 'Open') deptMap[deptName].Open += 1;
       else if (issue.status === 'In Progress') deptMap[deptName]['In Progress'] += 1;
       else if (issue.status === 'Resolved' || issue.status === 'Closed') deptMap[deptName].Resolved += 1;
 
       if (issue.priority === 'Critical') deptMap[deptName].Critical += 1;
-    });
+ });
 
     return Object.values(deptMap)
       .filter((d) => d.total > 0 || categories.some((c) => c.name === d.name))
       .sort((a, b) => b.total - a.total);
-  }, [filteredIssues, categories]);
+ }, [filteredIssues, categories]);
 
   // 2. Priority Distribution Data (Donut Chart)
   const priorityDistributionData = useMemo(() => {
@@ -227,15 +227,15 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
       High: 0,
       Medium: 0,
       Low: 0,
-    };
+ };
 
     filteredIssues.forEach((i) => {
       if (priorityCounts[i.priority] !== undefined) {
         priorityCounts[i.priority] += 1;
-      } else {
+ } else {
         priorityCounts.Medium += 1;
-      }
-    });
+ }
+ });
 
     return (['Critical', 'High', 'Medium', 'Low'] as Priority[]).map((p) => ({
       priority: p,
@@ -243,18 +243,18 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
       count: priorityCounts[p],
       percentage: totalCount > 0 ? Math.round((priorityCounts[p] / totalCount) * 100) : 0,
       color: PRIORITY_COLORS[p],
-    }));
-  }, [filteredIssues, totalCount]);
+ }));
+ }, [filteredIssues, totalCount]);
 
   // 3. Status Distribution Data
   const statusDistributionData = useMemo(() => {
     const counts: Record<string, number> = {
-      'مفتوحة (Open)': 0,
-      'قيد العمل (In Progress)': 0,
-      'معلقة (Pending)': 0,
-      'تم الحل (Resolved)': 0,
-      'مغلقة (Closed)': 0,
-    };
+ 'مفتوحة (Open)': 0,
+ 'قيد العمل (In Progress)': 0,
+ 'معلقة (Pending)': 0,
+ 'تم الحل (Resolved)': 0,
+ 'مغلقة (Closed)': 0,
+ };
 
     filteredIssues.forEach((i) => {
       if (i.status === 'Open') counts['مفتوحة (Open)'] += 1;
@@ -262,14 +262,14 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
       else if (i.status === 'Pending') counts['معلقة (Pending)'] += 1;
       else if (i.status === 'Resolved') counts['تم الحل (Resolved)'] += 1;
       else if (i.status === 'Closed') counts['مغلقة (Closed)'] += 1;
-    });
+ });
 
     return Object.entries(counts).map(([name, value], index) => ({
       name,
       value,
       color: DEPARTMENT_PALETTE[index % DEPARTMENT_PALETTE.length],
-    }));
-  }, [filteredIssues]);
+ }));
+ }, [filteredIssues]);
 
   // 4. Daily Inflow & Resolution Velocity (Trend by Day)
   const dailyTimelineData = useMemo(() => {
@@ -289,8 +289,8 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
         dateObj: new Date(year, month, d),
         created: 0,
         resolved: 0,
-      };
-    }
+ };
+ }
 
     filteredIssues.forEach((issue) => {
       const createDate = new Date(issue.createdAt);
@@ -298,8 +298,8 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
         const createKey = `${createDate.getFullYear()}-${String(createDate.getMonth() + 1).padStart(2, '0')}-${String(createDate.getDate()).padStart(2, '0')}`;
         if (dayMap[createKey]) {
           dayMap[createKey].created += 1;
-        }
-      }
+ }
+ }
 
       if (issue.status === 'Resolved' || issue.status === 'Closed') {
         const resolvedEvent = issue.timeline?.find((t) => t.type === 'resolve' || t.title?.includes('حل') || t.details?.includes('حل'));
@@ -308,15 +308,15 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
           const resKey = `${resDate.getFullYear()}-${String(resDate.getMonth() + 1).padStart(2, '0')}-${String(resDate.getDate()).padStart(2, '0')}`;
           if (dayMap[resKey]) {
             dayMap[resKey].resolved += 1;
-          }
-        }
-      }
-    });
+ }
+ }
+ }
+ });
 
     return Object.values(dayMap)
       .filter((d) => d.dateObj <= now || d.created > 0 || d.resolved > 0)
       .slice(-20);
-  }, [filteredIssues, timeRange]);
+ }, [filteredIssues, timeRange]);
 
   // Executive Insights
   const topDepartment = departmentDistributionData[0];
@@ -335,9 +335,9 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
       if (customStartDate) return `من تاريخ ${customStartDate}`;
       if (customEndDate) return `حتى تاريخ ${customEndDate}`;
       return 'تاريخ مخصص';
-    }
+ }
     return 'كافة الفترات';
-  };
+ };
 
   return (
     <div className="space-y-6 animate-fadeIn font-['Cairo',sans-serif]">
@@ -353,7 +353,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 <h3 className="text-lg font-black tracking-tight text-white flex items-center gap-2">
                   <span>لوحة التحليلات ورسوم توزيع التذاكر (Recharts Analytics)</span>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/30 text-indigo-300 border border-indigo-400/40">
-                    مباشر ومحدث ⚡
+                    مباشر ومحدث
                   </span>
                 </h3>
                 <p className="text-xs text-indigo-200/80 font-medium">
@@ -370,9 +370,9 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
               onChange={(e) => setSourceFilter(e.target.value as any)}
               className="bg-slate-800/90 text-slate-200 border border-indigo-500/30 rounded-2xl px-3 py-2 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
             >
-              <option value="all">📁 جميع المصادر</option>
-              <option value="client">🌐 بلاغات العملاء فقط</option>
-              <option value="internal">💼 التذاكر الداخلية فقط</option>
+              <option value="all">جميع المصادر</option>
+              <option value="client">بلاغات العملاء فقط</option>
+              <option value="internal">التذاكر الداخلية فقط</option>
             </select>
 
             <button
@@ -387,7 +387,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
           </div>
         </div>
 
-        {/* 📅 Interactive Date Filters Bar (فلتر التاريخ الاحترافي) */}
+        {/* Interactive Date Filters Bar (فلتر التاريخ الاحترافي) */}
         <div className="bg-slate-950/70 p-4 rounded-2xl border border-indigo-500/25 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs font-bold text-indigo-300">
@@ -402,7 +402,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                   setTimeRange('this_month');
                   setCustomStartDate('');
                   setCustomEndDate('');
-                }}
+ }}
                 className="text-[11px] text-indigo-300 hover:text-white flex items-center gap-1 transition"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -419,7 +419,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'today'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
-              }`}
+ }`}
             >
               اليوم
             </button>
@@ -430,7 +430,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'yesterday'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
-              }`}
+ }`}
             >
               أمس
             </button>
@@ -441,7 +441,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'this_week'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
-              }`}
+ }`}
             >
               هذا الأسبوع
             </button>
@@ -452,9 +452,9 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'this_month'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
-              }`}
+ }`}
             >
-              📅 الشهر الحالي
+الشهر الحالي
             </button>
             <button
               type="button"
@@ -463,7 +463,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'last_month'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
-              }`}
+ }`}
             >
               الشهر الماضي
             </button>
@@ -474,7 +474,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'last_30_days'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
-              }`}
+ }`}
             >
               آخر 30 يوم
             </button>
@@ -485,7 +485,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'quarter'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
-              }`}
+ }`}
             >
               الربع الحالي
             </button>
@@ -496,7 +496,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'custom'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30 ring-1 ring-indigo-300'
                   : 'bg-slate-900/80 text-indigo-300 hover:text-white hover:bg-slate-800 border border-indigo-500/40'
-              }`}
+ }`}
             >
               <CalendarDays className="w-3.5 h-3.5" />
               <span>تاريخ مخصص (Custom Date Range)</span>
@@ -508,7 +508,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 timeRange === 'all'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
-              }`}
+ }`}
             >
               كافة الفترات
             </button>
@@ -543,7 +543,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                   onClick={() => {
                     setCustomStartDate('');
                     setCustomEndDate('');
-                  }}
+ }}
                   className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] font-bold transition"
                 >
                   مسح التاريخ
@@ -605,7 +605,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                   chartViewType === 'stacked'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300'
-                }`}
+ }`}
               >
                 تراكمي (Stacked)
               </button>
@@ -616,7 +616,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                   chartViewType === 'grouped'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300'
-                }`}
+ }`}
               >
                 منفصل (Grouped)
               </button>
@@ -650,9 +650,9 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                       fontSize: '12px',
                       fontWeight: 'bold',
                       boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.4)',
-                    }}
+ }}
                     formatter={(val: any, name: any) => [
-                      `${val} تذكرة`,
+ `${val} تذكرة`,
                       name === 'Open'
                         ? 'مفتوحة (Open)'
                         : name === 'In Progress'
@@ -669,11 +669,11 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                     formatter={(val) => (
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                         {val === 'Open'
-                          ? '🔴 مفتوحة'
+                          ? 'مفتوحة'
                           : val === 'In Progress'
-                          ? '🔵 قيد المعالجة'
+                          ? 'قيد المعالجة'
                           : val === 'Resolved'
-                          ? '🟢 تم الحل'
+                          ? 'تم الحل'
                           : val}
                       </span>
                     )}
@@ -747,9 +747,9 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                         color: '#fff',
                         fontSize: '12px',
                         fontWeight: 'bold',
-                      }}
+ }}
                       formatter={(val: any, name: any, item: any) => [
-                        `${val} تذكرة (${item.payload.percentage}%)`,
+ `${val} تذكرة (${item.payload.percentage}%)`,
                         name,
                       ]}
                     />
@@ -838,9 +838,9 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                       color: '#fff',
                       fontSize: '12px',
                       fontWeight: 'bold',
-                    }}
+ }}
                     formatter={(val: any, name: any) => [
-                      `${val} تذكرة`,
+ `${val} تذكرة`,
                       name === 'created' ? '📥 بلاغات واردة' : '✅ تم حلها',
                     ]}
                   />
@@ -883,7 +883,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
         <div className="lg:col-span-4 bg-gradient-to-br from-indigo-50/70 via-slate-50 to-purple-50/50 dark:from-slate-900 dark:via-indigo-950/40 dark:to-slate-900 p-5 sm:p-6 rounded-3xl border border-indigo-200 dark:border-indigo-800/60 shadow-sm space-y-4 flex flex-col justify-between">
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-300 font-black text-sm">
-              <Sparkles className="w-4 h-4 text-indigo-500 animate-pulse" />
+              <Sparkles className="w-4 h-4 text-indigo-500" />
               <span>توصيات القيادة واتخاذ القرارات (Executive Insights)</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
@@ -912,8 +912,8 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-normal">
                   {highRiskRatio > 30
-                    ? '⚠️ نسبة البلاغات الحرجة مرتفعة هذا الشهر، يرجى مراجعة أنشطة الـ CAB والأنظمة الجذرية.'
-                    : '🟢 مؤشر الاستقرار ممتاز؛ معظم البلاغات تقع في النطاق المتوسط والمنخفض.'}
+                    ? 'نسبة البلاغات الحرجة مرتفعة هذا الشهر، يرجى مراجعة أنشطة الـ CAB والأنظمة الجذرية.'
+                    : 'مؤشر الاستقرار ممتاز؛ معظم البلاغات تقع في النطاق المتوسط والمنخفض.'}
                 </p>
               </div>
 
@@ -925,7 +925,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-normal">
                   {breachedCount === 0
-                    ? '🌟 لم يتم تسجيل أي تجاوز لمهل الحل الرسمية خلال هذه الفترة!'
+                    ? 'لم يتم تسجيل أي تجاوز لمهل الحل الرسمية خلال هذه الفترة!'
                     : `يوجد ${breachedCount} تذكرة تجاوزت المهلة المحددة، راجع تقرير المتأخرات.`}
                 </p>
               </div>

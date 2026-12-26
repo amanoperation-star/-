@@ -61,7 +61,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     const matchesDesc = i.desc && i.desc.toLowerCase().includes(term);
     const matchesExt = i.externalOwnerDetails?.externalTicketId?.toLowerCase().includes(term);
     return matchesId || matchesClient || matchesPhone || matchesDesc || matchesExt;
-  });
+ });
 
   const selectedTicket = issues.find((i) => i.id === selectedTicketId);
 
@@ -71,17 +71,17 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     if (onAddComment) {
       onAddComment(selectedTicketId, clientCommentInput.trim());
       setClientCommentInput('');
-    }
-  };
+ }
+ };
 
   const handleRateCsat = (ticketId: string) => {
     if (onUpdateIssue) {
       onUpdateIssue(ticketId, {
         csat: selectedRating,
         clientNotes: ratingComment,
-      });
-    }
-  };
+ });
+ }
+ };
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-8 animate-fadeIn" dir="rtl">
@@ -140,7 +140,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     filterStatus === st 
                       ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs' 
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
+ }`}
                 >
                   {st === 'All' ? 'الكل' : st === 'Open' ? 'نشطة' : 'منجزة'}
                 </button>
@@ -161,7 +161,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   if (filterStatus === 'Open') return i.status !== 'Resolved' && i.status !== 'Closed';
                   if (filterStatus === 'Resolved') return i.status === 'Resolved' || i.status === 'Closed';
                   return true;
-                })
+ })
                 .map((ticket) => {
                   const isSelected = selectedTicketId === ticket.id;
                   const breached = isTicketSlaBreached(ticket.createdAt, ticket.dueDate, ticket.status, ticket.slaPaused);
@@ -175,7 +175,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         isSelected
                           ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-500 dark:border-indigo-500 shadow-md ring-2 ring-indigo-400/20'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 shadow-2xs'
-                      }`}
+ }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono font-black text-xs px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
@@ -185,9 +185,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           isResolved 
                             ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' 
                             : breached 
-                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 animate-pulse' 
+                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' 
                             : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                        }`}>
+ }`}>
                           {isResolved ? 'منجز ✅' : breached ? 'متأخر 🔴' : 'قيد المعالجة ⏱️'}
                         </span>
                       </div>
@@ -208,7 +208,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                       </div>
                     </div>
                   );
-                })
+ })
             )}
           </div>
         </div>
@@ -262,7 +262,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 space-y-1">
                   <span className="text-[11px] font-bold text-slate-500">حالة البلاغ</span>
                   <p className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                     <span>{selectedTicket.status}</span>
                   </p>
                 </div>
@@ -309,7 +309,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                               s <= selectedTicket.csat
                                 ? 'fill-amber-400 text-amber-400'
                                 : 'text-slate-300 dark:text-slate-700'
-                            }`}
+ }`}
                           />
                         ))}
                         <span className="font-bold text-xs mr-2 text-emerald-700 dark:text-emerald-300">
@@ -318,7 +318,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                       </div>
                       {selectedTicket.clientNotes && (
                         <p className="text-xs text-slate-600 dark:text-slate-400 italic">
-                          "{selectedTicket.clientNotes}"
+ "{selectedTicket.clientNotes}"
                         </p>
                       )}
                     </div>
@@ -337,7 +337,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                               s <= selectedRating
                                 ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-600 scale-110'
                                 : 'bg-white dark:bg-slate-800 text-slate-400'
-                            }`}
+ }`}
                           >
                             <Star className={`w-5 h-5 ${s <= selectedRating ? 'fill-amber-400' : ''}`} />
                           </button>

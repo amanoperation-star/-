@@ -58,8 +58,8 @@ interface IssuesViewProps {
 }
 
 const MONTHS_AR = [
-  "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
-  "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+ "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+ "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
 ];
 
 const isSameDay = (isoStr: string | undefined, y: number, m: number, d: number) => {
@@ -97,16 +97,16 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
     try {
       const saved = localStorage.getItem('ISSUES_VIEW_MODE');
       return (saved === 'kanban' || saved === 'calendar') ? (saved as any) : 'table';
-    } catch {
+ } catch {
       return 'table';
-    }
-  });
+ }
+ });
 
   useEffect(() => {
     try {
       localStorage.setItem('ISSUES_VIEW_MODE', viewMode);
-    } catch {}
-  }, [viewMode]);
+ } catch {}
+ }, [viewMode]);
 
   // Calendar states
   const [calendarDate, setCalendarDate] = useState(() => new Date());
@@ -121,7 +121,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
     message: string;
     confirmLabel?: string;
     onConfirm: () => void;
-  } | null>(null);
+ } | null>(null);
 
   // Hook to watch collisions on all tickets in real-time
   const collisionsMap = useAllTicketCollisions(currentUser);
@@ -133,9 +133,9 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
     if (!hasRunning) return;
     const interval = setInterval(() => {
       setIssuesTimerTick((t) => (t + 1) % 1000000);
-    }, 1000);
+ }, 1000);
     return () => clearInterval(interval);
-  }, [issues]);
+ }, [issues]);
   const [filterTag, setFilterTag] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState(initialFilterStatus);
   const [filterPriority, setFilterPriority] = useState('ALL');
@@ -164,9 +164,9 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
     // Status filter
     if (filterStatus === 'Breached') {
       if (!breached) return false;
-    } else if (filterStatus !== 'ALL') {
+ } else if (filterStatus !== 'ALL') {
       if (item.status !== filterStatus) return false;
-    }
+ }
 
     // Tag filter
     if (filterTag !== 'ALL' && item.tag !== filterTag) return false;
@@ -177,11 +177,11 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
     // Owner filter
     if (filterOwner === 'EXTERNAL_ALL') {
       if (!item.isExternalOwner) return false;
-    } else if (filterOwner === 'INTERNAL_ALL') {
+ } else if (filterOwner === 'INTERNAL_ALL') {
       if (item.isExternalOwner) return false;
-    } else if (filterOwner !== 'ALL' && !item.owner.includes(filterOwner)) {
+ } else if (filterOwner !== 'ALL' && !item.owner.includes(filterOwner)) {
       return false;
-    }
+ }
 
     // Search query
     if (search.trim()) {
@@ -197,26 +197,26 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
         (item.externalOwnerDetails?.name && item.externalOwnerDetails.name.toLowerCase().includes(q)) ||
         (item.externalOwnerDetails?.externalTicketId && item.externalOwnerDetails.externalTicketId.toLowerCase().includes(q));
       if (!match) return false;
-    }
+ }
 
     return true;
-  });
+ });
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
       setSelectedIds(filteredIssues.map((i) => i.id));
-    } else {
+ } else {
       setSelectedIds([]);
-    }
-  };
+ }
+ };
 
   const handleSelectOne = (id: string, checked: boolean) => {
     if (checked) {
       setSelectedIds((prev) => [...prev, id]);
-    } else {
+ } else {
       setSelectedIds((prev) => prev.filter((item) => item !== id));
-    }
-  };
+ }
+ };
 
   const getPriorityBadge = (p: Priority) => <PriorityBadge priority={p} />;
 
@@ -235,9 +235,9 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
               ticketSourceFilter === 'ALL'
                 ? 'is-active bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
-            }`}
+ }`}
           >
-            <span>📁 كل التذاكر ({totalCount})</span>
+            <span>كل التذاكر ({totalCount})</span>
           </button>
 
           <button
@@ -247,10 +247,10 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
               ticketSourceFilter === 'CLIENT'
                 ? 'is-active bg-purple-600 text-white shadow-md shadow-purple-600/30'
                 : 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60'
-            }`}
+ }`}
           >
             <Globe className="w-3.5 h-3.5" />
-            <span>🌐 بلاغات العملاء الواردة</span>
+            <span>بلاغات العملاء الواردة</span>
             <span className={`px-1.5 py-0.5 rounded-md text-[10px] ${ticketSourceFilter === 'CLIENT' ? 'bg-purple-700 text-white' : 'bg-purple-200 dark:bg-purple-900 text-purple-800 dark:text-purple-200'}`}>
               {clientTicketsCount}
             </span>
@@ -263,9 +263,9 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
               ticketSourceFilter === 'INTERNAL'
                 ? 'is-active bg-blue-600 text-white shadow-md shadow-blue-600/30'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
-            }`}
+ }`}
           >
-            <span>💼 التذاكر الداخلية (فريق العمل)</span>
+            <span>التذاكر الداخلية (فريق العمل)</span>
             <span className={`px-1.5 py-0.5 rounded-md text-[10px] ${ticketSourceFilter === 'INTERNAL' ? 'bg-blue-700 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'}`}>
               {internalTicketsCount}
             </span>
@@ -281,7 +281,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
               filterStatus === 'Open'
                 ? 'is-active bg-rose-600 text-white shadow-md shadow-rose-600/30'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
+ }`}
           >
             <span className="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
             <span>التذاكر المفتوحة (Open)</span>
@@ -290,7 +290,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                 filterStatus === 'Open'
                   ? 'bg-rose-700 text-white'
                   : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-              }`}
+ }`}
             >
               {openCount}
             </span>
@@ -303,7 +303,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
               filterStatus === 'In Progress'
                 ? 'is-active bg-blue-600 text-white shadow-md shadow-blue-600/30'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
+ }`}
           >
             <span className="w-2.5 h-2.5 rounded-full bg-blue-400"></span>
             <span>قيد العمل (In Progress)</span>
@@ -312,7 +312,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                 filterStatus === 'In Progress'
                   ? 'bg-blue-700 text-white'
                   : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-              }`}
+ }`}
             >
               {inProgressCount}
             </span>
@@ -326,7 +326,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                 filterStatus === 'Breached'
                   ? 'is-active bg-amber-600 text-white shadow-md shadow-amber-600/30'
                   : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40'
-              }`}
+ }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>متأخرة SLA</span>
@@ -343,7 +343,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
               filterStatus === 'Resolved'
                 ? 'is-active bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
+ }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>تم الحل والإغلاق</span>
@@ -352,7 +352,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                 filterStatus === 'Resolved'
                   ? 'bg-emerald-700 text-white'
                   : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-              }`}
+ }`}
             >
               {resolvedCount}
             </span>
@@ -363,12 +363,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
             onClick={() => {
               setFilterOwner('EXTERNAL_ALL');
               setFilterStatus('ALL');
-            }}
+ }}
             className={`status-filter-btn px-3.5 py-2 rounded-xl flex items-center gap-2 transition shrink-0 cursor-pointer ${
               filterOwner === 'EXTERNAL_ALL'
                 ? 'is-active bg-purple-600 text-white shadow-md shadow-purple-600/30'
                 : 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800/60'
-            }`}
+ }`}
           >
             <Globe className="w-3.5 h-3.5" />
             <span>أطراف خارجية (External)</span>
@@ -377,7 +377,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                 filterOwner === 'EXTERNAL_ALL'
                   ? 'bg-purple-700 text-white'
                   : 'bg-purple-200 dark:bg-purple-900 text-purple-800 dark:text-purple-200'
-              }`}
+ }`}
             >
               {externalCount}
             </span>
@@ -388,12 +388,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
             onClick={() => {
               setFilterStatus('ALL');
               setFilterOwner('ALL');
-            }}
+ }}
             className={`status-filter-btn px-3.5 py-2 rounded-xl flex items-center gap-2 transition shrink-0 cursor-pointer ${
               filterStatus === 'ALL' && filterOwner === 'ALL'
                 ? 'is-active bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
+ }`}
           >
             <span>جميع التذاكر (الكل)</span>
             <span
@@ -401,7 +401,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                 filterStatus === 'ALL' && filterOwner === 'ALL'
                   ? 'bg-indigo-700 text-white'
                   : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-              }`}
+ }`}
             >
               {totalCount}
             </span>
@@ -433,12 +433,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                   showAdvancedFilters
                     ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/20'
                     : 'bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-750'
-                }`}
+ }`}
                 title="تصفية وعرض متقدم للتذاكر"
               >
-                <span>🔍 التصفية المتقدمة</span>
+                <span>التصفية المتقدمة</span>
                 {(filterTag !== 'ALL' || filterStatus !== 'ALL' || filterPriority !== 'ALL' || filterOwner !== 'ALL') && (
-                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+                  <span className="w-2 h-2 rounded-full bg-rose-500"></span>
                 )}
               </button>
 
@@ -477,7 +477,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     viewMode === 'table'
                       ? 'bg-indigo-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+ }`}
                   title="عرض القائمة المدمجة وكثافة البيانات (Compact List View)"
                 >
                   <List className="w-3.5 h-3.5" />
@@ -490,7 +490,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     viewMode === 'kanban'
                       ? 'bg-indigo-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+ }`}
                   title="عرض لوحة كانبان التفاعلية"
                 >
                   <Trello className="w-3.5 h-3.5" />
@@ -503,7 +503,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     viewMode === 'calendar'
                       ? 'bg-indigo-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+ }`}
                   title="عرض تقويم المهام الشهري ومواعيد الاستحقاق"
                 >
                   <Clock className="w-3.5 h-3.5" />
@@ -518,7 +518,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 bg-slate-50/50 dark:bg-slate-900/35 border border-slate-200 dark:border-slate-800/80 rounded-2xl animate-fadeIn">
               {/* Tag Filter */}
               <div className="space-y-1">
-                <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400">🏷️ فلترة بالوسم (Tag):</label>
+                <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400">فلترة بالوسم (Tag):</label>
                 <select
                   value={filterTag}
                   onChange={(e) => setFilterTag(e.target.value)}
@@ -535,49 +535,49 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
 
               {/* Status Filter */}
               <div className="space-y-1">
-                <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400">🚥 فلترة بالحالة (Status):</label>
+                <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400">فلترة بالحالة (Status):</label>
                 <select
                   value={filterStatus}
                   onChange={(e) => setFilterStatus(e.target.value)}
                   className="w-full bg-white dark:bg-slate-950 border border-slate-350 dark:border-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                 >
                   <option value="ALL">جميع الحالات</option>
-                  <option value="Open">🔴 Open (مفتوحة)</option>
-                  <option value="In Progress">🔵 In Progress (قيد العمل)</option>
-                  <option value="Pending">🟠 Pending (معلقة)</option>
-                  <option value="Resolved">🟢 Resolved (تم الحل)</option>
-                  <option value="Closed">⚪ Closed (مغلقة)</option>
-                  <option value="Breached">⚠️ تجاوزت الـ SLA فقط</option>
+                  <option value="Open">Open (مفتوحة)</option>
+                  <option value="In Progress">In Progress (قيد العمل)</option>
+                  <option value="Pending">Pending (معلقة)</option>
+                  <option value="Resolved">Resolved (تم الحل)</option>
+                  <option value="Closed">Closed (مغلقة)</option>
+                  <option value="Breached">تجاوزت الـ SLA فقط</option>
                 </select>
               </div>
 
               {/* Priority Filter */}
               <div className="space-y-1">
-                <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400">⚡ فلترة بالأولوية (Priority):</label>
+                <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400">فلترة بالأولوية (Priority):</label>
                 <select
                   value={filterPriority}
                   onChange={(e) => setFilterPriority(e.target.value)}
                   className="w-full bg-white dark:bg-slate-950 border border-slate-350 dark:border-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                 >
                   <option value="ALL">جميع الأولويات</option>
-                  <option value="Critical">🔴 Critical (حرج)</option>
-                  <option value="High">🟠 High (عالي)</option>
-                  <option value="Medium">🟡 Medium (متوسط)</option>
-                  <option value="Low">🟢 Low (منخفض)</option>
+                  <option value="Critical">Critical (حرج)</option>
+                  <option value="High">High (عالي)</option>
+                  <option value="Medium">Medium (متوسط)</option>
+                  <option value="Low">Low (منخفض)</option>
                 </select>
               </div>
 
               {/* Owner Filter */}
               <div className="space-y-1">
-                <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400">👤 فلترة بالمسؤول (Owner):</label>
+                <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400">فلترة بالمسؤول (Owner):</label>
                 <select
                   value={filterOwner}
                   onChange={(e) => setFilterOwner(e.target.value)}
                   className="w-full bg-white dark:bg-slate-950 border border-slate-350 dark:border-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                 >
                   <option value="ALL">جميع المسؤولين (داخلي وخارجي)</option>
-                  <option value="EXTERNAL_ALL">🌐 جميع الأطراف الخارجية (External)</option>
-                  <option value="INTERNAL_ALL">🏢 فريق العمل الداخلي فقط (Internal)</option>
+                  <option value="EXTERNAL_ALL">جميع الأطراف الخارجية (External)</option>
+                  <option value="INTERNAL_ALL">فريق العمل الداخلي فقط (Internal)</option>
                   {users.map((u) => (
                     <option key={u.id} value={u.name}>
                       {u.name}
@@ -603,26 +603,26 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                   title="دمج التذاكر المحددة في تذكرة رئيسية واحدة"
                 >
                   <GitMerge className="w-3.5 h-3.5" />
-                  <span>دمج التذاكر المحددة ({selectedIds.length}) 🔗</span>
+                  <span>دمج التذاكر المحددة ({selectedIds.length})</span>
                 </button>
               )}
               <button
                 onClick={() => {
                   onBulkChangeStatus(selectedIds, 'In Progress');
                   setSelectedIds([]);
-                }}
+ }}
                 className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition"
               >
-                تحويل إلى قيد العمل 🔵
+                تحويل إلى قيد العمل
               </button>
               <button
                 onClick={() => {
                   onBulkChangeStatus(selectedIds, 'Resolved');
                   setSelectedIds([]);
-                }}
+ }}
                 className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition"
               >
-                تحويل إلى تم الحل 🟢
+                تحويل إلى تم الحل
               </button>
               <button
                 type="button"
@@ -637,12 +637,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     onConfirm: () => {
                       onBulkDelete(idsToDelete);
                       setSelectedIds([]);
-                    },
-                  });
-                }}
+ },
+ });
+ }}
                 className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold transition shadow shadow-rose-600/20 cursor-pointer"
               >
-                حذف المحدد 🗑️
+                حذف المحدد
               </button>
 
               {onClearAllTickets && (
@@ -653,17 +653,17 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                       title: isEn ? 'Clear All Tickets' : 'تفريغ كافة التذاكر',
                       message: isEn
                         ? 'Final warning: permanently delete all tickets from the system and cloud database? This cannot be undone.'
-                        : '⚠️ تحذير نهائي: هل أنت متأكد من مسح وتفريغ كافة التذاكر والبلاغات نهائياً من المنظومة وقاعدة البيانات وسحابة Supabase؟ لا يمكن استرجاعها بعد الحذف.',
+                        : 'تحذير نهائي: هل أنت متأكد من مسح وتفريغ كافة التذاكر والبلاغات نهائياً من المنظومة وقاعدة البيانات وسحابة Supabase؟ لا يمكن استرجاعها بعد الحذف.',
                       confirmLabel: isEn ? 'Clear All' : 'تأكيد التفريغ النهائي',
                       onConfirm: () => {
                         onClearAllTickets();
                         setSelectedIds([]);
-                      },
-                    });
-                  }}
+ },
+ });
+ }}
                   className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold transition border border-rose-400/40 shadow cursor-pointer"
                 >
-                  تفريغ كافة التذاكر 💥
+                  تفريغ كافة التذاكر
                 </button>
               )}
             </div>
@@ -675,14 +675,14 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
       {(() => {
         const handleDragStart = (e: React.DragEvent, ticketId: string) => {
           e.dataTransfer.setData('text/plain', ticketId);
-        };
+ };
 
         const handleDragOver = (e: React.DragEvent, colStatus: string) => {
           e.preventDefault();
           if (draggedOverCol !== colStatus) {
             setDraggedOverCol(colStatus);
-          }
-        };
+ }
+ };
 
         const handleDrop = (e: React.DragEvent, targetStatus: IssueStatus) => {
           e.preventDefault();
@@ -693,9 +693,9 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
           if (ticket && ticket.status !== targetStatus) {
             if (onQuickStatusChange) {
               onQuickStatusChange(ticket, targetStatus);
-            }
-          }
-        };
+ }
+ }
+ };
 
         return (
           <>
@@ -710,7 +710,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                             type="checkbox"
                             checked={
                               filteredIssues.length > 0 && selectedIds.length === filteredIssues.length
-                            }
+ }
                             onChange={(e) => handleSelectAll(e.target.checked)}
                             className="rounded bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5 cursor-pointer"
                           />
@@ -733,7 +733,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                             <div className="max-w-md mx-auto space-y-2.5">
                               <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
                                 {filterStatus === 'Open'
-                                  ? 'لا توجد تذاكر جديدة بحالة مفتوحة حالياً (تم حل أو معالجة كافة البلاغات) 🟢'
+                                  ? 'لا توجد تذاكر جديدة بحالة مفتوحة حالياً (تم حل أو معالجة كافة البلاغات)'
                                   : 'لا توجد تذاكر تطابق شروط البحث والفلترة'}
                               </p>
                               <p className="text-[11px] text-slate-400 dark:text-slate-500">
@@ -748,7 +748,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     onClick={() => setFilterStatus('ALL')}
                                     className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
                                   >
-                                    عرض الكل ({totalCount}) 📋
+                                    عرض الكل ({totalCount})
                                   </button>
                                 )}
                                 {inProgressCount > 0 && filterStatus !== 'In Progress' && (
@@ -757,7 +757,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     onClick={() => setFilterStatus('In Progress')}
                                     className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
                                   >
-                                    قيد العمل ({inProgressCount}) 🔵
+                                    قيد العمل ({inProgressCount})
                                   </button>
                                 )}
                                 {resolvedCount > 0 && filterStatus !== 'Resolved' && (
@@ -766,7 +766,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     onClick={() => setFilterStatus('Resolved')}
                                     className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
                                   >
-                                    المحلولة ({resolvedCount}) 🟢
+                                    المحلولة ({resolvedCount})
                                   </button>
                                 )}
                               </div>
@@ -800,12 +800,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                 const target = e.target as HTMLElement;
                                 if (target.closest('input[type="checkbox"], button, a')) return;
                                 onOpenDetails(item);
-                              }}
+ }}
                               className={`cursor-pointer transition-all duration-150 border-r-[3.5px] ${borderClass} ${
                                 isSelected
                                   ? 'bg-indigo-50/70 dark:bg-indigo-950/40'
                                   : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/60'
-                              }`}
+ }`}
                             >
                               {/* Checkbox */}
                               <td className="py-2 px-2.5 text-center">
@@ -825,7 +825,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                   className="font-mono font-black text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 dark:hover:text-indigo-300 hover:underline flex items-center gap-1 cursor-pointer"
                                 >
                                   {item.isWorkingNow && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping inline-block shrink-0"></span>
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block shrink-0"></span>
                                   )}
                                   <span>{item.id}</span>
                                 </button>
@@ -844,7 +844,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           onOpenCustomerProfile(item.client);
-                                        }}
+ }}
                                         className="p-0.5 rounded text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950 transition cursor-pointer"
                                         title={`عرض بطاقة العميل الشاملة 360° لـ (${item.client})`}
                                       >
@@ -858,7 +858,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setWhatsAppIssue(item);
-                                      }}
+ }}
                                       className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-md bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 text-[9px] font-bold transition cursor-pointer active:scale-95"
                                       title={`مراسلة العميل (${item.client}) عبر واتساب بنقرة واحدة`}
                                     >
@@ -919,7 +919,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     </span>
                                     {item.externalOwnerDetails?.company && (
                                       <span className="text-[9px] text-slate-500 dark:text-slate-400 block truncate" title={item.externalOwnerDetails.company}>
-                                        🏢 {item.externalOwnerDetails.company}
+{item.externalOwnerDetails.company}
                                       </span>
                                     )}
                                   </div>
@@ -948,12 +948,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         onToggleTimer(item);
-                                      }}
+ }}
                                       className={`p-1 rounded-md transition cursor-pointer shadow-2xs ${
                                         item.isWorkingNow
-                                          ? 'bg-rose-600 text-white animate-pulse'
+                                          ? 'bg-rose-600 text-white'
                                           : 'bg-slate-100 hover:bg-emerald-600 hover:text-white dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                                      }`}
+ }`}
                                       title={item.isWorkingNow ? 'إيقاف مؤقت للعداد' : 'بدء العمل وتشغيل العداد'}
                                     >
                                       {item.isWorkingNow ? <Pause className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5" />}
@@ -979,7 +979,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                               {/* SLA */}
                               <td className="py-2 px-2.5 font-mono text-center whitespace-nowrap">
                                 {isBreached ? (
-                                  <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-400 border border-rose-300 dark:border-rose-900 text-[10px] font-black animate-pulse">
+                                  <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-400 border border-rose-300 dark:border-rose-900 text-[10px] font-black">
                                     <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
                                     <span>{remaining.text}</span>
                                   </div>
@@ -989,7 +989,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                       item.status === 'Resolved' || item.status === 'Closed'
                                         ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
                                         : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300'
-                                    }`}
+ }`}
                                   >
                                     {remaining.text}
                                   </span>
@@ -1005,7 +1005,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setWhatsAppIssue(item);
-                                    }}
+ }}
                                     className="p-1 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 rounded-md transition cursor-pointer"
                                     title={`مراسلة العميل (${item.client}) عبر واتساب`}
                                   >
@@ -1018,7 +1018,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       onOpenDetails(item);
-                                    }}
+ }}
                                     className="p-1 text-indigo-600 dark:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition cursor-pointer"
                                     title="عرض التفاصيل والتايم لاين"
                                   >
@@ -1031,7 +1031,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       onOpenEdit(item);
-                                    }}
+ }}
                                     className="p-1 text-amber-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition cursor-pointer"
                                     title="تعديل بيانات التذكرة"
                                   >
@@ -1045,7 +1045,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         onOpenResolve(item);
-                                      }}
+ }}
                                       className="p-1 text-emerald-600 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition cursor-pointer"
                                       title="حل وإغلاق التذكرة"
                                     >
@@ -1067,9 +1067,9 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                         onConfirm: () => {
                                           onDeleteIssue(item.id);
                                           setSelectedIds((prev) => prev.filter((id) => id !== item.id));
-                                        },
-                                      });
-                                    }}
+ },
+ });
+ }}
                                     className="p-1 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition cursor-pointer"
                                     title={isEn ? 'Delete Ticket' : 'حذف التذكرة'}
                                   >
@@ -1079,7 +1079,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                               </td>
                             </tr>
                           );
-                        })
+ })
                       )}
                     </tbody>
                   </table>
@@ -1090,10 +1090,10 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 overflow-x-auto pb-4 animate-fadeIn [perspective:1000px]" dir={direction}>
                 {[
                   { status: 'Open', label: '🆕 مفتوحة (Open)', bgClass: 'bg-rose-500/5', borderClass: 'border-rose-500/20', textClass: 'text-rose-600 dark:text-rose-400' },
-                  { status: 'In Progress', label: '🛠️ قيد العمل (In Progress)', bgClass: 'bg-indigo-500/5', borderClass: 'border-indigo-500/20', textClass: 'text-indigo-600 dark:text-indigo-400' },
+                  { status: 'In Progress', label: 'قيد العمل (In Progress)', bgClass: 'bg-indigo-500/5', borderClass: 'border-indigo-500/20', textClass: 'text-indigo-600 dark:text-indigo-400' },
                   { status: 'Pending', label: '⏳ معلقة (Pending)', bgClass: 'bg-amber-500/5', borderClass: 'border-amber-500/20', textClass: 'text-amber-600 dark:text-amber-400' },
-                  { status: 'Resolved', label: '🟢 تم الحل (Resolved)', bgClass: 'bg-emerald-500/5', borderClass: 'border-emerald-500/20', textClass: 'text-emerald-600 dark:text-emerald-400' },
-                  { status: 'Closed', label: '⚪ مغلقة (Closed)', bgClass: 'bg-slate-500/5', borderClass: 'border-slate-500/20', textClass: 'text-slate-600 dark:text-slate-400' },
+                  { status: 'Resolved', label: 'تم الحل (Resolved)', bgClass: 'bg-emerald-500/5', borderClass: 'border-emerald-500/20', textClass: 'text-emerald-600 dark:text-emerald-400' },
+                  { status: 'Closed', label: 'مغلقة (Closed)', bgClass: 'bg-slate-500/5', borderClass: 'border-slate-500/20', textClass: 'text-slate-600 dark:text-slate-400' },
                 ].map((col) => {
                   const colIssues = filteredIssues.filter((i) => i.status === col.status);
                   
@@ -1104,19 +1104,19 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     columnGlowClass = isOver 
                       ? "shadow-[0_10px_40px_rgba(139,92,246,0.3)] border-purple-500 bg-purple-500/15 scale-[1.02] backdrop-blur-md" 
                       : "shadow-[0_4px_25px_rgba(139,92,246,0.06)] border-purple-200/40 dark:border-purple-900/30 bg-purple-500/5 dark:bg-indigo-950/10 backdrop-blur-md";
-                  } else if (appSkin === 'cyberpunk') {
+ } else if (appSkin === 'cyberpunk') {
                     columnGlowClass = isOver 
                       ? "shadow-[0_10px_40px_rgba(244,63,94,0.35)] border-rose-500 bg-rose-500/15 scale-[1.02] backdrop-blur-md" 
                       : "shadow-[0_4px_25px_rgba(244,63,94,0.06)] border-rose-300/30 dark:border-rose-950/20 bg-rose-500/5 dark:bg-slate-950/30 backdrop-blur-md";
-                  } else if (appSkin === 'ocean') {
+ } else if (appSkin === 'ocean') {
                     columnGlowClass = isOver 
                       ? "shadow-[0_10px_40px_rgba(14,165,233,0.3)] border-sky-400 bg-sky-500/15 scale-[1.02] backdrop-blur-md" 
                       : "shadow-[0_4px_25px_rgba(14,165,233,0.06)] border-sky-300/30 dark:border-sky-950/30 bg-sky-500/5 dark:bg-slate-900/10 backdrop-blur-md";
-                  } else {
+ } else {
                     columnGlowClass = isOver 
                       ? "shadow-lg border-indigo-500 bg-indigo-500/10 scale-[1.02] dark:bg-indigo-950/20" 
                       : "border-slate-200 dark:border-slate-800 bg-slate-500/5";
-                  }
+ }
 
                   return (
                     <div
@@ -1138,7 +1138,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                       <div className="flex-1 space-y-3 overflow-y-auto max-h-[600px] pr-0.5">
                         {colIssues.length === 0 ? (
                           <div className="text-center py-12 text-slate-400 text-[10px] font-bold border-2 border-dashed border-slate-200 dark:border-slate-850 rounded-2xl">
-                            اسحب تذكرة هنا 🎯
+                            اسحب تذكرة هنا
                           </div>
                         ) : (
                           colIssues.map((item) => {
@@ -1151,21 +1151,21 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                             
                             if (hasCollision) {
                               cardSkinClasses += "border-r-amber-500 ";
-                            } else if (isBreached) {
+ } else if (isBreached) {
                               cardSkinClasses += "border-r-rose-500 ";
-                            } else {
+ } else {
                               cardSkinClasses += "border-r-indigo-500 ";
-                            }
+ }
 
                             if (appSkin === 'amethyst') {
                               cardSkinClasses += "bg-white/70 dark:bg-indigo-950/20 backdrop-blur-lg border border-purple-200/40 dark:border-purple-900/30 hover:shadow-[0_10px_25px_rgba(168,85,247,0.25)]";
-                            } else if (appSkin === 'cyberpunk') {
+ } else if (appSkin === 'cyberpunk') {
                               cardSkinClasses += "bg-white/65 dark:bg-slate-950/45 backdrop-blur-lg border border-rose-300/30 dark:border-rose-950/45 hover:shadow-[0_10px_25px_rgba(244,63,94,0.3)]";
-                            } else if (appSkin === 'ocean') {
+ } else if (appSkin === 'ocean') {
                               cardSkinClasses += "bg-white/70 dark:bg-slate-900/40 backdrop-blur-lg border border-sky-200/40 dark:border-sky-950/30 hover:shadow-[0_10px_25px_rgba(14,165,233,0.25)]";
-                            } else {
+ } else {
                               cardSkinClasses += "bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80 hover:shadow-lg";
-                            }
+ }
 
                             return (
                               <div
@@ -1212,12 +1212,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         onToggleTimer(item);
-                                      }}
+ }}
                                       className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold flex items-center gap-1 transition cursor-pointer ${
                                         item.isWorkingNow
-                                          ? 'bg-rose-600 text-white animate-pulse'
+                                          ? 'bg-rose-600 text-white'
                                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-emerald-600 hover:text-white'
-                                      }`}
+ }`}
                                       title={item.isWorkingNow ? 'إيقاف مؤقت للعداد' : 'بدء العمل وتشغيل العداد'}
                                     >
                                       {item.isWorkingNow ? <Pause className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5" />}
@@ -1240,7 +1240,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                 {/* Card Footer Actions */}
                                 <div className="pt-2 border-t border-slate-100 dark:border-slate-700/80 flex items-center justify-between text-[10px]">
                                   <span className="font-bold text-slate-700 dark:text-slate-300 truncate max-w-[100px]">
-                                    👤 {item.owner}
+{item.owner}
                                   </span>
                                   <div className="flex items-center gap-1">
                                     {/* WhatsApp Quick Link */}
@@ -1249,7 +1249,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setWhatsAppIssue(item);
-                                      }}
+ }}
                                       className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-emerald-600 dark:text-emerald-400 transition cursor-pointer"
                                       title="مراسلة واتساب"
                                     >
@@ -1260,7 +1260,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         onOpenEdit(item);
-                                      }}
+ }}
                                       className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-amber-600 dark:text-amber-400 transition cursor-pointer"
                                       title="تعديل"
                                     >
@@ -1270,19 +1270,19 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                 </div>
                               </div>
                             );
-                          })
+ })
                         )}
                       </div>
                     </div>
                   );
-                })}
+ })}
               </div>
             ) : (
               /* CALENDAR & DATE INQUIRY VIEW (تقويم الـ SLA والبحث الفوري عن التذاكر حسب التاريخ) */
               <div className="space-y-6 animate-fadeIn">
                 {/* Info Alert Banner */}
                 <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/50 dark:border-indigo-900/40 text-xs text-indigo-800 dark:text-indigo-300 flex items-center gap-2 font-bold">
-                  <span className="text-sm">💡</span>
+                  <span className="text-sm"></span>
                   <span>هذه الواجهة مخصصة لمتابعة استحقاقات اتفاقية الخدمة (SLA) بشكل شهري تفاعلي ومراقبة تدفق البلاغات الواردة في أي تاريخ محدد!</span>
                 </div>
 
@@ -1294,11 +1294,11 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
                       <div className="flex items-center gap-3">
                         <div className="p-2.5 rounded-2xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400">
-                          <Clock className="w-5 h-5 animate-pulse" />
+                          <Clock className="w-5 h-5" />
                         </div>
                         <div>
                           <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-white">
-                            📅 تقويم استحقاق الـ SLA وتذاكر الموظفين
+تقويم استحقاق الـ SLA وتذاكر الموظفين
                           </h3>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             استعرض مواعيد الحل النهائية واضغط على أي يوم لمعاينة تذاكره بالتفصيل.
@@ -1315,7 +1315,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                             prev.setMonth(prev.getMonth() - 1);
                             setCalendarDate(prev);
                             setSelectedDay(null);
-                          }}
+ }}
                           className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-850 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 border border-slate-200/40 dark:border-slate-800 transition shadow-2xs cursor-pointer"
                         >
                           ◀ السابق
@@ -1330,7 +1330,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                             next.setMonth(next.getMonth() + 1);
                             setCalendarDate(next);
                             setSelectedDay(null);
-                          }}
+ }}
                           className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-850 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 border border-slate-200/40 dark:border-slate-800 transition shadow-2xs cursor-pointer"
                         >
                           التالي ▶
@@ -1368,8 +1368,8 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                               <span>{dayNum}</span>
                             </div>
                           );
-                        });
-                      })()}
+ });
+ })()}
 
                       {/* Current Month Days Cells */}
                       {(() => {
@@ -1405,18 +1405,18 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                           if (isSelected) {
                             if (appSkin === 'amethyst') {
                               cellClasses += "bg-purple-500/20 border-purple-500 dark:border-purple-400 ring-2 ring-purple-500/40 shadow-[0_0_15px_rgba(168,85,247,0.4)]";
-                            } else if (appSkin === 'cyberpunk') {
+ } else if (appSkin === 'cyberpunk') {
                               cellClasses += "bg-rose-500/20 border-rose-500 dark:border-rose-400 ring-2 ring-rose-500/40 shadow-[0_0_15px_rgba(244,63,94,0.4)]";
-                            } else if (appSkin === 'ocean') {
+ } else if (appSkin === 'ocean') {
                               cellClasses += "bg-cyan-500/20 border-sky-500 dark:border-sky-400 ring-2 ring-sky-500/40 shadow-[0_0_15px_rgba(14,165,233,0.4)]";
-                            } else {
+ } else {
                               cellClasses += "bg-indigo-600/15 dark:bg-indigo-500/20 border-indigo-500 dark:border-indigo-400 ring-2 ring-indigo-500/40 shadow-[0_0_15px_rgba(99,102,241,0.3)]";
-                            }
-                          } else if (isToday) {
+ }
+ } else if (isToday) {
                             cellClasses += "bg-slate-100 dark:bg-slate-800/80 border-slate-300 dark:border-slate-600 font-bold ring-1 ring-slate-400/20";
-                          } else {
+ } else {
                             cellClasses += "bg-slate-50/50 dark:bg-slate-900/35 hover:bg-slate-100 dark:hover:bg-slate-850/60 border-slate-200/80 dark:border-slate-800/50";
-                          }
+ }
 
                           return (
                             <div
@@ -1425,7 +1425,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                 setSelectedDay(dayNum);
                                 const formattedDate = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
                                 setSelectedDateFilter(formattedDate);
-                              }}
+ }}
                               className={cellClasses}
                             >
                               {/* Day Number and Today indicator */}
@@ -1434,7 +1434,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                   isToday 
                                     ? 'text-indigo-600 dark:text-indigo-400 underline decoration-2' 
                                     : 'text-slate-800 dark:text-slate-200'
-                                }`}>
+ }`}>
                                   {dayNum}
                                 </span>
                                 {isToday && (
@@ -1449,7 +1449,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                 {dueOnDay.length > 0 && (
                                   <div className="flex items-center gap-1">
                                     <span className="relative flex h-1.5 w-1.5">
-                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                                      <span className=" absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
                                       <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-rose-500"></span>
                                     </span>
                                     <span className="text-[8px] sm:text-[9px] text-rose-600 dark:text-rose-400 font-extrabold leading-none truncate" title={`${dueOnDay.length} تذكرة مستحقة الـ SLA`}>
@@ -1468,8 +1468,8 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                               </div>
                             </div>
                           );
-                        });
-                      })()}
+ });
+ })()}
 
                       {/* Next month filler cells */}
                       {(() => {
@@ -1489,8 +1489,8 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                               <span>{dayNum}</span>
                             </div>
                           );
-                        });
-                      })()}
+ });
+ })()}
                     </div>
                   </div>
 
@@ -1502,7 +1502,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                       <div className="flex items-center gap-2">
                         <Clock className="w-4 h-4 text-emerald-500" />
                         <h4 className="font-extrabold text-xs text-slate-800 dark:text-slate-200">
-                          🔍 استعلام فوري عن التذاكر حسب تاريخ الإنشاء
+استعلام فوري عن التذاكر حسب تاريخ الإنشاء
                         </h4>
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -1521,12 +1521,12 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                               // Sync calendar active month if they select a different month
                               if (d.getMonth() !== calendarDate.getMonth() || d.getFullYear() !== calendarDate.getFullYear()) {
                                 setCalendarDate(d);
-                              }
+ }
                               setSelectedDay(d.getDate());
-                            } else {
+ } else {
                               setSelectedDay(null);
-                            }
-                          }}
+ }
+ }}
                           className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-750 rounded-xl text-xs font-bold text-slate-800 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
                         />
                         {selectedDateFilter && (
@@ -1535,10 +1535,10 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                             onClick={() => {
                               setSelectedDateFilter('');
                               setSelectedDay(null);
-                            }}
+ }}
                             className="px-3 py-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-900/40 rounded-xl text-xs font-black transition cursor-pointer"
                           >
-                            مسح ✕
+                            مسح
                           </button>
                         )}
                       </div>
@@ -1551,7 +1551,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                           {/* Selected Date Header */}
                           <div className="border-b border-slate-100 dark:border-slate-800 pb-2.5 flex justify-between items-center">
                             <h4 className="font-black text-xs text-indigo-600 dark:text-indigo-400">
-                              📅 تفاصيل يوم: {selectedDateFilter}
+تفاصيل يوم: {selectedDateFilter}
                             </h4>
                             <span className="text-[10px] bg-slate-100 dark:bg-slate-850 text-slate-600 dark:text-slate-300 px-2.5 py-1 rounded-lg font-bold">
                               {new Date(selectedDateFilter).toLocaleDateString('ar-EG', { weekday: 'long' })}
@@ -1561,7 +1561,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                           {/* 1. SLA Due (Open/In Progress/Pending due on selected date) */}
                           <div className="space-y-2">
                             <h5 className="text-[11px] font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
                               <span>⏳ تذاكر مستحقة الـ SLA (مطلوب حلها):</span>
                             </h5>
 
@@ -1576,10 +1576,10 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                               if (list.length === 0) {
                                 return (
                                   <p className="text-[11px] text-slate-400 dark:text-slate-500 text-center py-5 bg-slate-50/50 dark:bg-slate-950/30 rounded-xl border border-dashed border-slate-200/60 dark:border-slate-800/50">
-                                    لا توجد تذاكر مستحقة الـ SLA في هذا اليوم 🟢
+                                    لا توجد تذاكر مستحقة الـ SLA في هذا اليوم
                                   </p>
                                 );
-                              }
+ }
 
                               return (
                                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -1602,7 +1602,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                         {ticket.desc}
                                       </div>
                                       <div className="mt-2 pt-1.5 border-t border-slate-100/50 dark:border-slate-900/50 flex justify-between items-center text-[9px] text-slate-400">
-                                        <span>👤 {ticket.owner}</span>
+                                        <span>{ticket.owner}</span>
                                         <span className="text-rose-500 font-extrabold">
                                           مستحق: {new Date(ticket.dueDate).toLocaleTimeString('ar-EG', {hour: '2-digit', minute:'2-digit'})}
                                         </span>
@@ -1611,7 +1611,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                   ))}
                                 </div>
                               );
-                            })()}
+ })()}
                           </div>
 
                           {/* 2. Opened on this day (Created on selected date) */}
@@ -1630,10 +1630,10 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                               if (list.length === 0) {
                                 return (
                                   <p className="text-[11px] text-slate-400 dark:text-slate-500 text-center py-5 bg-slate-50/50 dark:bg-slate-950/30 rounded-xl border border-dashed border-slate-200/60 dark:border-slate-800/50">
-                                    لا توجد تذاكر تم افتتاحها في هذا اليوم 📁
+                                    لا توجد تذاكر تم افتتاحها في هذا اليوم
                                   </p>
                                 );
-                              }
+ }
 
                               return (
                                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -1659,7 +1659,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                         {ticket.desc}
                                       </div>
                                       <div className="mt-2 pt-1.5 border-t border-slate-100/50 dark:border-slate-900/50 flex justify-between items-center text-[9px] text-slate-400">
-                                        <span>👤 {ticket.owner}</span>
+                                        <span>{ticket.owner}</span>
                                         <span className="text-indigo-500 font-extrabold">
                                           أنشئ: {new Date(ticket.createdAt).toLocaleTimeString('ar-EG', {hour: '2-digit', minute:'2-digit'})}
                                         </span>
@@ -1668,7 +1668,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                   ))}
                                 </div>
                               );
-                            })()}
+ })()}
                           </div>
                         </>
                       ) : (
@@ -1691,7 +1691,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
             )}
           </>
         );
-      })()}
+ })()}
 
       {/* 1-Click WhatsApp Direct Chat Modal */}
       <WhatsAppChatModal

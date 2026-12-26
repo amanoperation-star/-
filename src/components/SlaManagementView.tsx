@@ -80,7 +80,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
   const [localSettings, setLocalSettings] = useState<SlaSettings>({
     ...DEFAULT_SLA_SETTINGS,
     ...slaSettings,
-  });
+ });
 
   // Editable copy of Category SLA matrix: { [categoryId]: { Critical: 4, High: 12, ... } }
   const [matrixValues, setMatrixValues] = useState<Record<string, Record<Priority, number>>>(() => {
@@ -91,10 +91,10 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
         High: cat.slaHours?.High || DEFAULT_SLA_HOURS.High,
         Medium: cat.slaHours?.Medium || DEFAULT_SLA_HOURS.Medium,
         Low: cat.slaHours?.Low || DEFAULT_SLA_HOURS.Low,
-      };
-    });
+ };
+ });
     return map;
-  });
+ });
 
   // Extension Modal state
   const [extendTicket, setExtendTicket] = useState<Issue | null>(null);
@@ -133,7 +133,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
       const resolvedAt = i.resolvedAt ? new Date(i.resolvedAt).getTime() : new Date(i.dueDate).getTime();
       const due = new Date(i.dueDate).getTime();
       if (resolvedAt <= due) resolvedOnTimeCount++;
-    });
+ });
 
     const totalCalculated = resolvedIssues.length + breachedList.length;
     const complianceRate = totalCalculated > 0
@@ -148,8 +148,8 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
       onTrackCount: onTrackList.length,
       complianceRate,
       resolvedTotal: resolvedIssues.length,
-    };
-  }, [issues, localSettings.warningThresholdMinutes]);
+ };
+ }, [issues, localSettings.warningThresholdMinutes]);
 
   // Filtered queue items
   const filteredQueue = useMemo(() => {
@@ -164,8 +164,8 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
         const matchesExtRef = issue.externalOwnerDetails?.externalTicketId?.toLowerCase().includes(q);
         if (!matchesClient && !matchesId && !matchesDesc && !matchesOwner && !matchesExtRef) {
           return false;
-        }
-      }
+ }
+ }
 
       const isBreached = isTicketSlaBreached(issue.createdAt, issue.dueDate, issue.status, issue.slaPaused);
       const isAtRisk = isTicketSlaAtRisk(issue.dueDate, issue.status, localSettings.warningThresholdMinutes, issue.slaPaused);
@@ -179,29 +179,29 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
 
       // 'all' tab shows all active non-resolved
       return !isResolved;
-    });
-  }, [issues, searchFilter, queueFilter, localSettings.warningThresholdMinutes]);
+ });
+ }, [issues, searchFilter, queueFilter, localSettings.warningThresholdMinutes]);
 
   // Handle Preset Application to Matrix
   const handleApplyPreset = (preset: 'enterprise' | 'standard' | 'relaxed') => {
     let presetHours: Record<Priority, number>;
     if (preset === 'enterprise') {
       presetHours = { Critical: 2, High: 6, Medium: 12, Low: 24 };
-    } else if (preset === 'standard') {
+ } else if (preset === 'standard') {
       presetHours = { Critical: 4, High: 12, Medium: 24, Low: 48 };
-    } else {
+ } else {
       presetHours = { Critical: 8, High: 24, Medium: 48, Low: 72 };
-    }
+ }
 
     const newMap: Record<string, Record<Priority, number>> = {};
     categories.forEach((cat) => {
       newMap[cat.id] = { ...presetHours };
       onUpdateCategorySla(cat.id, { ...presetHours });
-    });
+ });
     setMatrixValues(newMap);
     setSaveSuccessMessage(`تم تطبيق (${preset === 'enterprise' ? 'باقة الدعم الفائق الفوري' : preset === 'standard' ? 'باقة الأعمال القياسية' : 'باقة الدعم الممتد'}) بنجاح على جميع الأقسام!`);
     setTimeout(() => setSaveSuccessMessage(''), 4000);
-  };
+ };
 
   // Stepper helper for matrix cell
   const handleStepHours = (catId: string, prio: Priority, delta: number) => {
@@ -211,8 +211,8 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
       const updatedCat = { ...(prev[catId] || DEFAULT_SLA_HOURS), [prio]: nextVal };
       onUpdateCategorySla(catId, updatedCat);
       return { ...prev, [catId]: updatedCat };
-    });
-  };
+ });
+ };
 
   // Direct cell change for matrix
   const handleCellChange = (catId: string, prio: Priority, valStr: string) => {
@@ -222,8 +222,8 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
       const updatedCat = { ...(prev[catId] || DEFAULT_SLA_HOURS), [prio]: num };
       onUpdateCategorySla(catId, updatedCat);
       return { ...prev, [catId]: updatedCat };
-    });
-  };
+ });
+ };
 
   // Handle saving general SLA rules
   const handleSaveSlaRules = (e: React.FormEvent) => {
@@ -231,7 +231,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
     onUpdateSlaSettings(localSettings);
     setSaveSuccessMessage('تم حفظ وتفعيل خيارات وقواعد الـ SLA والأتمتة بنجاح!');
     setTimeout(() => setSaveSuccessMessage(''), 4000);
-  };
+ };
 
   // Handle extending a ticket's SLA
   const handleExecuteExtendSla = () => {
@@ -249,7 +249,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
         title: `تمديد مهلة الـ SLA (+${extendHours} ساعة)`,
         details: extendReason,
         type: 'sla' as const,
-      },
+ },
     ];
 
     onUpdateIssue(extendTicket.id, {
@@ -257,12 +257,12 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
       slaExtendedHours: (extendTicket.slaExtendedHours || 0) + extendHours,
       slaExtensionReason: extendReason,
       timeline: newTimeline,
-    });
+ });
 
     setExtendTicket(null);
     setSaveSuccessMessage(`تم تمديد مهلة التذكرة #${extendTicket.id} بنجاح!`);
     setTimeout(() => setSaveSuccessMessage(''), 4000);
-  };
+ };
 
   // Handle manual toggle pause on ticket
   const handleTogglePauseTicket = (issue: Issue) => {
@@ -283,11 +283,11 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
           title: !isCurrentlyPaused ? 'تجميد عداد المهلة (SLA Paused)' : 'استئناف عداد المهلة (SLA Resumed)',
           details: !isCurrentlyPaused ? 'تم إيقاف احتساب الوقت مؤقتاً للتنسيق' : 'تم استئناف احتساب الوقت رسمياً',
           type: 'sla' as const,
-        },
+ },
       ],
-    };
+ };
     onUpdateIssue(issue.id, updates);
-  };
+ };
 
   // Simulator calculated output
   const simSelectedCat = categories.find((c) => c.id === simCatId) || categories[0];
@@ -302,7 +302,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
           workStartHour: localSettings.workStartHour,
           workEndHour: localSettings.workEndHour,
           workDays: localSettings.workDays,
-        }
+ }
       : undefined
   );
   const simWarningDate = new Date(
@@ -324,10 +324,10 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
 
         return [
           i.id,
-          `"${i.client}"`,
+ `"${i.client}"`,
           i.type,
           i.priority,
-          `"${i.owner}"`,
+ `"${i.owner}"`,
           i.isExternalOwner ? 'طرف خارجي' : 'داخلي',
           i.externalOwnerDetails?.externalTicketId || '-',
           i.createdAt,
@@ -335,7 +335,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
           i.status,
           slaLabel,
         ];
-      }),
+ }),
     ];
 
     const csvContent = '\uFEFF' + rows.map((e) => e.join(',')).join('\n');
@@ -347,7 +347,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
+ };
 
   return (
     <div className="space-y-6 pb-16 animate-fadeIn">
@@ -415,17 +415,17 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
             onClick={() => {
               setActiveTab('queue');
               setQueueFilter('breached');
-            }}
+ }}
             className="bg-white/5 hover:bg-rose-950/30 backdrop-blur-md p-3.5 rounded-2xl border border-rose-500/30 text-right cursor-pointer transition group"
           >
             <div className="flex items-center justify-between text-xs text-rose-300 mb-1">
               <span>تجاوزت المهلة</span>
-              <Flame className="w-3.5 h-3.5 text-rose-400 animate-bounce" />
+              <Flame className="w-3.5 h-3.5 text-rose-400" />
             </div>
             <div className="text-2xl font-black text-rose-400 font-mono">
               {stats.breachedCount}
             </div>
-            <span className="text-[10px] text-rose-300 group-hover:underline">عرض المتأخرات 🔴</span>
+            <span className="text-[10px] text-rose-300 group-hover:underline">عرض المتأخرات</span>
           </div>
 
           {/* At-Risk */}
@@ -433,7 +433,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
             onClick={() => {
               setActiveTab('queue');
               setQueueFilter('at-risk');
-            }}
+ }}
             className="bg-white/5 hover:bg-amber-950/30 backdrop-blur-md p-3.5 rounded-2xl border border-amber-500/30 text-right cursor-pointer transition group"
           >
             <div className="flex items-center justify-between text-xs text-amber-300 mb-1">
@@ -443,7 +443,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
             <div className="text-2xl font-black text-amber-400 font-mono">
               {stats.atRiskCount}
             </div>
-            <span className="text-[10px] text-amber-300 group-hover:underline">أقل من ساعتين 🟡</span>
+            <span className="text-[10px] text-amber-300 group-hover:underline">أقل من ساعتين</span>
           </div>
 
           {/* Paused on External */}
@@ -451,7 +451,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
             onClick={() => {
               setActiveTab('queue');
               setQueueFilter('paused');
-            }}
+ }}
             className="bg-white/5 hover:bg-purple-950/30 backdrop-blur-md p-3.5 rounded-2xl border border-purple-500/30 text-right cursor-pointer transition group"
           >
             <div className="flex items-center justify-between text-xs text-purple-300 mb-1">
@@ -469,7 +469,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
             onClick={() => {
               setActiveTab('queue');
               setQueueFilter('on-track');
-            }}
+ }}
             className="bg-white/5 hover:bg-emerald-950/30 backdrop-blur-md p-3.5 rounded-2xl border border-emerald-500/30 text-right cursor-pointer transition group"
           >
             <div className="flex items-center justify-between text-xs text-emerald-300 mb-1">
@@ -479,7 +479,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
             <div className="text-2xl font-black text-emerald-400 font-mono">
               {stats.onTrackCount}
             </div>
-            <span className="text-[10px] text-emerald-300 group-hover:underline">سير عمل نظامي 🟢</span>
+            <span className="text-[10px] text-emerald-300 group-hover:underline">سير عمل نظامي</span>
           </div>
 
           {/* Active Total */}
@@ -487,7 +487,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
             onClick={() => {
               setActiveTab('queue');
               setQueueFilter('all');
-            }}
+ }}
             className="bg-white/5 hover:bg-indigo-950/30 backdrop-blur-md p-3.5 rounded-2xl border border-white/10 text-right cursor-pointer transition group"
           >
             <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
@@ -529,12 +529,12 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
               activeTab === 'queue'
                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-            }`}
+ }`}
           >
             <AlertTriangle className="w-4 h-4" />
             <span>طابور المتابعة والتدخل السريع</span>
             {stats.breachedCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-rose-500 text-white font-black animate-pulse">
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-rose-500 text-white font-black">
                 {stats.breachedCount}
               </span>
             )}
@@ -547,7 +547,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
               activeTab === 'matrix'
                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-            }`}
+ }`}
           >
             <Layers className="w-4 h-4" />
             <span>مصفوفة مهل الأقسام (SLA Matrix)</span>
@@ -560,7 +560,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
               activeTab === 'rules'
                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-            }`}
+ }`}
           >
             <Sliders className="w-4 h-4" />
             <span>سياسات العمل وقواعد الأتمتة (كل الأوبشن)</span>
@@ -573,7 +573,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
               activeTab === 'simulator'
                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-            }`}
+ }`}
           >
             <Zap className="w-4 h-4" />
             <span>حاسبة ومحاكي المهل</span>
@@ -586,7 +586,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
               activeTab === 'reports'
                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-            }`}
+ }`}
           >
             <TrendingUp className="w-4 h-4" />
             <span>تحليلات الالتزام والتقارير</span>
@@ -619,7 +619,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                 queueFilter === 'all'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+ }`}
             >
               الكل ({stats.activeTotal})
             </button>
@@ -630,7 +630,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                 queueFilter === 'breached'
                   ? 'bg-rose-500 text-white shadow-xs'
                   : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-              }`}
+ }`}
             >
               <Flame className="w-3.5 h-3.5" />
               <span>متأخرة تجاوزت المهلة ({stats.breachedCount})</span>
@@ -642,7 +642,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                 queueFilter === 'at-risk'
                   ? 'bg-amber-500 text-white shadow-xs'
                   : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-              }`}
+ }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>مهددة بالانتهاء ({stats.atRiskCount})</span>
@@ -654,7 +654,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                 queueFilter === 'paused'
                   ? 'bg-purple-600 text-white shadow-xs'
                   : 'text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40'
-              }`}
+ }`}
             >
               <Pause className="w-3.5 h-3.5" />
               <span>مجمّدة مع طرف خارجي ({stats.pausedCount})</span>
@@ -666,7 +666,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                 queueFilter === 'on-track'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-              }`}
+ }`}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>ضمن المهلة ({stats.onTrackCount})</span>
@@ -708,7 +708,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                           key={item.id}
                           className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition ${
                             isBreached ? 'bg-rose-50/30 dark:bg-rose-950/15' : ''
-                          }`}
+ }`}
                         >
                           {/* Ticket & Client */}
                           <td className="p-3.5">
@@ -749,7 +749,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                                 </div>
                                 {item.externalOwnerDetails?.company && (
                                   <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                    🏢 {item.externalOwnerDetails.company}
+{item.externalOwnerDetails.company}
                                   </div>
                                 )}
                                 {item.externalOwnerDetails?.externalTicketId && (
@@ -791,7 +791,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                                 <span>{remaining.text}</span>
                               </div>
                             ) : isBreached ? (
-                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-100 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-300 font-bold text-[11px] animate-pulse">
+                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-100 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-300 font-bold text-[11px]">
                                 <Flame className="w-3.5 h-3.5 text-rose-600" />
                                 <span>{remaining.text}</span>
                               </div>
@@ -839,7 +839,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                                   item.slaPaused
                                     ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300'
                                     : 'bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/60 dark:hover:bg-purple-900 text-purple-700 dark:text-purple-300'
-                                }`}
+ }`}
                                 title={item.slaPaused ? 'استئناف تشغيل عداد الـ SLA' : 'تجميد عداد الـ SLA مؤقتاً'}
                               >
                                 {item.slaPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
@@ -848,7 +848,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                           </td>
                         </tr>
                       );
-                    })
+ })
                   )}
                 </tbody>
               </table>
@@ -878,7 +878,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                 onClick={() => handleApplyPreset('enterprise')}
                 className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
               >
-                <span>⚡ باقة الدعم الفائق (2س / 6س / 12س / 24س)</span>
+                <span>باقة الدعم الفائق (2س / 6س / 12س / 24س)</span>
               </button>
 
               <button
@@ -886,7 +886,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                 onClick={() => handleApplyPreset('standard')}
                 className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
               >
-                <span>🏢 باقة الأعمال القياسية (4س / 12س / 24س / 48س)</span>
+                <span>باقة الأعمال القياسية (4س / 12س / 24س / 48س)</span>
               </button>
 
               <button
@@ -894,7 +894,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                 onClick={() => handleApplyPreset('relaxed')}
                 className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
               >
-                <span>🌿 باقة الدعم الممتد (8س / 24س / 48س / 72س)</span>
+                <span>باقة الدعم الممتد (8س / 24س / 48س / 72س)</span>
               </button>
             </div>
           </div>
@@ -1070,7 +1070,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                         </td>
                       </tr>
                     );
-                  })}
+ })}
                 </tbody>
               </table>
             </div>
@@ -1176,17 +1176,17 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                                 ? localSettings.workDays.filter((x) => x !== d.day)
                                 : [...localSettings.workDays, d.day];
                               setLocalSettings({ ...localSettings, workDays: nextDays });
-                            }}
+ }}
                             className={`py-1.5 px-2 rounded-xl font-bold border transition text-[11px] ${
                               isSelected
                                 ? 'bg-indigo-600 text-white border-indigo-600'
                                 : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500'
-                            }`}
+ }`}
                           >
                             {d.label}
                           </button>
                         );
-                      })}
+ })}
                     </div>
                   </div>
                 </div>
@@ -1278,7 +1278,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                         localSettings.warningThresholdMinutes === opt.minutes
                           ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
                           : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
-                      }`}
+ }`}
                     >
                       {opt.label}
                     </button>
@@ -1512,7 +1512,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                               : catRate >= 75
                               ? 'text-amber-600 dark:text-amber-400'
                               : 'text-rose-600 dark:text-rose-400'
-                          }`}
+ }`}
                         >
                           {catRate}%
                         </span>
@@ -1520,14 +1520,14 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                           <div
                             className={`h-full rounded-full ${
                               catRate >= 90 ? 'bg-emerald-500' : catRate >= 75 ? 'bg-amber-500' : 'bg-rose-500'
-                            }`}
+ }`}
                             style={{ width: `${catRate}%` }}
                           />
                         </div>
                       </div>
                     </div>
                   );
-                })}
+ })}
               </div>
             </div>
           </div>
@@ -1569,7 +1569,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                         extendHours === h
                           ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
                           : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
+ }`}
                     >
                       +{h} ساعات
                     </button>

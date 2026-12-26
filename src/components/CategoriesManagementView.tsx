@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { showToast } from '../utils/toast';
 import {
   FolderTree,
   Plus,
@@ -86,7 +87,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
     High: 12,
     Medium: 24,
     Low: 48,
-  });
+ });
 
   // Modal Form State
   const [formName, setFormName] = useState('');
@@ -106,7 +107,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
     High: 12,
     Medium: 24,
     Low: 48,
-  });
+ });
 
   // Quick Add Supervisor Modal State
   const [showQuickAddUserModal, setShowQuickAddUserModal] = useState(false);
@@ -125,7 +126,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
     categories.forEach((c) => teams.add(c.assignedTeam));
     users.forEach((u) => teams.add(u.department));
     return Array.from(teams).filter(Boolean);
-  }, [categories, users]);
+ }, [categories, users]);
 
   // Statistics per Category
   const categoryStats = useMemo(() => {
@@ -136,15 +137,15 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
       const breachedCount = catIssues.filter((i) => {
         if (i.status === 'Resolved' || i.status === 'Closed') return false;
         return new Date() > new Date(i.dueDate);
-      }).length;
+ }).length;
       stats[cat.id] = {
         total: catIssues.length,
         open: openCount,
         breached: breachedCount,
-      };
-    });
+ };
+ });
     return stats;
-  }, [categories, issues]);
+ }, [categories, issues]);
 
   // Filtered Categories
   const filteredCategories = useMemo(() => {
@@ -165,8 +166,8 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
           : !isActive;
 
       return matchesSearch && matchesStatus;
-    });
-  }, [categories, searchQuery, filterStatus]);
+ });
+ }, [categories, searchQuery, filterStatus]);
 
   // Checkbox Handlers
   const isAllSelected =
@@ -177,19 +178,19 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
     if (isAllSelected) {
       // Deselect filtered
       setSelectedIds((prev) => prev.filter((id) => !filteredCategories.some((c) => c.id === id)));
-    } else {
+ } else {
       // Select all filtered
       const newIds = new Set(selectedIds);
       filteredCategories.forEach((cat) => newIds.add(cat.id));
       setSelectedIds(Array.from(newIds));
-    }
-  };
+ }
+ };
 
   const handleToggleSelect = (catId: string) => {
     setSelectedIds((prev) =>
       prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId]
     );
-  };
+ };
 
   // Open Add Modal
   const handleOpenAddModal = () => {
@@ -211,9 +212,9 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
       High: 12,
       Medium: 24,
       Low: 48,
-    });
+ });
     setShowModal(true);
-  };
+ };
 
   // Open Edit Modal for Single Category
   const handleOpenEditModal = (cat: CategoryRule) => {
@@ -236,17 +237,17 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
       High: cat.slaHours.High || 12,
       Medium: cat.slaHours.Medium || 24,
       Low: cat.slaHours.Low || 48,
-    });
+ });
     setShowModal(true);
-  };
+ };
 
   // Quick Add Supervisor to System
   const handleSaveQuickUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickUserName.trim()) {
-      alert('يرجى كتابة اسم المشرف أو الموظف!');
+      showToast('يرجى كتابة اسم المشرف أو الموظف!', 'warning');
       return;
-    }
+ }
     const cleanName = quickUserName.trim();
     const newUser: Omit<AppUser, 'id'> = {
       name: cleanName,
@@ -256,17 +257,17 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
       department: quickUserDept.trim() || formTeam || 'الدعم والعمليات',
       avatar: cleanName.charAt(0).toUpperCase(),
       permissions: ['view_tickets', 'create_tickets', 'edit_tickets', 'close_tickets'],
-    };
+ };
     if (onAddUser) {
       onAddUser(newUser);
-    }
+ }
     setFormOwner(cleanName);
     setIsCustomOwner(false);
     setShowQuickAddUserModal(false);
     setQuickUserName('');
     setQuickUserEmail('');
     setQuickUserDept('');
-  };
+ };
 
   // Keyword Management in Modal
   const handleAddKeyword = () => {
@@ -274,21 +275,21 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
     if (!trimmed) return;
     if (!formKeywords.includes(trimmed)) {
       setFormKeywords([...formKeywords, trimmed]);
-    }
+ }
     setKeywordInput('');
-  };
+ };
 
   const handleRemoveKeyword = (tagToRemove: string) => {
     setFormKeywords(formKeywords.filter((k) => k !== tagToRemove));
-  };
+ };
 
   // Save Modal (Add or Update)
   const handleSaveModal = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim() || !formTeam.trim() || !formOwner.trim()) {
-      alert('يرجى ملء الحقول الأساسية: اسم القسم، فريق التوجيه، والمشرف الافتراضي');
+      showToast('يرجى ملء الحقول الأساسية: اسم القسم، فريق التوجيه، والمشرف الافتراضي', 'warning');
       return;
-    }
+ }
 
     const payload = {
       name: formName.trim(),
@@ -302,19 +303,19 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
       escalationEmail: formEscalationEmail.trim(),
       businessHoursOnly: formBusinessHoursOnly,
       slaHours: formSla,
-    };
+ };
 
     if (editingCat) {
       onUpdateCategory({
         ...payload,
         id: editingCat.id,
-      });
-    } else {
+ });
+ } else {
       onAddCategory(payload);
-    }
+ }
 
     setShowModal(false);
-  };
+ };
 
   // Single Category Delete
   const handleConfirmSingleDelete = () => {
@@ -322,7 +323,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
     onDeleteCategory(itemToDelete.id);
     setSelectedIds((prev) => prev.filter((id) => id !== itemToDelete.id));
     setItemToDelete(null);
-  };
+ };
 
   // Bulk Delete
   const handleConfirmBulkDelete = () => {
@@ -330,34 +331,34 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
     onBulkDeleteCategories(selectedIds);
     setSelectedIds([]);
     setShowBulkDeleteConfirm(false);
-  };
+ };
 
   // Bulk Status Toggle
   const handleBulkStatusChange = (active: boolean) => {
     if (selectedIds.length === 0) return;
     if (onBulkToggleActive) {
       onBulkToggleActive(selectedIds, active);
-    } else {
+ } else {
       selectedIds.forEach((id) => {
         const cat = categories.find((c) => c.id === id);
         if (cat) {
           onUpdateCategory({ ...cat, active });
-        }
-      });
-    }
-  };
+ }
+ });
+ }
+ };
 
   // Quick SLA Tweak
   const handleOpenQuickSla = (cat: CategoryRule) => {
     setQuickSlaCat(cat);
     setQuickSlaValues({ ...cat.slaHours });
-  };
+ };
 
   const handleSaveQuickSla = () => {
     if (!quickSlaCat) return;
     onUpdateSlaRules(quickSlaCat.id, quickSlaValues);
     setQuickSlaCat(null);
-  };
+ };
 
   // Export Categories JSON
   const handleExportJson = () => {
@@ -366,18 +367,18 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
     );
     const blob = new Blob([JSON.stringify(exportData, null, 2)], {
       type: 'application/json',
-    });
+ });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `departments-routing-sla-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  };
+ };
 
   const getColorMeta = (colorName?: string) => {
     return COLOR_OPTIONS.find((c) => c.id === colorName) || COLOR_OPTIONS[0];
-  };
+ };
 
   return (
     <div className="space-y-6">
@@ -467,7 +468,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                   filterStatus === 'all'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
               >
                 الكل ({categories.length})
               </button>
@@ -477,7 +478,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                   filterStatus === 'active'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
               >
                 النشطة ({categories.filter((c) => c.active !== false).length})
               </button>
@@ -487,7 +488,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                   filterStatus === 'inactive'
                     ? 'bg-slate-700 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
               >
                 المعطلة ({categories.filter((c) => c.active === false).length})
               </button>
@@ -614,7 +615,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                           : !isActive
                           ? 'bg-slate-50/40 dark:bg-slate-900/30 opacity-75 hover:opacity-100'
                           : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
-                      }`}
+ }`}
                     >
                       {/* Checkbox */}
                       <td className="py-3.5 px-4 text-center">
@@ -767,7 +768,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                             {stats.open} <span className="text-[10px] text-slate-400 font-normal">/ {stats.total}</span>
                           </span>
                           {stats.breached > 0 && (
-                            <span className="bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 text-[10px] px-1.5 py-0.2 rounded-full font-extrabold flex items-center gap-0.5 mt-0.5 animate-pulse">
+                            <span className="bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 text-[10px] px-1.5 py-0.2 rounded-full font-extrabold flex items-center gap-0.5 mt-0.5">
                               <span>{stats.breached} متأخرة</span>
                             </span>
                           )}
@@ -780,19 +781,19 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                           onClick={() => {
                             if (onToggleCategoryActive) {
                               onToggleCategoryActive(cat.id, !isActive);
-                            } else {
+ } else {
                               onUpdateCategory({ ...cat, active: !isActive });
-                            }
-                          }}
+ }
+ }}
                           className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                             isActive ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'
-                          }`}
+ }`}
                           title={isActive ? 'القسم نشط (انقر للتعطيل)' : 'القسم معطل (انقر للتفعيل)'}
                         >
                           <span
                             className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
                               isActive ? '-translate-x-4' : 'translate-x-0'
-                            }`}
+ }`}
                           />
                         </button>
                       </td>
@@ -815,12 +816,12 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                               categories.length <= 1
                                 ? 'opacity-30 cursor-not-allowed text-slate-400'
                                 : 'bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-700 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400'
-                            }`}
+ }`}
                             title={
                               categories.length <= 1
                                 ? 'لا يمكن حذف القسم الوحيد المتبقي'
                                 : 'حذف هذا القسم'
-                            }
+ }
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -828,7 +829,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                       </td>
                     </tr>
                   );
-                })
+ })
               )}
             </tbody>
           </table>
@@ -900,7 +901,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                           onClick={() => setFormColor(c.id)}
                           className={`w-6 h-6 rounded-full transition-transform ${c.bg} ${
                             formColor === c.id ? 'ring-2 ring-indigo-500 ring-offset-2 scale-110' : 'opacity-70 hover:opacity-100'
-                          }`}
+ }`}
                           title={c.label}
                         />
                       ))}
@@ -963,7 +964,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                           onClick={() => setIsCustomOwner(!isCustomOwner)}
                           className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline font-bold"
                         >
-                          {isCustomOwner ? '📋 اختيار من المسجلين' : '✏️ إدخال يدوي مخصص'}
+                          {isCustomOwner ? 'اختيار من المسجلين' : 'إدخال يدوي مخصص'}
                         </button>
                         {onAddUser && (
                           <button
@@ -999,10 +1000,10 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                         onChange={(e) => {
                           if (e.target.value === '__add_new_user__') {
                             setShowQuickAddUserModal(true);
-                          } else {
+ } else {
                             setFormOwner(e.target.value);
-                          }
-                        }}
+ }
+ }}
                         className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                       >
                         {formOwner && !users.some((u) => u.name === formOwner) && (
@@ -1016,7 +1017,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                           </option>
                         ))}
                         {onAddUser && (
-                          <option value="__add_new_user__">➕ إضافة مشرف/موظف جديد إلى النظام...</option>
+                          <option value="__add_new_user__">إضافة مشرف/موظف جديد إلى النظام...</option>
                         )}
                       </select>
                     )}
@@ -1029,7 +1030,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                           onClick={() => {
                             setShowModal(false);
                             onNavigateToUsersTab();
-                          }}
+ }}
                           className="text-indigo-600 dark:text-indigo-400 hover:underline font-semibold flex items-center gap-0.5"
                         >
                           <span>إدارة المستخدمين والصلاحيات</span>
@@ -1087,8 +1088,8 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           handleAddKeyword();
-                        }
-                      }}
+ }
+ }}
                       placeholder="أدخل كلمة ثم اضغط Enter (مثال: اختراق، سيرفر، فاتورة)..."
                       className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                     />
@@ -1149,7 +1150,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-2xl">
                     <span className="text-rose-600 dark:text-rose-400 font-black text-xs block mb-1">
-                      🔴 أولوية حرجة
+أولوية حرجة
                     </span>
                     <div className="flex items-center gap-1">
                       <input
@@ -1160,7 +1161,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                         value={formSla.Critical}
                         onChange={(e) =>
                           setFormSla({ ...formSla, Critical: Math.max(1, parseInt(e.target.value) || 1) })
-                        }
+ }
                         className="w-full bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 rounded-lg px-2 py-1 text-center font-mono font-bold text-slate-900 dark:text-white"
                       />
                       <span className="text-[10px] text-slate-500">ساعة</span>
@@ -1169,7 +1170,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
 
                   <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-2xl">
                     <span className="text-amber-600 dark:text-amber-400 font-black text-xs block mb-1">
-                      🟠 أولوية عالية
+أولوية عالية
                     </span>
                     <div className="flex items-center gap-1">
                       <input
@@ -1180,7 +1181,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                         value={formSla.High}
                         onChange={(e) =>
                           setFormSla({ ...formSla, High: Math.max(1, parseInt(e.target.value) || 1) })
-                        }
+ }
                         className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 rounded-lg px-2 py-1 text-center font-mono font-bold text-slate-900 dark:text-white"
                       />
                       <span className="text-[10px] text-slate-500">ساعة</span>
@@ -1189,7 +1190,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
 
                   <div className="p-3 bg-yellow-50 dark:bg-yellow-950/30 border border-yellow-200 dark:border-yellow-900 rounded-2xl">
                     <span className="text-yellow-600 dark:text-yellow-400 font-black text-xs block mb-1">
-                      🟡 أولوية متوسطة
+أولوية متوسطة
                     </span>
                     <div className="flex items-center gap-1">
                       <input
@@ -1200,7 +1201,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                         value={formSla.Medium}
                         onChange={(e) =>
                           setFormSla({ ...formSla, Medium: Math.max(1, parseInt(e.target.value) || 1) })
-                        }
+ }
                         className="w-full bg-white dark:bg-slate-900 border border-yellow-300 dark:border-yellow-800 rounded-lg px-2 py-1 text-center font-mono font-bold text-slate-900 dark:text-white"
                       />
                       <span className="text-[10px] text-slate-500">ساعة</span>
@@ -1209,7 +1210,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
 
                   <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 rounded-2xl">
                     <span className="text-emerald-600 dark:text-emerald-400 font-black text-xs block mb-1">
-                      🟢 أولوية منخفضة
+أولوية منخفضة
                     </span>
                     <div className="flex items-center gap-1">
                       <input
@@ -1220,7 +1221,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                         value={formSla.Low}
                         onChange={(e) =>
                           setFormSla({ ...formSla, Low: Math.max(1, parseInt(e.target.value) || 1) })
-                        }
+ }
                         className="w-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 rounded-lg px-2 py-1 text-center font-mono font-bold text-slate-900 dark:text-white"
                       />
                       <span className="text-[10px] text-slate-500">ساعة</span>
@@ -1388,7 +1389,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                   value={quickSlaValues.Critical}
                   onChange={(e) =>
                     setQuickSlaValues({ ...quickSlaValues, Critical: Math.max(1, parseInt(e.target.value) || 1) })
-                  }
+ }
                   className="w-full bg-white dark:bg-slate-900 border border-rose-300 rounded px-2 py-1 font-mono font-bold text-slate-900 dark:text-white"
                 />
               </div>
@@ -1401,7 +1402,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                   value={quickSlaValues.High}
                   onChange={(e) =>
                     setQuickSlaValues({ ...quickSlaValues, High: Math.max(1, parseInt(e.target.value) || 1) })
-                  }
+ }
                   className="w-full bg-white dark:bg-slate-900 border border-amber-300 rounded px-2 py-1 font-mono font-bold text-slate-900 dark:text-white"
                 />
               </div>
@@ -1414,7 +1415,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                   value={quickSlaValues.Medium}
                   onChange={(e) =>
                     setQuickSlaValues({ ...quickSlaValues, Medium: Math.max(1, parseInt(e.target.value) || 1) })
-                  }
+ }
                   className="w-full bg-white dark:bg-slate-900 border border-yellow-300 rounded px-2 py-1 font-mono font-bold text-slate-900 dark:text-white"
                 />
               </div>
@@ -1427,7 +1428,7 @@ export const CategoriesManagementView: React.FC<CategoriesManagementViewProps> =
                   value={quickSlaValues.Low}
                   onChange={(e) =>
                     setQuickSlaValues({ ...quickSlaValues, Low: Math.max(1, parseInt(e.target.value) || 1) })
-                  }
+ }
                   className="w-full bg-white dark:bg-slate-900 border border-emerald-300 rounded px-2 py-1 font-mono font-bold text-slate-900 dark:text-white"
                 />
               </div>

@@ -34,10 +34,10 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
 
       const savedTodos = localStorage.getItem(STORAGE_TODOS_KEY);
       setTodos(savedTodos ? JSON.parse(savedTodos) : []);
-    } catch (e) {
+ } catch (e) {
       console.error('Failed to load scratchpad data', e);
-    }
-  }, [currentUser.id]);
+ }
+ }, [currentUser.id]);
 
   // Save notes to localStorage with simple debounce/saving status
   const handleNotesChange = (val: string) => {
@@ -46,8 +46,8 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
     try {
       localStorage.setItem(STORAGE_NOTES_KEY, val);
       setTimeout(() => setSaveStatus('saved'), 500);
-    } catch {}
-  };
+ } catch {}
+ };
 
   // Add new todo
   const handleAddTodo = (e: React.FormEvent) => {
@@ -57,14 +57,14 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
       id: `todo-${Date.now()}`,
       text: newTodoText.trim(),
       completed: false,
-    };
+ };
     const updated = [newItem, ...todos];
     setTodos(updated);
     setNewTodoText('');
     try {
       localStorage.setItem(STORAGE_TODOS_KEY, JSON.stringify(updated));
-    } catch {}
-  };
+ } catch {}
+ };
 
   // Toggle todo completion
   const handleToggleTodo = (id: string) => {
@@ -72,8 +72,8 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
     setTodos(updated);
     try {
       localStorage.setItem(STORAGE_TODOS_KEY, JSON.stringify(updated));
-    } catch {}
-  };
+ } catch {}
+ };
 
   // Delete todo
   const handleDeleteTodo = (id: string) => {
@@ -81,8 +81,8 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
     setTodos(updated);
     try {
       localStorage.setItem(STORAGE_TODOS_KEY, JSON.stringify(updated));
-    } catch {}
-  };
+ } catch {}
+ };
 
   // Calculate completion percentage
   const completedCount = todos.filter(t => t.completed).length;
@@ -101,7 +101,7 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
           accentBg: 'bg-purple-600 hover:bg-purple-500',
           progressBar: 'bg-purple-600',
           headerBg: 'bg-purple-600/10 text-purple-900 dark:text-purple-300 border-purple-200/40',
-        };
+ };
       case 'cyberpunk':
         return {
           btnBg: 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/30 text-white',
@@ -111,7 +111,7 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
           accentBg: 'bg-rose-600 hover:bg-rose-500',
           progressBar: 'bg-rose-600',
           headerBg: 'bg-rose-600/10 text-rose-900 dark:text-rose-300 border-rose-200/40',
-        };
+ };
       case 'ocean':
         return {
           btnBg: 'bg-sky-500 hover:bg-sky-400 shadow-sky-500/30 text-white',
@@ -121,7 +121,7 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
           accentBg: 'bg-sky-500 hover:bg-sky-400',
           progressBar: 'bg-sky-500',
           headerBg: 'bg-sky-500/10 text-sky-900 dark:text-sky-300 border-sky-200/40',
-        };
+ };
       case 'standard':
       default:
         return {
@@ -132,9 +132,9 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
           accentBg: 'bg-indigo-600 hover:bg-indigo-500',
           progressBar: 'bg-indigo-600',
           headerBg: 'bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-300 border-indigo-200/50',
-        };
-    }
-  };
+ };
+ }
+ };
 
   const style = getSkinStyles();
 
@@ -146,9 +146,9 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
         className={`fixed bottom-24 right-6 z-40 p-3.5 rounded-full shadow-lg hover:scale-110 active:scale-95 transition-all duration-300 flex items-center justify-center cursor-pointer ${style.btnBg}`}
         title="حافظة الملاحظات والمهام السريعة للموظف 📝"
       >
-        <FileText className="w-5 h-5 animate-pulse" />
+        <FileText className="w-5 h-5" />
         {totalCount > 0 && completedCount < totalCount && (
-          <span className="absolute -top-1 -right-1 bg-rose-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center animate-bounce">
+          <span className="absolute -top-1 -right-1 bg-rose-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center">
             {totalCount - completedCount}
           </span>
         )}
@@ -183,7 +183,7 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
                 <Edit3 className="w-3 h-3 text-slate-400" />
                 <span>المسودة السريعة (ملاحظات العمل):</span>
               </span>
-              <span className={`transition-all duration-300 ${saveStatus === 'saving' ? 'text-amber-500 animate-pulse' : 'text-emerald-500'}`}>
+              <span className={`transition-all duration-300 ${saveStatus === 'saving' ? 'text-amber-500' : 'text-emerald-500'}`}>
                 {saveStatus === 'saving' ? 'جاري الحفظ...' : '✓ تم الحفظ'}
               </span>
             </div>
@@ -264,7 +264,7 @@ export const AgentScratchpad: React.FC<AgentScratchpadProps> = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         handleDeleteTodo(todo.id);
-                      }}
+ }}
                       className="p-1 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition opacity-0 group-hover:opacity-100 focus:opacity-100"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

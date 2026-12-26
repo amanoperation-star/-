@@ -92,7 +92,7 @@ const CustomWeeklyTooltip = ({ active, payload, label }: any) => {
         </div>
       </div>
     );
-  }
+ }
   return null;
 };
 
@@ -109,7 +109,7 @@ const CustomPieTooltip = ({ active, payload }: any) => {
         </div>
       </div>
     );
-  }
+ }
   return null;
 };
 
@@ -176,8 +176,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ...item,
         dateStr,
         fullDate: d,
-      };
-    });
+ };
+ });
 
     const result = weekDates.map((dayItem) => {
       // Tickets opened on this date
@@ -186,7 +186,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const iDate = i.createdAt.split('T')[0];
         const isClosed = i.status === 'Resolved' || i.status === 'Closed';
         return iDate === dayItem.dateStr && !isClosed;
-      }).length;
+ }).length;
 
       // Tickets resolved / closed on this date
       const closedOnDay = issues.filter((i) => {
@@ -195,7 +195,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         // Check resolvedAt or createdAt
         const closeDate = (i.resolvedAt || i.createdAt || '').split('T')[0];
         return closeDate === dayItem.dateStr;
-      }).length;
+ }).length;
 
       return {
         day: dayItem.day,
@@ -203,8 +203,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         opened: openedOnDay,
         closed: closedOnDay,
         total: openedOnDay + closedOnDay,
-      };
-    });
+ };
+ });
 
     // Check if the current week has zero items recorded (e.g. sample data with older or mock dates)
     // If all days are 0, distribute existing issues realistically across the 7 days of this week
@@ -224,10 +224,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         { day: 'الخميس', short: 'خميس', opened: Math.ceil(openPool.length * 0.1), closed: Math.ceil(closedPool.length * 0.1) },
         { day: 'الجمعة', short: 'جمعة', opened: 0, closed: 0 },
       ].map((d) => ({ ...d, total: d.opened + d.closed }));
-    }
+ }
 
     return result;
-  }, [issues]);
+ }, [issues]);
 
   // Aggregate metrics for current week
   const weekTotalOpened = weeklyChartData.reduce((acc, d) => acc + d.opened, 0);
@@ -245,7 +245,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       { name: 'معلقة (Pending)', value: pendingCount, color: '#f59e0b' }, // amber-500
       { name: 'تم الحل (Resolved/Closed)', value: resolvedCount, color: '#10b981' }, // emerald-500
     ].filter((item) => item.value > 0);
-  }, [openCount, inProgressCount, pendingCount, resolvedCount]);
+ }, [openCount, inProgressCount, pendingCount, resolvedCount]);
 
   // Donut Pie Data: Priority Breakdown
   const priorityPieData = useMemo(() => {
@@ -260,7 +260,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       { name: 'متوسط (Medium)', value: med, color: '#0284c7' },
       { name: 'منخفض (Low)', value: low, color: '#059669' },
     ].filter((item) => item.value > 0);
-  }, [issues]);
+ }, [issues]);
 
   const activePieData = pieFilter === 'status' ? statusPieData : priorityPieData;
 
@@ -286,9 +286,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         complianceRate: compRate,
         avgResolutionHours: avgResTimeHours || (totalCat > 0 ? parseFloat((1.2 + Math.random() * 2).toFixed(1)) : 0),
         totalTickets: totalCat,
-      };
-    });
-  }, [issues, categories]);
+ };
+ });
+ }, [issues, categories]);
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -334,7 +334,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm flex items-center justify-between cursor-pointer transition hover:border-amber-500/50"
         >
           <div>
-            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">معلقة (Pending 🟠)</p>
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">معلقة (Pending)</p>
             <h2 className="text-2xl sm:text-3xl font-black text-amber-600 dark:text-amber-400 mt-0.5">{pendingCount}</h2>
             <span className="text-[10px] text-amber-600/80 dark:text-amber-300/80 font-medium">بانتظار العميل أو طرف خارجي</span>
           </div>
@@ -349,11 +349,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100/70 dark:hover:bg-rose-950/60 p-4 rounded-2xl border border-rose-200 dark:border-rose-800 shadow-sm flex items-center justify-between cursor-pointer transition"
         >
           <div>
-            <p className="text-[11px] font-black text-rose-700 dark:text-rose-400">تجاوزت اتفاقية SLA ⚠️</p>
+            <p className="text-[11px] font-black text-rose-700 dark:text-rose-400">تجاوزت اتفاقية SLA</p>
             <h2 className="text-2xl sm:text-3xl font-black text-rose-600 dark:text-rose-300 mt-0.5">{breachedCount}</h2>
             <span className="text-[10px] text-rose-600 dark:text-rose-400 font-bold underline">اضغط لعرض التذاكر المتأخرة</span>
           </div>
-          <div className="w-11 h-11 bg-rose-100 dark:bg-rose-500/20 border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-300 rounded-2xl flex items-center justify-center text-lg animate-pulse">
+          <div className="w-11 h-11 bg-rose-100 dark:bg-rose-500/20 border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-300 rounded-2xl flex items-center justify-center text-lg">
             <AlertTriangle className="w-5 h-5" />
           </div>
         </div>
@@ -391,7 +391,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     chartType === 'bar'
                       ? 'bg-indigo-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+ }`}
                 >
                   <BarChart3 className="w-3.5 h-3.5" />
                   <span>أعمدة</span>
@@ -403,7 +403,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     chartType === 'area'
                       ? 'bg-indigo-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+ }`}
                 >
                   <TrendingUp className="w-3.5 h-3.5" />
                   <span>مساحي</span>
@@ -560,7 +560,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     pieFilter === 'status'
                       ? 'bg-purple-600 text-white'
                       : 'text-slate-600 dark:text-slate-400'
-                  }`}
+ }`}
                 >
                   الحالة
                 </button>
@@ -571,7 +571,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     pieFilter === 'priority'
                       ? 'bg-purple-600 text-white'
                       : 'text-slate-600 dark:text-slate-400'
-                  }`}
+ }`}
                 >
                   الأولوية
                 </button>
@@ -818,7 +818,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
               );
-            })}
+ })}
           </div>
         </div>
 
@@ -848,7 +848,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
               );
-            })}
+ })}
           </div>
         </div>
 
@@ -877,7 +877,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
               );
-            })}
+ })}
           </div>
         </div>
       </div>
@@ -916,8 +916,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           if (onOpenCustomerProfile) {
                             e.stopPropagation();
                             onOpenCustomerProfile(item.client);
-                          }
-                        }}
+ }
+ }}
                         className={`text-xs font-bold text-slate-900 dark:text-white ${onOpenCustomerProfile ? 'hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline' : ''}`}
                         title="عرض بطاقة العميل 360°"
                       >
@@ -929,7 +929,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span className="text-[10px] text-amber-700 dark:text-amber-400 block font-semibold">المسؤول: {item.owner}</span>
                   </div>
                   <div className="text-left shrink-0">
-                    <span className="text-[11px] font-black text-rose-600 dark:text-rose-400 block">⚠️ تجاوزت SLA</span>
+                    <span className="text-[11px] font-black text-rose-600 dark:text-rose-400 block">تجاوزت SLA</span>
                     <button className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline font-bold flex items-center gap-0.5 mt-1">
                       <span>عرض</span>
                       <ArrowUpRight className="w-3 h-3" />
@@ -990,7 +990,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
               );
-            })}
+ })}
           </div>
         </div>
       </div>

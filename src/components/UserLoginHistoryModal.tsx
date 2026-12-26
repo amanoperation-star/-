@@ -62,15 +62,15 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
         (user.username && log.details.toLowerCase().includes(user.username.toLowerCase()));
 
       return isLoginOrLogout && matchesUser;
-    });
-  }, [auditLogs, user]);
+ });
+ }, [auditLogs, user]);
 
   // Process logs into structured session events with duration calculation
   const processedSessions = useMemo(() => {
     const sorted = [...userLogs].sort((a, b) => {
       // Sort newest first
       return new Date(b.time).getTime() - new Date(a.time).getTime();
-    });
+ });
 
     return sorted.map((log, index) => {
       const isLogin = log.action.includes('دخول');
@@ -88,14 +88,14 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
             const diffMinutes = Math.round((endTime - startTime) / (1000 * 60));
             if (diffMinutes < 60) {
               durationText = `${diffMinutes} دقيقة`;
-            } else {
+ } else {
               const hours = Math.floor(diffMinutes / 60);
               const mins = diffMinutes % 60;
               durationText = `${hours} ساعة ${mins > 0 ? `و ${mins} دقيقة` : ''}`;
-            }
-          }
-        }
-      }
+ }
+ }
+ }
+ }
 
       return {
         id: log.id || `log-${index}`,
@@ -107,9 +107,9 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
         isLogout,
         isSwitch,
         durationText,
-      };
-    });
-  }, [userLogs]);
+ };
+ });
+ }, [userLogs]);
 
   // Filtered session records based on user filter selections
   const filteredSessions = useMemo(() => {
@@ -126,7 +126,7 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
         const matchesTime = session.rawTime.toLowerCase().includes(q);
         const matchesAction = session.action.toLowerCase().includes(q);
         if (!matchesDetail && !matchesTime && !matchesAction) return false;
-      }
+ }
 
       // Date Range Filter
       if (dateRangeFilter !== 'all') {
@@ -136,20 +136,20 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
           if (dateRangeFilter === 'today') {
             const isToday = sessionDate.toDateString() === now.toDateString();
             if (!isToday) return false;
-          } else if (dateRangeFilter === 'week') {
+ } else if (dateRangeFilter === 'week') {
             const sevenDaysAgo = new Date();
             sevenDaysAgo.setDate(now.getDate() - 7);
             if (sessionDate < sevenDaysAgo) return false;
-          } else if (dateRangeFilter === 'month') {
+ } else if (dateRangeFilter === 'month') {
             const isThisMonth = sessionDate.getMonth() === now.getMonth() && sessionDate.getFullYear() === now.getFullYear();
             if (!isThisMonth) return false;
-          }
-        }
-      }
+ }
+ }
+ }
 
       return true;
-    });
-  }, [processedSessions, filterAction, searchQuery, dateRangeFilter]);
+ });
+ }, [processedSessions, filterAction, searchQuery, dateRangeFilter]);
 
   // Calculated Stats
   const totalLogins = processedSessions.filter((s) => s.isLogin).length;
@@ -160,24 +160,24 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
   // Export User Login History to CSV
   const handleExportUserHistoryCSV = () => {
     const exportData = filteredSessions.map((s) => ({
-      'اسم الموظف': user.name,
-      'اسم المستخدم': `@${user.username}`,
-      'القسم والفرع': user.department,
-      'نوع الحركة': s.action,
-      'التاريخ والوقت': s.rawTime,
-      'تفاصيل الجلسة والعملية': s.details,
-      'مدة الجلسة التقديرية': s.durationText,
-    }));
+ 'اسم الموظف': user.name,
+ 'اسم المستخدم': `@${user.username}`,
+ 'القسم والفرع': user.department,
+ 'نوع الحركة': s.action,
+ 'التاريخ والوقت': s.rawTime,
+ 'تفاصيل الجلسة والعملية': s.details,
+ 'مدة الجلسة التقديرية': s.durationText,
+ }));
 
     exportCustomObjectsToCSV(
       exportData,
-      `User_Login_History_${user.username}_${new Date().toISOString().slice(0, 10)}.csv`
+ `User_Login_History_${user.username}_${new Date().toISOString().slice(0, 10)}.csv`
     );
-  };
+ };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn font-['Cairo',sans-serif]">
-      <div className="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-right" dir="rtl">
+      <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-4xl shadow-xl overflow-hidden flex flex-col max-h-[92vh] text-right" dir="rtl">
         
         {/* Modal Header */}
         <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-5 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0">
@@ -195,9 +195,9 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
                   isUserOnline 
                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' 
                     : 'bg-slate-800 text-slate-400 border border-slate-700'
-                }`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${isUserOnline ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'}`}></span>
-                  <span>{isUserOnline ? 'متصل الآن 🟢' : 'غير متصل ⚪'}</span>
+ }`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isUserOnline ? 'bg-emerald-400' : 'bg-slate-500'}`}></span>
+                  <span>{isUserOnline ? 'متصل الآن' : 'غير متصل'}</span>
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -246,7 +246,7 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
           <div className="bg-slate-900/90 border border-slate-800 p-3 rounded-2xl">
             <span className="text-[10px] text-slate-400 font-bold block mb-1">آخر تسجيل خروج</span>
             <div className="text-xs font-bold text-slate-200 truncate font-mono">
-              {isUserOnline ? 'نشط الآن ⚡' : lastLogoutRecord ? lastLogoutRecord.rawTime : 'جلسة قائمة'}
+              {isUserOnline ? 'نشط الآن' : lastLogoutRecord ? lastLogoutRecord.rawTime : 'جلسة قائمة'}
             </div>
           </div>
         </div>
@@ -262,7 +262,7 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
                 filterAction === 'all'
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-slate-400 hover:text-white'
-              }`}
+ }`}
             >
               الكل ({userLogs.length})
             </button>
@@ -274,7 +274,7 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
                 filterAction === 'login'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-400 hover:text-emerald-400'
-              }`}
+ }`}
             >
               <LogIn className="w-3 h-3" />
               <span>دخول فقط</span>
@@ -287,7 +287,7 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
                 filterAction === 'logout'
                   ? 'bg-rose-600 text-white shadow-xs'
                   : 'text-slate-400 hover:text-rose-400'
-              }`}
+ }`}
             >
               <LogOut className="w-3 h-3" />
               <span>خروج فقط</span>
@@ -312,7 +312,7 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
               onChange={(e) => setDateRangeFilter(e.target.value as any)}
               className="bg-slate-950 text-slate-200 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
             >
-              <option value="all">📅 كل الفترات</option>
+              <option value="all">كل الفترات</option>
               <option value="today">اليوم</option>
               <option value="week">آخر 7 أيام</option>
               <option value="month">هذا الشهر</option>
@@ -367,7 +367,7 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
                               : s.isSwitch
                               ? 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
                               : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                          }`}
+ }`}
                         >
                           {s.isLogin && <LogIn className="w-3.5 h-3.5" />}
                           {s.isLogout && <LogOut className="w-3.5 h-3.5" />}
@@ -387,15 +387,15 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
                       <td className="p-3 text-center">
                         {s.isLogin ? (
                           <span className="text-[10px] font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-800 px-2 py-0.5 rounded-full">
-                            دخول ناجح ⚡
+                            دخول ناجح
                           </span>
                         ) : s.isLogout ? (
                           <span className="text-[10px] font-bold text-slate-400 bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-full">
-                            إنهاء الجلسة 🏁
+                            إنهاء الجلسة
                           </span>
                         ) : (
                           <span className="text-[10px] font-bold text-indigo-300 bg-indigo-950/60 border border-indigo-800 px-2 py-0.5 rounded-full">
-                            محدث 🔄
+                            محدث
                           </span>
                         )}
                       </td>

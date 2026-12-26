@@ -3,9 +3,185 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import nodemailer from 'nodemailer';
+
+// Signed in-memory session token setup (env secret with ephemeral crypto fallback)
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface AuthSessionPayload {
+  userId: string;
+  username: string;
+  role: string;
+  exp: number;
+}
+
+const createSessionToken = (user: { id: string; username: string; role: string }): string => {
+  const payload: AuthSessionPayload = {
+    userId: String(user.id),
+    username: String(user.username || ''),
+    role: String(user.role || 'Agent'),
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigB64 = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  return `${payloadB64}.${sigB64}`;
+};
+
+const verifySessionToken = (token?: string | null): AuthSessionPayload | null => {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  const a = Buffer.from(sigB64, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as AuthSessionPayload;
+    if (!parsed || !parsed.userId || !parsed.exp || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const getAuthenticatedUser = (req: express.Request): AuthSessionPayload | null => {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  return verifySessionToken(authHeader.slice(7).trim());
+};
+
+const requireAuth: express.RequestHandler = (req, res, next) => {
+  const session = getAuthenticatedUser(req);
+  if (!session) {
+    res.status(401).json({
+      status: 'error',
+      code: 'AUTH_REQUIRED',
+      error: 'يرجى تسجيل الدخول أولاً لتنفيذ هذا الإجراء.',
+    });
+    return;
+  }
+  (req as any).authUser = session;
+  next();
+};
+
+const requireAdmin: express.RequestHandler = (req, res, next) => {
+  const session = getAuthenticatedUser(req);
+  if (!session) {
+    res.status(401).json({
+      status: 'error',
+      code: 'AUTH_REQUIRED',
+      error: 'يرجى تسجيل الدخول كمدير نظام لتنفيذ هذا الإجراء الحساس.',
+    });
+    return;
+  }
+  if (session.role !== 'Admin') {
+    res.status(403).json({
+      status: 'error',
+      code: 'ADMIN_REQUIRED',
+      error: 'هذا الإجراء متاح فقط لمدير النظام (Admin).',
+    });
+    return;
+  }
+  (req as any).authUser = session;
+  next();
+};
+
+const sanitizeUserForAuthResponse = (user: any) => {
+  if (!user || typeof user !== 'object') return user;
+  const { password: _omitted, ...safe } = user;
+  return safe;
+};
+
+const escapeHtml = (input: unknown): string =>
+  String(input ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const isValidEmailAddress = (email: unknown): email is string =>
+  typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+const isSmtpConfigured = (): boolean =>
+  Boolean(
+    (process.env.SMTP_HOST || '').trim() &&
+      (process.env.SMTP_USER || '').trim() &&
+      (process.env.SMTP_PASS || '').trim()
+  );
+
+const createSmtpTransporter = () => {
+  const host = (process.env.SMTP_HOST || '').trim();
+  const port = Number(process.env.SMTP_PORT || 587);
+  const user = (process.env.SMTP_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || '').trim();
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+  });
+};
+
+const computeNextRunIso = (schedule: any): string => {
+  const now = new Date();
+  const [hh, mm] = String(schedule?.time || '09:00').split(':').map((n) => Number(n) || 0);
+  const next = new Date(now);
+  next.setHours(hh, mm, 0, 0);
+  if (schedule?.frequency === 'daily') {
+    next.setDate(next.getDate() + 1);
+  } else if (schedule?.frequency === 'monthly') {
+    next.setMonth(next.getMonth() + 1);
+    next.setDate(Math.min(Math.max(Number(schedule?.dayOfMonth || 1), 1), 28));
+  } else {
+    const targetDay = Number(schedule?.dayOfWeek ?? 0);
+    const diff = ((targetDay - next.getDay() + 7) % 7) || 7;
+    next.setDate(next.getDate() + diff);
+  }
+  return next.toISOString();
+};
+
+const getDefaultPasswordForRole = (role?: string): string =>
+  role === 'Admin' ? 'admin' : '123';
+
+const verifyStoredPassword = (candidate: string, stored?: string | null, role?: string): boolean => {
+  const expected = stored && stored.trim() ? stored.trim() : getDefaultPasswordForRole(role);
+  if (expected.startsWith('sha256$')) {
+    const parts = expected.slice('sha256$'.length).split('$');
+    if (parts.length !== 2) return false;
+    const [salt, expectedHex] = parts;
+    const computedHex = crypto.createHash('sha256').update(`${salt}:${candidate.trim()}`).digest('hex');
+    const a = Buffer.from(computedHex, 'utf8');
+    const b = Buffer.from(expectedHex, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  const a = Buffer.from(candidate, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+  const at = Buffer.from(candidate.trim(), 'utf8');
+  return at.length === b.length && crypto.timingSafeEqual(at, b);
+};
+
+const hashServerPassword = (plain: string): string => {
+  const clean = String(plain || '').trim();
+  if (!clean || clean.startsWith('sha256$')) return clean;
+  const salt = crypto.randomBytes(12).toString('hex');
+  const digest = crypto.createHash('sha256').update(`${salt}:${clean}`).digest('hex');
+  return `sha256$${salt}$${digest}`;
+};
 
 const getGeminiClient = () => {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -55,6 +231,9 @@ let state: {
   crisisIncidents: any[];
   managedIssues: any[];
   savedPresentations: any[];
+  personalTasks: any[];
+  scheduledReports: any[];
+  userPreferences: Record<string, any>;
   supabaseConfig: any;
   deletedIssueIds?: string[];
   notifications?: any[];
@@ -74,6 +253,9 @@ let state: {
   crisisIncidents: [],
   managedIssues: [],
   savedPresentations: [],
+  personalTasks: [],
+  scheduledReports: [],
+  userPreferences: {},
   supabaseConfig: DEFAULT_SUPABASE_CONFIG,
   deletedIssueIds: [],
   notifications: [],
@@ -255,6 +437,9 @@ const loadDatabase = () => {
   if (!Array.isArray(state.savedPresentations)) {
     state.savedPresentations = [];
   }
+  if (!Array.isArray(state.personalTasks)) {
+    state.personalTasks = [];
+  }
   if (state.supabaseConfig && state.supabaseConfig.url && state.supabaseConfig.url.includes('supabase.co')) {
     // preserve supabase config
   } else {
@@ -300,6 +485,12 @@ process.on('SIGTERM', () => {
 });
 process.on('beforeExit', () => {
   flushDatabaseSync();
+});
+process.on('unhandledRejection', (reason) => {
+  console.warn('[Server] Unhandled promise rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Server] Uncaught exception:', err);
 });
 
 loadDatabase();
@@ -395,7 +586,7 @@ async function pushUsersToSupabase(usersList: any[]) {
     department: u.department,
     avatar: u.avatar || '',
     permissions: u.permissions || [],
-    password: u.password || '123456',
+    password: u.password ? (String(u.password).startsWith('sha256$') ? u.password : hashServerPassword(u.password)) : hashServerPassword(getDefaultPasswordForRole(u.role)),
   }));
 
   try {
@@ -527,6 +718,64 @@ async function pushCrisisIncidentsToSupabase(crisisList: any[]) {
   }
 }
 
+async function deletePersonalTaskFromSupabase(taskId: string) {
+  const creds = getSupabaseCredentials();
+  if (!creds) return;
+  try {
+    await fetch(`${creds.url}/rest/v1/personal_tasks?id=eq.${encodeURIComponent(taskId)}`, {
+      method: 'DELETE',
+      headers: {
+        apikey: creds.key,
+        Authorization: `Bearer ${creds.key}`,
+      },
+    });
+  } catch (err) {
+    handleSupabaseFetchError(creds.url, 'Supabase-Delete-PersonalTask', err);
+  }
+}
+
+async function pushPersonalTasksToSupabase(tasks: any[]) {
+  const creds = getSupabaseCredentials();
+  if (!creds || !Array.isArray(tasks) || tasks.length === 0) return;
+
+  const headers = {
+    apikey: creds.key,
+    Authorization: `Bearer ${creds.key}`,
+    'Content-Type': 'application/json',
+    Prefer: 'resolution=merge-duplicates',
+  };
+
+  const payload = tasks.map((t) => ({
+    id: t.id,
+    user_id: t.userId || '',
+    user_name: t.userName || null,
+    date_key: t.dateKey || '',
+    bucket: t.bucket || 'new',
+    title: t.title || '',
+    notes: t.notes || null,
+    priority: t.priority || 'Normal',
+    waiting_on: t.waitingOn || null,
+    follow_up_at: t.followUpAt || null,
+    follow_up_date_time: t.followUpDateTime || null,
+    reminder_triggered_at: t.reminderTriggeredAt || null,
+    reminder_dismissed: Boolean(t.reminderDismissed),
+    linked_ticket_id: t.linkedTicketId || null,
+    completed_at: t.completedAt || null,
+    created_at: t.createdAt || new Date().toISOString(),
+    updated_at: t.updatedAt || new Date().toISOString(),
+  }));
+
+  try {
+    await fetch(`${creds.url}/rest/v1/personal_tasks`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    handleSupabaseFetchError(creds.url, 'Supabase-Push-PersonalTasks', err);
+  }
+}
+
 async function pushSystemStoreToSupabase(keyName: string, data: any) {
   const creds = getSupabaseCredentials();
   if (!creds) return;
@@ -564,10 +813,11 @@ async function syncWithSupabase(force = false) {
   try {
     // Quick probe first so 4 parallel requests don't fail simultaneously on ENOTFOUND
     const issuesRes = await fetch(`${url}/rest/v1/issues?select=*`, { headers });
-    const [usersRes, cabRes, crisisRes, storeRes] = await Promise.all([
+    const [usersRes, cabRes, crisisRes, personalTasksRes, storeRes] = await Promise.all([
       fetch(`${url}/rest/v1/app_users?select=*`, { headers }).catch(() => null),
       fetch(`${url}/rest/v1/cab_activities?select=*`, { headers }).catch(() => null),
       fetch(`${url}/rest/v1/crisis_incidents?select=*`, { headers }).catch(() => null),
+      fetch(`${url}/rest/v1/personal_tasks?select=*`, { headers }).catch(() => null),
       fetch(`${url}/rest/v1/system_cloud_store?select=*`, { headers }).catch(() => null),
     ]);
 
@@ -634,7 +884,7 @@ async function syncWithSupabase(force = false) {
             department: row.department,
             avatar: row.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces',
             permissions: Array.isArray(row.permissions) ? row.permissions : [],
-            password: row.password || '123456',
+            password: row.password || getDefaultPasswordForRole(row.role),
           }));
           changed = true;
         }
@@ -713,6 +963,32 @@ async function syncWithSupabase(force = false) {
       }
     }
 
+    if (personalTasksRes && personalTasksRes.ok) {
+      const ptData = await personalTasksRes.json();
+      if (Array.isArray(ptData) && ptData.length > 0) {
+        state.personalTasks = ptData.map((row: any) => ({
+          id: row.id,
+          userId: row.user_id || row.userId || '',
+          userName: row.user_name || row.userName || undefined,
+          dateKey: row.date_key || row.dateKey || '',
+          bucket: row.bucket || 'new',
+          title: row.title || '',
+          notes: row.notes || undefined,
+          priority: row.priority || 'Normal',
+          waitingOn: row.waiting_on || row.waitingOn || undefined,
+          followUpAt: row.follow_up_at || row.followUpAt || undefined,
+          followUpDateTime: row.follow_up_date_time || row.followUpDateTime || undefined,
+          reminderTriggeredAt: row.reminder_triggered_at || row.reminderTriggeredAt || undefined,
+          reminderDismissed: Boolean(row.reminder_dismissed ?? row.reminderDismissed),
+          linkedTicketId: row.linked_ticket_id || row.linkedTicketId || undefined,
+          completedAt: row.completed_at || row.completedAt || undefined,
+          createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+          updatedAt: row.updated_at || row.updatedAt || new Date().toISOString(),
+        }));
+        changed = true;
+      }
+    }
+
     if (storeRes && storeRes.ok) {
       const storeData = await storeRes.json();
       if (Array.isArray(storeData)) {
@@ -755,6 +1031,18 @@ async function syncWithSupabase(force = false) {
           } else if (item.key === 'audit_logs' && Array.isArray(item.data)) {
             if (!state.auditLogs || state.auditLogs.length === 0) {
               state.auditLogs = item.data;
+              changed = true;
+            }
+          } else if (item.key === 'scheduled_reports' && Array.isArray(item.data)) {
+            if (!state.scheduledReports || state.scheduledReports.length === 0) {
+              state.scheduledReports = item.data;
+              changed = true;
+            }
+          } else if (typeof item.key === 'string' && item.key.startsWith('user_preferences_') && item.data && typeof item.data === 'object') {
+            const prefUserId = item.key.slice('user_preferences_'.length);
+            if (prefUserId) {
+              if (!state.userPreferences) state.userPreferences = {};
+              state.userPreferences[prefUserId] = item.data;
               changed = true;
             }
           }
@@ -1092,8 +1380,19 @@ app.post('/api/team-alert', (req, res) => {
   res.json({ status: 'ok', alert: alertPayload });
 });
 
-// API: Initialize or seed server state if empty
+// API: Initialize or seed server state if empty (locks to Admin once seeded)
 app.post('/api/init-seed', (req, res) => {
+  if (state.isSeeded || (Array.isArray(state.users) && state.users.length > 0)) {
+    const session = getAuthenticatedUser(req);
+    if (!session) {
+      res.status(401).json({ status: 'error', error: 'Authentication required to modify seeded system.' });
+      return;
+    }
+    if (session.role !== 'Admin') {
+      res.status(403).json({ status: 'error', error: 'Admin privileges required.' });
+      return;
+    }
+  }
   const initialData = req.body;
   if (!state.isSeeded) {
     if (initialData.issues && Array.isArray(initialData.issues)) {
@@ -1126,6 +1425,9 @@ app.post('/api/init-seed', (req, res) => {
     if (Array.isArray(initialData.savedPresentations) && initialData.savedPresentations.length > 0) {
       state.savedPresentations = initialData.savedPresentations;
     }
+    if (Array.isArray(initialData.personalTasks) && initialData.personalTasks.length > 0) {
+      state.personalTasks = initialData.personalTasks;
+    }
     if (initialData.supabaseConfig && !state.supabaseConfig) {
       state.supabaseConfig = initialData.supabaseConfig;
     }
@@ -1148,6 +1450,10 @@ app.post('/api/init-seed', (req, res) => {
     }
     if ((!state.savedPresentations || state.savedPresentations.length === 0) && Array.isArray(initialData.savedPresentations) && initialData.savedPresentations.length > 0) {
       state.savedPresentations = initialData.savedPresentations;
+      changed = true;
+    }
+    if ((!state.personalTasks || state.personalTasks.length === 0) && Array.isArray(initialData.personalTasks) && initialData.personalTasks.length > 0) {
+      state.personalTasks = initialData.personalTasks;
       changed = true;
     }
     if (!state.supabaseConfig && initialData.supabaseConfig) {
@@ -1294,7 +1600,7 @@ app.post('/api/issues/:id/comments', (req, res) => {
 });
 
 // API: Bulk Delete Tickets (registered BEFORE :id route so "bulk" is not captured as :id)
-app.delete('/api/issues/bulk', async (req, res) => {
+app.delete('/api/issues/bulk', requireAdmin, async (req, res) => {
   const { issueIds, actor } = req.body || {};
   if (!Array.isArray(issueIds) || issueIds.length === 0) {
     res.status(400).json({ error: 'issueIds must be a non-empty array' });
@@ -1333,7 +1639,7 @@ app.delete('/api/issues/bulk', async (req, res) => {
 });
 
 // API: Delete ALL Tickets (registered BEFORE :id route so "all" is not captured as :id)
-app.delete('/api/issues/all', async (req, res) => {
+app.delete('/api/issues/all', requireAdmin, async (req, res) => {
   const { actor } = req.body || {};
   const previousCount = state.issues?.length || 0;
 
@@ -1411,7 +1717,7 @@ app.delete('/api/issues/:id', (req, res) => {
 });
 
 // API: Complete Production / Factory Reset (Wipes test data based on custom selected options)
-app.post('/api/system/reset-production', async (req, res) => {
+app.post('/api/system/reset-production', requireAdmin, async (req, res) => {
   const { actor, options } = req.body || {};
   console.log(`[Production-Reset] Initiated by ${actor || 'مدير النظام'} with options:`, options);
 
@@ -1623,6 +1929,25 @@ app.post('/api/sync-all', (req, res) => {
 
   if (Array.isArray(payload.savedPresentations)) {
     state.savedPresentations = payload.savedPresentations;
+  }
+
+  if (Array.isArray(payload.personalTasks)) {
+    const oldIds = (state.personalTasks || []).map((t: any) => t.id);
+    const newIds = new Set(payload.personalTasks.map((t: any) => t.id));
+    const removedIds = oldIds.filter((id: string) => !newIds.has(id));
+
+    state.personalTasks = payload.personalTasks;
+    for (const tid of removedIds) {
+      deletePersonalTaskFromSupabase(tid).catch(() => {});
+    }
+    if (payload.personalTasks.length > 0) {
+      pushPersonalTasksToSupabase(payload.personalTasks).catch(() => {});
+    }
+  }
+
+  if (Array.isArray(payload.scheduledReports)) {
+    state.scheduledReports = payload.scheduledReports;
+    pushSystemStoreToSupabase('scheduled_reports', payload.scheduledReports).catch(() => {});
   }
 
   if (Array.isArray(payload.notifications)) {
@@ -2140,7 +2465,7 @@ app.get('/api/supabase-config', (_req, res) => {
   res.json({ status: 'ok', supabaseConfig: state.supabaseConfig || null });
 });
 
-app.post('/api/supabase-config', (req, res) => {
+app.post('/api/supabase-config', requireAdmin, (req, res) => {
   const config = req.body;
   if (config) {
     state.supabaseConfig = config;
@@ -2152,6 +2477,185 @@ app.post('/api/supabase-config', (req, res) => {
     console.log(`[Database] Supabase configuration updated & persisted for all browsers/devices (${config.url}).`);
   }
   res.json({ status: 'ok', supabaseConfig: state.supabaseConfig });
+});
+
+// Helper: build and send a scheduled report email via SMTP
+const buildAndSendScheduledReport = async (schedule: any): Promise<{ ok: boolean; smtpNotConfigured?: boolean; message: string }> => {
+  const recipients = Array.isArray(schedule?.recipients)
+    ? schedule.recipients.map((r: any) => String(r).trim()).filter(isValidEmailAddress)
+    : [];
+  if (recipients.length === 0) {
+    return { ok: false, message: 'لا يوجد بريد إلكتروني صالح للمستلمين.' };
+  }
+  if (!isSmtpConfigured()) {
+    return {
+      ok: false,
+      smtpNotConfigured: true,
+      message: 'خدمة البريد التلقائي (SMTP) غير مهيأة بعد على الخادم. أضف إعدادات SMTP في متغيرات البيئة لتفعيل الإرسال التلقائي، أو استخدم الإرسال عبر برنامج البريد / تصدير CSV.',
+    };
+  }
+
+  const allIssues = Array.isArray(state.issues) ? state.issues : [];
+  const total = allIssues.length;
+  const resolved = allIssues.filter((i: any) => i.status === 'Resolved' || i.status === 'Closed');
+  const openCount = total - resolved.length;
+  const breached = allIssues.filter((i: any) => {
+    if (i.status === 'Resolved' || i.status === 'Closed') return false;
+    return i.dueDate && new Date(i.dueDate).getTime() < Date.now();
+  }).length;
+  const slaRate = total > 0 ? Math.round(((total - breached) / total) * 100) : 100;
+  const rated = allIssues.filter((i: any) => typeof i.csat === 'number' && i.csat > 0);
+  const avgCsat = rated.length > 0 ? (rated.reduce((s: number, i: any) => s + i.csat, 0) / rated.length).toFixed(1) : 'N/A';
+  const appName = escapeHtml(state.generalSettings?.appName || 'TOOL');
+  const titleSafe = escapeHtml(schedule?.title || 'تقرير دوري');
+  const dateLabel = new Date().toLocaleDateString('ar-EG');
+
+  const textBody = [
+    `ملخص تقرير الأداء الدوري - ${state.generalSettings?.appName || 'TOOL'}`,
+    `العنوان: ${schedule?.title || 'تقرير دوري'}`,
+    `التاريخ: ${dateLabel}`,
+    `إجمالي التذاكر: ${total} | المحلولة: ${resolved.length} | النشطة: ${openCount}`,
+    `الالتزام بـ SLA: ${slaRate}% (المتأخرة: ${breached})`,
+    `متوسط رضا العملاء CSAT: ${avgCsat}`,
+  ].join('\n');
+
+  const htmlBody = `
+    <div dir="rtl" style="font-family:Segoe UI,Tahoma,Arial,sans-serif;background:#f4f7fb;padding:20px;">
+      <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #e2e8f0;padding:20px;">
+        <h2 style="margin:0 0 6px;color:#0f172a;font-size:18px;">${titleSafe}</h2>
+        <p style="margin:0 0 16px;color:#64748b;font-size:12px;">${appName} • ${escapeHtml(dateLabel)}</p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">إجمالي التذاكر</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0f172a;">${total}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">التذاكر المحلولة</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#059669;">${resolved.length}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">التذاكر المفتوحة</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0284c7;">${openCount}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">الالتزام بـ SLA</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:${breached > 0 ? '#dc2626' : '#059669'};">${slaRate}% (${breached} متأخرة)</td></tr>
+          <tr><td style="padding:8px;color:#475569;">متوسط رضا العملاء CSAT</td><td style="padding:8px;font-weight:bold;color:#0f172a;">${escapeHtml(avgCsat)}</td></tr>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const transporter = createSmtpTransporter();
+  await transporter.sendMail({
+    from: (process.env.SMTP_FROM || process.env.SMTP_USER || '').trim(),
+    to: recipients.join(', '),
+    subject: `[${state.generalSettings?.appName || 'TOOL'}] ${schedule?.title || 'تقرير دوري'}`,
+    text: textBody,
+    html: htmlBody,
+  });
+
+  return { ok: true, message: `تم إرسال التقرير بالبريد بنجاح إلى ${recipients.length} مستلم.` };
+};
+
+// API: Scheduled Reports Persistence & Dispatch
+app.get('/api/scheduled-reports', (_req, res) => {
+  res.json({
+    status: 'ok',
+    scheduledReports: Array.isArray(state.scheduledReports) ? state.scheduledReports : [],
+    smtpConfigured: isSmtpConfigured(),
+  });
+});
+
+app.post('/api/scheduled-reports', requireAuth, (req, res) => {
+  const { scheduledReports } = req.body || {};
+  if (!Array.isArray(scheduledReports)) {
+    res.status(400).json({ status: 'error', error: 'scheduledReports must be an array' });
+    return;
+  }
+  state.scheduledReports = scheduledReports;
+  saveDatabase();
+  pushSystemStoreToSupabase('scheduled_reports', scheduledReports).catch(() => {});
+  res.json({
+    status: 'ok',
+    scheduledReports: state.scheduledReports,
+    smtpConfigured: isSmtpConfigured(),
+  });
+});
+
+app.post('/api/scheduled-reports/send', requireAuth, async (req, res) => {
+  try {
+    const authUser = (req as any).authUser as AuthSessionPayload;
+    if (authUser.role !== 'Admin' && authUser.role !== 'Supervisor') {
+      res.status(403).json({ status: 'error', error: 'إرسال التقارير الدورية متاح فقط للمدير أو المشرف.' });
+      return;
+    }
+    const { schedule } = req.body || {};
+    if (!schedule || typeof schedule !== 'object') {
+      res.status(400).json({ status: 'error', error: 'بيانات الجدول مطلوبة.' });
+      return;
+    }
+    const result = await buildAndSendScheduledReport(schedule);
+    if (result.smtpNotConfigured) {
+      res.json({ status: 'smtp_not_configured', message: result.message, smtpConfigured: false });
+      return;
+    }
+    if (!result.ok) {
+      res.status(400).json({ status: 'error', message: result.message, smtpConfigured: isSmtpConfigured() });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    state.scheduledReports = (state.scheduledReports || []).map((s: any) =>
+      s.id === schedule.id ? { ...s, lastRun: nowIso, nextRun: computeNextRunIso(s) } : s
+    );
+    saveDatabase();
+    pushSystemStoreToSupabase('scheduled_reports', state.scheduledReports).catch(() => {});
+    res.json({ status: 'ok', message: result.message, lastRun: nowIso, smtpConfigured: true });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'فشل إرسال التقرير بالبريد.' });
+  }
+});
+
+// API: Per-User UI Preferences Cloud Sync (theme, skin, brightness, language)
+app.get('/api/user-preferences/:userId', (req, res) => {
+  const { userId } = req.params;
+  if (!userId || userId.length > 120) {
+    res.status(400).json({ status: 'error', error: 'Invalid userId' });
+    return;
+  }
+  const prefs = state.userPreferences?.[userId] || null;
+  res.json({ status: 'ok', preferences: prefs });
+});
+
+app.post('/api/user-preferences/:userId', requireAuth, (req, res) => {
+  const { userId } = req.params;
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  if (authUser.userId !== userId && authUser.role !== 'Admin') {
+    res.status(403).json({ status: 'error', error: 'غير مصرح بتعديل تفضيلات مستخدم آخر.' });
+    return;
+  }
+  const incoming = req.body?.preferences;
+  if (!incoming || typeof incoming !== 'object') {
+    res.status(400).json({ status: 'error', error: 'Invalid preferences object' });
+    return;
+  }
+  const allowed: Record<string, any> = {};
+  if (incoming.theme === 'dark' || incoming.theme === 'light') allowed.theme = incoming.theme;
+  if (typeof incoming.appSkin === 'string') allowed.appSkin = incoming.appSkin.slice(0, 40);
+  if (incoming.language === 'ar' || incoming.language === 'en') allowed.language = incoming.language;
+  if (typeof incoming.systemBrightness === 'number' && Number.isFinite(incoming.systemBrightness)) {
+    allowed.systemBrightness = Math.min(130, Math.max(85, Math.round(incoming.systemBrightness)));
+  }
+  if (typeof incoming.sidebarCollapsed === 'boolean') allowed.sidebarCollapsed = incoming.sidebarCollapsed;
+  allowed.updatedAt = new Date().toISOString();
+
+  if (!state.userPreferences) state.userPreferences = {};
+  state.userPreferences[userId] = {
+    ...(state.userPreferences[userId] || {}),
+    ...allowed,
+  };
+  saveDatabase();
+  pushSystemStoreToSupabase(`user_preferences_${userId}`, state.userPreferences[userId]).catch(() => {});
+  res.json({ status: 'ok', preferences: state.userPreferences[userId] });
+});
+
+// API: Session check endpoint
+app.get('/api/auth/session', (req, res) => {
+  const session = getAuthenticatedUser(req);
+  if (!session) {
+    res.status(401).json({ status: 'error', authenticated: false });
+    return;
+  }
+  res.json({ status: 'ok', authenticated: true, session });
 });
 
 // API: Authentication Verification against server state
@@ -2192,8 +2696,7 @@ app.post('/api/auth/login', (req, res) => {
       return;
     }
 
-    const expectedPassword = matchedUser.password || (matchedUser.role === 'Admin' ? 'admin' : '123');
-    if (expectedPassword !== cleanPassword) {
+    if (!verifyStoredPassword(cleanPassword, matchedUser.password, matchedUser.role)) {
       res.status(401).json({
         status: 'error',
         code: 'INVALID_PASSWORD',
@@ -2202,9 +2705,16 @@ app.post('/api/auth/login', (req, res) => {
       return;
     }
 
+    const token = createSessionToken({
+      id: matchedUser.id,
+      username: matchedUser.username,
+      role: matchedUser.role,
+    });
+
     res.json({
       status: 'ok',
-      user: matchedUser,
+      token,
+      user: sanitizeUserForAuthResponse(matchedUser),
     });
   } catch (err: any) {
     res.status(500).json({
@@ -2409,13 +2919,20 @@ app.get('/api/auth/microsoft/callback', async (req, res) => {
       return;
     }
 
+    const msToken = createSessionToken({
+      id: matchedUser.id,
+      username: matchedUser.username,
+      role: matchedUser.role,
+    });
+    const safeUser = sanitizeUserForAuthResponse(matchedUser);
+
     res.send(`
       <!doctype html><html><body style="font-family:sans-serif;background:#00243A;color:#fff;padding:32px;text-align:center;">
         <h3>Microsoft Sign-In Complete</h3>
         <p>Returning to TOOL...</p>
         <script>
           if (window.opener) {
-            window.opener.postMessage({ type: 'TOOL_MICROSOFT_AUTH_SUCCESS', user: ${JSON.stringify(matchedUser)} }, window.location.origin);
+            window.opener.postMessage({ type: 'TOOL_MICROSOFT_AUTH_SUCCESS', token: ${JSON.stringify(msToken)}, user: ${JSON.stringify(safeUser)} }, window.location.origin);
             window.close();
           }
         </script>
@@ -2909,14 +3426,86 @@ setInterval(() => {
   }
 }, 30000);
 
+// Automatic Scheduled Reports Runner (runs every 60s when SMTP is configured)
+let isRunningReportScheduler = false;
+setInterval(async () => {
+  if (isRunningReportScheduler || !isSmtpConfigured()) return;
+  const activeSchedules = (state.scheduledReports || []).filter((s: any) => s && s.status === 'active' && s.nextRun);
+  if (activeSchedules.length === 0) return;
+
+  isRunningReportScheduler = true;
+  try {
+    const nowMs = Date.now();
+    let changed = false;
+    for (const sched of activeSchedules) {
+      const nextMs = new Date(sched.nextRun).getTime();
+      if (!isNaN(nextMs) && nextMs <= nowMs) {
+        try {
+          const result = await buildAndSendScheduledReport(sched);
+          if (result.ok) {
+            sched.lastRun = new Date().toISOString();
+            sched.nextRun = computeNextRunIso(sched);
+            changed = true;
+            console.log(`[ScheduledReports] Automatically sent "${sched.title}"`);
+          }
+        } catch (err: any) {
+          console.warn(`[ScheduledReports] Send warning for "${sched.title}":`, err?.message || err);
+        }
+      }
+    }
+    if (changed) {
+      saveDatabase();
+      pushSystemStoreToSupabase('scheduled_reports', state.scheduledReports).catch(() => {});
+    }
+  } finally {
+    isRunningReportScheduler = false;
+  }
+}, 60000);
+
 // Setup frontend serving (Vite in development, static in production)
 async function startServer() {
   const isProduction = process.env.NODE_ENV === 'production';
 
   if (!isProduction) {
+    // Serve a clean WebSocket-free @vite/client shim since HMR is disabled,
+    // preventing failing ws://...:24678 connections and console errors in preview iframes.
+    app.get('/@vite/client', (_req, res) => {
+      res.type('application/javascript');
+      res.send(`
+export class ErrorOverlay {}
+export const createHotContext = () => ({
+  data: {},
+  accept() {},
+  acceptExports() {},
+  dispose() {},
+  prune() {},
+  decline() {},
+  invalidate() {},
+  on() {},
+  off() {},
+  send() {},
+});
+export const injectQuery = (url) => url;
+export const updateStyle = (id, content) => {
+  if (typeof document === 'undefined') return;
+  let style = document.querySelector('style[data-vite-dev-id="' + id + '"]');
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('data-vite-dev-id', id);
+    document.head.appendChild(style);
+  }
+  style.textContent = content;
+};
+export const removeStyle = (id) => {
+  if (typeof document === 'undefined') return;
+  const style = document.querySelector('style[data-vite-dev-id="' + id + '"]');
+  if (style) style.remove();
+};
+`);
+    });
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);

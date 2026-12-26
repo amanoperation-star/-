@@ -20,6 +20,7 @@ import {
 import { createClient } from '@supabase/supabase-js';
 import { Issue, AppUser, CabBusinessActivity, CrisisIncident, CategoryRule, GeneralSettings, Priority, IssueStatus } from '../types';
 import { isSupabaseUrlReachable, isSupabaseNetworkError, markSupabaseUrlUnreachable } from '../utils/supabaseClient';
+import { getDefaultPasswordForRole } from '../utils/password';
 
 interface CloudSyncImportModalProps {
   isOpen: boolean;
@@ -133,7 +134,7 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
         department: row.department,
         avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
         permissions: Array.isArray(row.permissions) ? row.permissions : [],
-        password: row.password || '123456',
+        password: row.password || getDefaultPasswordForRole(row.role),
       }));
 
       // 3. Fetch CAB Activities
@@ -238,7 +239,7 @@ export const CloudSyncImportModal: React.FC<CloudSyncImportModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto animate-fadeIn font-['Cairo',sans-serif]">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white border-b border-indigo-500/30 flex items-center justify-between">
           <div className="flex items-center gap-3">

@@ -4,25 +4,26 @@
 
 @layer base {
   .dark {
-    --color-slate-950: #001B2D;
-    --color-slate-900: #00243A;
-    --color-slate-800: #003554;
-    --color-slate-700: #0B4F73;
-    --color-indigo-600: #0866FF;
-    --color-indigo-500: #00B4C7;
+    --color-slate-950: #032B45;
+    --color-slate-900: #063858;
+    --color-slate-800: #0A4D75;
+    --color-slate-700: #126694;
+    --color-indigo-600: #0EA5E9;
+    --color-indigo-500: #22D3EE;
   }
   html {
     font-family: 'Cairo', sans-serif;
   }
   body {
-    background-color: #EBF4FC;
+    background-color: #F0F7FE;
     font-family: 'Cairo', sans-serif;
   }
   .dark body {
-    background-color: #00243A;
+    background-color: #05324E;
     background-image:
-      radial-gradient(circle at 18% 25%, rgba(0, 180, 199, 0.14) 0%, transparent 48%),
-      radial-gradient(circle at 80% 80%, rgba(8, 102, 255, 0.1) 0%, transparent 45%);
+      radial-gradient(circle at 18% 20%, rgba(34, 211, 238, 0.24) 0%, transparent 50%),
+      radial-gradient(circle at 82% 18%, rgba(56, 189, 248, 0.20) 0%, transparent 45%),
+      radial-gradient(circle at 75% 82%, rgba(14, 165, 233, 0.16) 0%, transparent 48%);
   }
 }
 
@@ -55,78 +56,81 @@
 
 /* Modern Floating Bar */
 .floating-nav {
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(2, 132, 199, 0.28);
-  box-shadow: 0 10px 28px -12px rgba(2, 132, 199, 0.18), 0 2px 8px rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(14, 165, 233, 0.34);
+  box-shadow: 0 10px 30px -10px rgba(14, 165, 233, 0.22), 0 2px 10px rgba(15, 23, 42, 0.05);
 }
 .dark .floating-nav {
-  background: rgba(0, 36, 58, 0.84);
+  background: rgba(7, 56, 86, 0.90);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(0, 180, 199, 0.24);
+  border: 1px solid rgba(56, 189, 248, 0.38);
   box-shadow:
-    0 20px 40px -15px rgba(0, 14, 26, 0.72),
-    0 0 28px 0 rgba(0, 180, 199, 0.12);
+    0 18px 40px -14px rgba(0, 20, 38, 0.58),
+    0 0 32px 0 rgba(34, 211, 238, 0.20),
+    inset 0 1px 0 rgba(186, 230, 253, 0.18);
 }
 
 /* Command Search Pill */
 .command-search {
-  background: #e0f2fe;
-  border: 1px solid rgba(2, 132, 199, 0.34);
+  background: #e6f4ff;
+  border: 1px solid rgba(14, 165, 233, 0.38);
   transition: all 0.2s ease;
 }
 
 .command-search:hover {
-  border-color: rgba(3, 105, 161, 0.58);
-  background: #bae6fd;
+  border-color: rgba(2, 132, 199, 0.62);
+  background: #d2edff;
 }
 
 .dark .command-search {
-  background: rgba(0, 43, 67, 0.72);
-  border: 1px solid rgba(0, 180, 199, 0.22);
+  background: rgba(10, 68, 102, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.36);
 }
 
 .dark .command-search:hover {
-  border-color: rgba(0, 180, 199, 0.55);
-  background: rgba(0, 43, 67, 0.92);
+  border-color: rgba(103, 232, 249, 0.68);
+  background: rgba(12, 78, 117, 0.94);
 }
 
 /* Primary Action Button: Rich Sky Blue in Light Mode, TOOL Cyan-Blue-Purple in Dark Mode */
 .action-btn-glow {
   background: linear-gradient(90deg, #0ea5e9 0%, #0284c7 100%);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.34);
+  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.38);
   transition: all 0.25s ease;
 }
 
 .action-btn-glow:hover {
-  box-shadow: 0 10px 24px rgba(2, 132, 199, 0.45);
+  box-shadow: 0 10px 26px rgba(14, 165, 233, 0.48);
   transform: translateY(-1px);
 }
 
 .dark .action-btn-glow {
-  background: linear-gradient(90deg, #00B4C7 0%, #0866FF 52%, #8B24FF 100%);
-  box-shadow: 0 6px 20px rgba(8, 102, 255, 0.42);
+  background: linear-gradient(90deg, #06b6d4 0%, #0ea5e9 52%, #7c3aed 100%);
+  box-shadow: 0 6px 24px rgba(14, 165, 233, 0.48);
 }
 
 .dark .action-btn-glow:hover {
-  box-shadow: 0 10px 28px rgba(0, 180, 199, 0.52);
+  box-shadow: 0 10px 32px rgba(34, 211, 238, 0.60);
   transform: translateY(-1px);
 }
 
 /* Glassmorphism utility classes */
 .glass-card {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(2, 132, 199, 0.24);
+  border: 1px solid rgba(14, 165, 233, 0.28);
+  box-shadow: 0 8px 24px -10px rgba(14, 165, 233, 0.14);
 }
 .dark .glass-card {
-  background: rgba(0, 36, 58, 0.78);
+  background: rgba(7, 56, 86, 0.84);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(0, 180, 199, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  box-shadow: 0 10px 30px -10px rgba(0, 180, 199, 0.22), inset 0 1px 0 rgba(186, 230, 253, 0.16);
 }
 
 /* Skin-specific backgrounds harmonized for richer Sky Blue Light Mode and dark TOOL canvas */
@@ -235,10 +239,10 @@
 }
 
 .dark .cab-activity-card {
-  background-color: rgba(0, 36, 58, 0.84) !important;
+  background-color: rgba(7, 56, 86, 0.90) !important;
   backdrop-filter: blur(14px);
-  border-color: rgba(0, 180, 199, 0.22) !important;
-  box-shadow: 0 6px 20px 0 rgba(0, 14, 28, 0.45);
+  border-color: rgba(56, 189, 248, 0.34) !important;
+  box-shadow: 0 8px 24px 0 rgba(0, 24, 46, 0.38), inset 0 1px 0 rgba(186, 230, 253, 0.14);
 }
 
 /* Glassmorphism details & glow buttons */
@@ -415,10 +419,83 @@
   .tool-fade-up,
   .tool-fade-delay-1,
   .tool-fade-delay-2,
-  .tool-fade-delay-3 {
+  .tool-fade-delay-3,
+  .tool-cube-float,
+  .tool-float-card-a,
+  .tool-float-card-b,
+  .tool-orb-float-a,
+  .tool-orb-float-b {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
   }
 }
+
+/* 3D System Showcase Box & Orbiting Elements */
+@keyframes toolCubeFloat {
+  0%, 100% {
+    transform: translateY(0px) rotateX(10deg) rotateY(-16deg);
+  }
+  50% {
+    transform: translateY(-9px) rotateX(13deg) rotateY(-10deg);
+  }
+}
+
+@keyframes toolFloatCardA {
+  0%, 100% {
+    transform: translateY(0px) rotate(-6deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(-4deg);
+  }
+}
+
+@keyframes toolFloatCardB {
+  0%, 100% {
+    transform: translateY(0px) rotate(4deg);
+  }
+  50% {
+    transform: translateY(7px) rotate(2deg);
+  }
+}
+
+@keyframes toolOrbFloatA {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px);
+  }
+  50% {
+    transform: translate3d(-6px, -10px, 0px);
+  }
+}
+
+@keyframes toolOrbFloatB {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px);
+  }
+  50% {
+    transform: translate3d(7px, 8px, 0px);
+  }
+}
+
+.tool-cube-float {
+  animation: toolCubeFloat 6s ease-in-out infinite;
+  transform-style: preserve-3d;
+}
+
+.tool-float-card-a {
+  animation: toolFloatCardA 5.2s ease-in-out infinite;
+}
+
+.tool-float-card-b {
+  animation: toolFloatCardB 5.8s ease-in-out infinite;
+}
+
+.tool-orb-float-a {
+  animation: toolOrbFloatA 4.8s ease-in-out infinite;
+}
+
+.tool-orb-float-b {
+  animation: toolOrbFloatB 5.4s ease-in-out infinite;
+}
+
 

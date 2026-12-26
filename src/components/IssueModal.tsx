@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { showToast } from '../utils/toast';
 import {
   X,
   Paperclip,
@@ -8,6 +9,7 @@ import {
   Sparkles,
   Send,
   User,
+  UserPlus,
   Phone,
   Mail,
   Tag,
@@ -73,10 +75,10 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       const saved = localStorage.getItem('TICKET_MODAL_DESIGN');
       if (saved === 'cards' || saved === 'executive' || saved === 'wizard' || saved === 'compact') {
         return saved;
-      }
-    } catch {}
+ }
+ } catch {}
     return 'cards'; // Default to Cards layout as requested!
-  });
+ });
 
   // Step state for Wizard mode
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
@@ -89,7 +91,19 @@ export const IssueModal: React.FC<IssueModalProps> = ({
   const [type, setType] = useState(categories[0]?.name || 'تقني / Technical');
   const [desc, setDesc] = useState('');
   const [assigned, setAssigned] = useState(categories[0]?.assignedTeam || 'فريق الدعم البرمجي');
-  const [owner, setOwner] = useState(categories[0]?.defaultOwner || 'محمد علي');
+  const [customStaffList, setCustomStaffList] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('ENTERPRISE_CUSTOM_STAFF_V1');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim()) : [];
+ } catch {
+      return [];
+ }
+ });
+  const [owner, setOwner] = useState('');
+  const [isCustomOwnerMode, setIsCustomOwnerMode] = useState(false);
+  const [customOwnerInput, setCustomOwnerInput] = useState('');
+  const [customOwnerError, setCustomOwnerError] = useState('');
   const [isExternalOwner, setIsExternalOwner] = useState(false);
   const [selectedVendorId, setSelectedVendorId] = useState<string>('');
   const [saveToDirectory, setSaveToDirectory] = useState<boolean>(false);
@@ -105,6 +119,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
   const [attachment, setAttachment] = useState<{ name: string; url: string; size?: string } | undefined>(undefined);
 
   const isEditMode = Boolean(initialData && initialData.id);
+  const customOwnerInputRef = useRef<HTMLInputElement | null>(null);
 
   // Collision detection hook for edit mode
   const { otherViewers, hasCollision } = useTicketCollision(
@@ -118,9 +133,9 @@ export const IssueModal: React.FC<IssueModalProps> = ({
     if (!vendorId || vendorId === 'new') {
       if (!extTicketId.trim()) {
         setExtTicketId(generateExternalTicketRef(extCompany, extName, issues));
-      }
+ }
       return;
-    }
+ }
     const found = externalVendors.find((v) => v.id === vendorId);
     if (found) {
       setExtName(found.name);
@@ -131,8 +146,8 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       setExtNotes(found.notes || '');
       // Automatically generate sequential external case reference like INC-1006 ("يتكتب لوحده ويمشي بالترتيب")
       setExtTicketId(generateExternalTicketRef(found.company, found.name, issues));
-    }
-  };
+ }
+ };
 
   // Notify team presence when editing an existing ticket
   useEffect(() => {
@@ -140,9 +155,9 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       collisionManager.notifyFocus(initialData.id, 'editing', currentUser);
       return () => {
         collisionManager.notifyBlur(initialData.id, currentUser);
-      };
-    }
-  }, [isOpen, initialData?.id, currentUser]);
+ };
+ }
+ }, [isOpen, initialData?.id, currentUser]);
 
   const activeSessionKeyRef = useRef<string | null>(null);
 
@@ -151,15 +166,25 @@ export const IssueModal: React.FC<IssueModalProps> = ({
     if (!isOpen) {
       activeSessionKeyRef.current = null;
       return;
-    }
+ }
 
     const currentSessionKey = initialData?.id || (initialData?.client ? `prefill_${initialData.client}` : 'new_ticket_session');
     if (activeSessionKeyRef.current === currentSessionKey) {
       // Modal is already open and initialized for this ticket - NEVER wipe user input!
       return;
-    }
+ }
 
     activeSessionKeyRef.current = currentSessionKey;
+
+    const accountNames = new Set(users.map((u) => u.name.trim()).filter(Boolean));
+    const availableCustomStaff = Array.from(
+      new Set([
+        ...customStaffList.map((s) => s.trim()).filter(Boolean),
+        ...issues
+          .filter((it) => !it.isExternalOwner && it.owner && !accountNames.has(it.owner.trim()))
+          .map((it) => it.owner.trim()),
+      ])
+    );
 
     if (initialData) {
       setClient(initialData.client || '');
@@ -169,7 +194,15 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       setType(initialData.type || categories[0]?.name || 'تقني / Technical');
       setDesc(initialData.desc || '');
       setAssigned(initialData.assigned || categories[0]?.assignedTeam || 'فريق الدعم البرمجي');
-      setOwner(initialData.owner || categories[0]?.defaultOwner || 'محمد علي');
+      const existingOwner = (initialData.owner || '').trim();
+      const nonAccountOwner =
+        existingOwner && (!accountNames.has(existingOwner) || customStaffList.includes(existingOwner))
+          ? existingOwner
+          : '';
+      setOwner(nonAccountOwner || availableCustomStaff[0] || '');
+      setIsCustomOwnerMode(!nonAccountOwner && availableCustomStaff.length === 0);
+      setCustomOwnerInput('');
+      setCustomOwnerError('');
       setIsExternalOwner(Boolean(initialData.isExternalOwner));
       setSelectedVendorId(initialData.externalOwnerDetails?.vendorId || '');
       setSaveToDirectory(false);
@@ -183,7 +216,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       setPriority(initialData.priority || 'Medium');
       setStatus(initialData.status || 'Open');
       setAttachment(initialData.attachment);
-    } else {
+ } else {
       setClient('');
       setClientEmail('');
       setClientPhone('');
@@ -191,7 +224,11 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       const firstCat = categories[0];
       setType(firstCat?.name || 'تقني / Technical');
       setAssigned(firstCat?.assignedTeam || 'فريق الدعم البرمجي');
-      setOwner(firstCat?.defaultOwner || 'محمد علي');
+      const defaultFirstOwner = availableCustomStaff[0] || '';
+      setOwner(defaultFirstOwner);
+      setIsCustomOwnerMode(availableCustomStaff.length === 0);
+      setCustomOwnerInput('');
+      setCustomOwnerError('');
       setIsExternalOwner(false);
       setSelectedVendorId('');
       setSaveToDirectory(false);
@@ -206,38 +243,37 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       setPriority('Medium');
       setStatus('Open');
       setAttachment(undefined);
-    }
+ }
     setWizardStep(1);
-  }, [isOpen, initialData?.id, initialData?.client]);
+ }, [isOpen, initialData?.id, initialData?.client]);
 
   // Handle design change and persist
   const handleSelectDesign = (design: ModalDesignType) => {
     setModalDesign(design);
     try {
       localStorage.setItem('TICKET_MODAL_DESIGN', design);
-    } catch {}
-  };
+ } catch {}
+ };
 
   if (!isOpen) return null;
 
-  // Auto-route on category change
+  // Auto-route on category change (do not inject system account names into assigned employee field)
   const handleCategoryChange = (catName: string) => {
     setType(catName);
     const selectedCat = categories.find((c) => c.name === catName);
     if (selectedCat) {
       setAssigned(selectedCat.assignedTeam);
-      setOwner(selectedCat.defaultOwner);
-    }
-  };
+ }
+ };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (file.size > 2 * 1024 * 1024) {
-      alert('حجم الملف المرفق يتجاوز الحد المسموح به (2 ميجابايت)!');
+      showToast('حجم الملف المرفق يتجاوز الحد المسموح به (2 ميجابايت)!', 'warning');
       return;
-    }
+ }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -245,26 +281,44 @@ export const IssueModal: React.FC<IssueModalProps> = ({
         name: file.name,
         url: event.target?.result as string,
         size: `${(file.size / 1024).toFixed(1)} KB`,
-      });
-    };
+ });
+ };
     reader.readAsDataURL(file);
-  };
+ };
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!client.trim() || !desc.trim()) {
-      alert('يرجى كتابة اسم العميل وتفاصيل وصف المشكلة قبل الحفظ!');
+      showToast('يرجى كتابة اسم العميل وتفاصيل وصف المشكلة قبل الحفظ!', 'warning');
       return;
-    }
+ }
 
     if (isExternalOwner && !extName.trim()) {
-      alert('يرجى كتابة اسم المسؤول أو الجهة الخارجية المعينة!');
+      showToast('يرجى كتابة اسم المسؤول أو الجهة الخارجية المعينة!', 'warning');
       return;
-    }
+ }
+
+    const internalOwnerName = isCustomOwnerMode ? customOwnerInput.trim() : owner.trim();
+    if (!isExternalOwner && !internalOwnerName) {
+      setCustomOwnerError('يرجى كتابة اسم الموظف المسؤول عن التذكرة');
+      setIsCustomOwnerMode(true);
+      setTimeout(() => customOwnerInputRef.current?.focus(), 0);
+      return;
+ }
+
+    if (!isExternalOwner && internalOwnerName) {
+      if (!customStaffList.includes(internalOwnerName)) {
+        const updatedCustomStaff = [internalOwnerName, ...customStaffList].slice(0, 50);
+        setCustomStaffList(updatedCustomStaff);
+        try {
+          localStorage.setItem('ENTERPRISE_CUSTOM_STAFF_V1', JSON.stringify(updatedCustomStaff));
+ } catch {}
+ }
+ }
 
     const finalOwner = isExternalOwner
       ? (extName.trim() ? (extCompany.trim() ? `${extName.trim()} (${extCompany.trim()})` : extName.trim()) : 'طرف خارجي')
-      : owner;
+      : internalOwnerName;
 
     if (isExternalOwner && saveToDirectory && extName.trim() && onSaveVendor) {
       onSaveVendor({
@@ -274,8 +328,8 @@ export const IssueModal: React.FC<IssueModalProps> = ({
         phone: extPhone.trim() || undefined,
         email: extEmail.trim() || undefined,
         notes: extNotes.trim() || undefined,
-      });
-    }
+ });
+ }
 
     onSave({
       client,
@@ -297,22 +351,22 @@ export const IssueModal: React.FC<IssueModalProps> = ({
             externalTicketId: extTicketId.trim() || undefined,
             notes: extNotes.trim() || undefined,
             vendorId: selectedVendorId && selectedVendorId !== 'new' ? selectedVendorId : undefined,
-          }
+ }
         : undefined,
       priority,
       status,
       attachment,
-    });
+ });
 
     onClose();
-  };
+ };
 
   // Keyboard shortcut Ctrl+Enter
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       handleSubmit();
-    }
-  };
+ }
+ };
 
   // Projected SLA deadline preview
   const currentCat = categories.find((c) => c.name === type);
@@ -329,7 +383,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
         c.keywords &&
         c.keywords.some((k) => desc.toLowerCase().includes(k.toLowerCase()))
     );
-  })();
+ })();
 
   const detectedKeyword = detectedCategory?.keywords?.find((k) =>
     desc.toLowerCase().includes(k.toLowerCase())
@@ -344,7 +398,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
     activeBorder: string;
     activeBg: string;
     icon: typeof Flame;
-  }[] = [
+ }[] = [
     {
       key: 'Critical',
       label: 'حرج جداً (Critical)',
@@ -353,7 +407,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       activeBorder: 'border-rose-500 ring-2 ring-rose-500/20',
       activeBg: 'bg-rose-50/80 dark:bg-rose-950/40',
       icon: Flame,
-    },
+ },
     {
       key: 'High',
       label: 'أولوية عالية (High)',
@@ -362,7 +416,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       activeBorder: 'border-amber-500 ring-2 ring-amber-500/20',
       activeBg: 'bg-amber-50/80 dark:bg-amber-950/40',
       icon: AlertTriangle,
-    },
+ },
     {
       key: 'Medium',
       label: 'متوسطة (Medium)',
@@ -371,7 +425,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       activeBorder: 'border-blue-500 ring-2 ring-blue-500/20',
       activeBg: 'bg-blue-50/80 dark:bg-blue-950/40',
       icon: Clock,
-    },
+ },
     {
       key: 'Low',
       label: 'منخفضة (Low)',
@@ -380,7 +434,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       activeBorder: 'border-emerald-500 ring-2 ring-emerald-500/20',
       activeBg: 'bg-emerald-50/80 dark:bg-emerald-950/40',
       icon: ArrowDown,
-    },
+ },
   ];
 
   // Reusable Professional Owner Selector (Internal vs. External / Third-party)
@@ -400,10 +454,10 @@ export const IssueModal: React.FC<IssueModalProps> = ({
               !isExternalOwner
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+ }`}
           >
             <Building className="w-3 h-3" />
-            <span>فريق داخلي 🏢</span>
+            <span>فريق داخلي</span>
           </button>
           <button
             type="button"
@@ -411,22 +465,22 @@ export const IssueModal: React.FC<IssueModalProps> = ({
               setIsExternalOwner(true);
               if (!extTicketId.trim()) {
                 setExtTicketId(generateExternalTicketRef(extCompany, extName, issues));
-              }
-            }}
+ }
+ }}
             className={`px-2.5 py-1 rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
               isExternalOwner
                 ? 'bg-purple-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+ }`}
           >
             <Globe className="w-3 h-3" />
-            <span>طرف خارجي 🌐</span>
+            <span>طرف خارجي</span>
           </button>
         </div>
       </div>
 
       {!isExternalOwner ? (
-        /* Internal User Selection */
+        /* Internal User Selection + Custom Employee Name Support */
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div>
             <label className="block font-medium text-slate-600 dark:text-slate-400 text-[11px] mb-1">
@@ -442,20 +496,137 @@ export const IssueModal: React.FC<IssueModalProps> = ({
           </div>
 
           <div>
-            <label className="block font-medium text-slate-600 dark:text-slate-400 text-[11px] mb-1">
-              الموظف / الفني المعين
-            </label>
-            <select
-              value={owner}
-              onChange={(e) => setOwner(e.target.value)}
-              className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 text-xs"
-            >
-              {users.map((u) => (
-                <option key={u.id} value={u.name}>
-                  {u.name} ({u.role}) • {u.department || 'الدعم'}
-                </option>
-              ))}
-            </select>
+            {(() => {
+              const registeredNames = new Set(users.map((u) => u.name.trim()).filter(Boolean));
+              const staffOptions = Array.from(
+                new Set([
+                  ...customStaffList.map((name) => name.trim()).filter(Boolean),
+                  ...issues
+                    .filter((it) => !it.isExternalOwner && it.owner && !registeredNames.has(it.owner.trim()))
+                    .map((it) => it.owner.trim()),
+                  ...(owner.trim() && (!registeredNames.has(owner.trim()) || customStaffList.includes(owner.trim()))
+                    ? [owner.trim()]
+                    : []),
+                ])
+              );
+
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block font-medium text-slate-600 dark:text-slate-400 text-[11px]">
+                      الموظف / الفني المعين
+                    </label>
+                    {staffOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isCustomOwnerMode) {
+                            setIsCustomOwnerMode(false);
+                            setCustomOwnerError('');
+                            if (!owner.trim() && staffOptions[0]) {
+                              setOwner(staffOptions[0]);
+ }
+ } else {
+                            setCustomOwnerInput('');
+                            setCustomOwnerError('');
+                            setIsCustomOwnerMode(true);
+                            setTimeout(() => customOwnerInputRef.current?.focus(), 0);
+ }
+ }}
+                        className="text-[10px] font-bold text-indigo-600 dark:text-sky-400 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        {isCustomOwnerMode ? (
+                          <span>↩ اختيار من الموظفين المضافين</span>
+                        ) : (
+                          <>
+                            <UserPlus className="w-3 h-3" />
+                            <span>+ إضافة اسم موظف</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {isCustomOwnerMode || staffOptions.length === 0 ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          ref={customOwnerInputRef}
+                          type="text"
+                          value={customOwnerInput}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCustomOwnerInput(val);
+                            setOwner(val);
+                            if (customOwnerError) setCustomOwnerError('');
+ }}
+                          placeholder="اكتب اسم الموظف المسؤول أو الشغال ع التيكت..."
+                          className={`w-full bg-white dark:bg-slate-900 border rounded-xl px-3 py-1.5 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 text-xs ${
+                            customOwnerError
+                              ? 'border-rose-500 focus:ring-rose-500'
+                              : 'border-indigo-400 dark:border-sky-500 focus:ring-indigo-500'
+ }`}
+                        />
+                        {customOwnerInput.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const trimmed = customOwnerInput.trim();
+                              if (!trimmed) return;
+                              if (!customStaffList.includes(trimmed)) {
+                                const updated = [trimmed, ...customStaffList].slice(0, 50);
+                                setCustomStaffList(updated);
+                                try {
+                                  localStorage.setItem('ENTERPRISE_CUSTOM_STAFF_V1', JSON.stringify(updated));
+ } catch {}
+ }
+                              setOwner(trimmed);
+                              setIsCustomOwnerMode(false);
+                              setCustomOwnerError('');
+ }}
+                            className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[11px] font-bold shrink-0 cursor-pointer transition"
+                            title="تثبيت وحفظ الاسم في القائمة"
+                          >
+                            تثبيت
+                          </button>
+                        )}
+                      </div>
+                      {customOwnerError ? (
+                        <p className="text-[10px] font-bold text-rose-500">{customOwnerError}</p>
+                      ) : (
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          اكتب اسم الموظف المسؤول فقط (لا يتم عرض حسابات النظام هنا).
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <select
+                      value={owner}
+                      onChange={(e) => {
+                        if (e.target.value === '__CUSTOM_NEW__') {
+                          setCustomOwnerInput('');
+                          setCustomOwnerError('');
+                          setIsCustomOwnerMode(true);
+                          setTimeout(() => customOwnerInputRef.current?.focus(), 0);
+ } else {
+                          setOwner(e.target.value);
+                          setCustomOwnerError('');
+ }
+ }}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 text-xs"
+                    >
+                      <option value="">— اختر الموظف المسؤول عن التذكرة —</option>
+                      {staffOptions.map((name) => (
+                        <option key={`staff-${name}`} value={name}>
+{name}
+                        </option>
+                      ))}
+                      <option value="__CUSTOM_NEW__">+ إضافة اسم موظف جديد...</option>
+                    </select>
+                  )}
+                </>
+              );
+ })()}
           </div>
         </div>
       ) : (
@@ -475,7 +646,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
           {externalVendors.length > 0 && (
             <div className="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-xl border border-purple-200/80 dark:border-purple-800/60 space-y-1">
               <label className="block font-bold text-purple-900 dark:text-purple-300 text-[11px] flex items-center justify-between">
-                <span>⚡ اختيار سريع من دليل الشركاء والموردين المسجلين:</span>
+                <span>اختيار سريع من دليل الشركاء والموردين المسجلين:</span>
                 {selectedVendorId && selectedVendorId !== 'new' && (
                   <button
                     type="button"
@@ -486,7 +657,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       setExtPhone('');
                       setExtEmail('');
                       setExtNotes('');
-                    }}
+ }}
                     className="text-[10px] text-purple-600 dark:text-purple-400 hover:underline font-semibold"
                   >
                     + كتابة طرف جديد
@@ -501,10 +672,10 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                 <option value="">— اختيار جهة أو شركة خارجية من الدليل —</option>
                 {externalVendors.map((v) => (
                   <option key={v.id} value={v.id}>
-                    🏢 {v.company} • {v.name} ({v.role})
+{v.company} • {v.name} ({v.role})
                   </option>
                 ))}
-                <option value="new">✏️ + إدخال جهة / مسؤول خارجي جديد يدويًا</option>
+                <option value="new">+ إدخال جهة / مسؤول خارجي جديد يدويًا</option>
               </select>
             </div>
           )}
@@ -520,7 +691,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                 onChange={(e) => {
                   setExtName(e.target.value);
                   if (selectedVendorId && selectedVendorId !== 'new') setSelectedVendorId('new');
-                }}
+ }}
                 placeholder="مثال: م/ أحمد مصطفى أو خدمة عملاء AWS"
                 className="w-full bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-700/80 rounded-xl px-3 py-1.5 text-slate-900 dark:text-white font-semibold text-xs focus:ring-2 focus:ring-purple-500"
               />
@@ -548,11 +719,11 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                 onChange={(e) => setExtRole(e.target.value)}
                 className="w-full bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-700 rounded-xl px-3 py-1.5 text-slate-900 dark:text-white font-semibold text-xs focus:ring-2 focus:ring-purple-500"
               >
-                <option value="مورد معتمد (Vendor)">🏢 مورد معتمد (Vendor)</option>
-                <option value="مزود خدمة سحابية / تقنية">🌐 مزود خدمة سحابية / تقنية (Service Provider)</option>
-                <option value="مقاول صيانة / دعم خارجي">🛠️ مقاول صيانة / دعم خارجي (Contractor)</option>
-                <option value="شريك تقني متكامل">🤝 شريك تقني متكامل (Tech Partner)</option>
-                <option value="ممثل طرف العميل">👤 ممثل طرف العميل (Client Representative)</option>
+                <option value="مورد معتمد (Vendor)">مورد معتمد (Vendor)</option>
+                <option value="مزود خدمة سحابية / تقنية">مزود خدمة سحابية / تقنية (Service Provider)</option>
+                <option value="مقاول صيانة / دعم خارجي">مقاول صيانة / دعم خارجي (Contractor)</option>
+                <option value="شريك تقني متكامل">شريك تقني متكامل (Tech Partner)</option>
+                <option value="ممثل طرف العميل">ممثل طرف العميل (Client Representative)</option>
               </select>
             </div>
 
@@ -586,7 +757,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                 </button>
               </div>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
-                <span>💡 يتم توليد وكتابة رقم البلاغ تلقائياً بالتسلسل (مثل INC-1006)، ويمكنك تعديله بحرية.</span>
+                <span>يتم توليد وكتابة رقم البلاغ تلقائياً بالتسلسل (مثل INC-1006)، ويمكنك تعديله بحرية.</span>
               </p>
             </div>
 
@@ -595,7 +766,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                 <span>هاتف / واتساب الطرف الخارجي</span>
                 {extPhone.trim() && (
                   <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-1">
-                    <span>🟢 مفعل للمراسلة</span>
+                    <span>مفعل للمراسلة</span>
                   </span>
                 )}
               </label>
@@ -646,7 +817,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                 onChange={(e) => setSaveToDirectory(e.target.checked)}
                 className="w-4 h-4 text-purple-600 rounded-md border-purple-300 focus:ring-purple-500 cursor-pointer"
               />
-              <span>حفظ هذا الطرف في دليل الشركاء والموردين الدائمين للرجوع إليه بضغطة زر لاحقاً 💾</span>
+              <span>حفظ هذا الطرف في دليل الشركاء والموردين الدائمين للرجوع إليه بضغطة زر لاحقاً</span>
             </label>
           )}
         </div>
@@ -660,7 +831,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       onKeyDown={handleKeyDown}
     >
       <div
-        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full rounded-3xl shadow-2xl overflow-hidden my-auto transition-all duration-200 flex flex-col max-h-[92vh] ${
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full rounded-2xl shadow-xl overflow-hidden my-auto transition-all duration-200 flex flex-col max-h-[92vh] ${
           modalDesign === 'executive'
             ? 'max-w-5xl'
             : modalDesign === 'wizard'
@@ -668,7 +839,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
             : modalDesign === 'compact'
             ? 'max-w-xl'
             : 'max-w-3xl' // cards layout width
-        }`}
+ }`}
       >
         {/* ======================================================== */}
         {/* Top Header with Visual Design Selector & Close Button */}
@@ -689,8 +860,8 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     {isEditMode ? `تعديل بيانات التذكرة: ${initialData?.id}` : 'فتح تذكرة وبلاغ جديد'}
                   </h3>
                   <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/25 text-indigo-300 border border-indigo-400/40">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span>توجيه ذكي ⚡</span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span>توجيه ذكي</span>
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-300/90 mt-0.5">
@@ -715,7 +886,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     modalDesign === 'cards'
                       ? 'bg-indigo-600 text-white shadow-md ring-2 ring-indigo-400'
                       : 'text-slate-200 hover:text-white hover:bg-slate-800/80'
-                  }`}
+ }`}
                 >
                   <LayoutGrid className="w-4 h-4 shrink-0 text-indigo-300" />
                   <span>بطاقات</span>
@@ -730,7 +901,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     modalDesign === 'executive'
                       ? 'bg-indigo-600 text-white shadow-md ring-2 ring-indigo-400'
                       : 'text-slate-200 hover:text-white hover:bg-slate-800/80'
-                  }`}
+ }`}
                 >
                   <Columns3 className="w-4 h-4 shrink-0 text-cyan-300" />
                   <span>تنفيذي</span>
@@ -745,7 +916,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     modalDesign === 'wizard'
                       ? 'bg-indigo-600 text-white shadow-md ring-2 ring-indigo-400'
                       : 'text-slate-200 hover:text-white hover:bg-slate-800/80'
-                  }`}
+ }`}
                 >
                   <ListOrdered className="w-4 h-4 shrink-0 text-amber-300" />
                   <span>خطوات</span>
@@ -760,7 +931,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     modalDesign === 'compact'
                       ? 'bg-indigo-600 text-white shadow-md ring-2 ring-indigo-400'
                       : 'text-slate-200 hover:text-white hover:bg-slate-800/80'
-                  }`}
+ }`}
                 >
                   <Zap className="w-4 h-4 shrink-0 text-yellow-300" />
                   <span>سريع</span>
@@ -942,7 +1113,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                         onClick={() => handleCategoryChange(detectedCategory.name)}
                         className="shrink-0 px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-bold text-[10px] transition shadow-xs"
                       >
-                        تحويل للقسم الآن 🚀
+                        تحويل للقسم الآن
                       </button>
                     </div>
                   )}
@@ -964,10 +1135,10 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                   {currentCat?.routingStrategy && (
                     <span className="text-[10px] bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 px-2 py-0.5 rounded-full font-bold">
                       {currentCat.routingStrategy === 'round_robin'
-                        ? '⚡ توزيع دوري'
+                        ? 'توزيع دوري'
                         : currentCat.routingStrategy === 'least_busy'
-                        ? '⚡ الأقل انشغالاً'
-                        : '⚡ تكليف مباشر'}
+                        ? 'الأقل انشغالاً'
+                        : 'تكليف مباشر'}
                     </span>
                   )}
                 </div>
@@ -1028,7 +1199,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                           isSelected
                             ? `${opt.activeBorder} ${opt.activeBg} shadow-sm`
                             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80 hover:border-slate-400'
-                        }`}
+ }`}
                       >
                         <div className="flex items-center justify-between mb-1.5">
                           <IconComponent className={`w-4 h-4 ${opt.color}`} />
@@ -1048,7 +1219,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                         </div>
                       </button>
                     );
-                  })}
+ })}
                 </div>
 
                 {/* SLA Live Preview Bar */}
@@ -1120,10 +1291,10 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       onChange={(e) => setStatus(e.target.value as IssueStatus)}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 text-xs"
                     >
-                      <option value="Open">🔴 مفتوحة (Open) - بدء العمل</option>
-                      <option value="In Progress">🔵 قيد المعالجة (In Progress)</option>
-                      <option value="Pending">🟠 معلقة بانتظار العميل (Pending)</option>
-                      <option value="Resolved">🟢 تم الحل (Resolved)</option>
+                      <option value="Open">مفتوحة (Open) - بدء العمل</option>
+                      <option value="In Progress">قيد المعالجة (In Progress)</option>
+                      <option value="Pending">معلقة بانتظار العميل (Pending)</option>
+                      <option value="Resolved">تم الحل (Resolved)</option>
                     </select>
                   </div>
                 </div>
@@ -1132,7 +1303,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
               {/* Submit Buttons Bar */}
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                  <Clock className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
+                  <Clock className="w-3.5 h-3.5 text-emerald-500" />
                   <span>يبدأ عداد الإنجاز تلقائياً فور الحفظ</span>
                 </div>
 
@@ -1238,7 +1409,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     {detectedCategory && (
                       <div className="mt-2 p-2 bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 rounded-xl flex items-center justify-between text-[11px]">
                         <span>
-                          💡 مقترح التوجيه لـ <strong>{detectedCategory.name}</strong> بناءً على كلمة <i>"{detectedKeyword}"</i>
+مقترح التوجيه لـ <strong>{detectedCategory.name}</strong> بناءً على كلمة <i>"{detectedKeyword}"</i>
                         </span>
                         <button
                           type="button"
@@ -1263,7 +1434,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       />
                       {attachment && (
                         <span className="text-[10px] text-emerald-600 font-bold block mt-1">
-                          ✓ تم إرفاق: {attachment.name}
+تم إرفاق: {attachment.name}
                         </span>
                       )}
                     </div>
@@ -1337,7 +1508,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                             priority === opt.key
                               ? `${opt.activeBorder} ${opt.activeBg} font-bold`
                               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-300'
-                          }`}
+ }`}
                         >
                           <span className="text-[11px]">{opt.label.split(' ')[0]}</span>
                           <span className={`text-[10px] ${opt.color}`}>●</span>
@@ -1415,7 +1586,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                           : isDone
                           ? 'text-emerald-600 dark:text-emerald-400 font-medium'
                           : 'text-slate-400'
-                      }`}
+ }`}
                     >
                       <div
                         className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
@@ -1424,14 +1595,14 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                             : isDone
                             ? 'bg-emerald-500 text-white'
                             : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
+ }`}
                       >
                         {isDone ? '✓' : s.step}
                       </div>
                       <span className="hidden sm:inline text-xs">{s.title}</span>
                     </button>
                   );
-                })}
+ })}
               </div>
 
               {/* Step 1: Client & Contact */}
@@ -1498,7 +1669,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                             tag === t
                               ? 'bg-indigo-600 text-white shadow-xs'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
-                          }`}
+ }`}
                         >
                           {t}
                         </button>
@@ -1543,7 +1714,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
 
                     {detectedCategory && (
                       <div className="mt-2 p-2 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-xl flex items-center justify-between text-[11px]">
-                        <span>💡 تحويل مقترح إلى <strong>{detectedCategory.name}</strong></span>
+                        <span>تحويل مقترح إلى <strong>{detectedCategory.name}</strong></span>
                         <button
                           type="button"
                           onClick={() => handleCategoryChange(detectedCategory.name)}
@@ -1567,7 +1738,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     />
                     {attachment && (
                       <span className="text-[10px] text-emerald-600 font-bold block mt-1">
-                        ✓ تم اختيار المرفق: {attachment.name}
+تم اختيار المرفق: {attachment.name}
                       </span>
                     )}
                   </div>
@@ -1591,7 +1762,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                             priority === opt.key
                               ? `${opt.activeBorder} ${opt.activeBg} font-bold`
                               : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                          }`}
+ }`}
                         >
                           <div className={`text-xs ${opt.color}`}>{opt.label.split(' ')[0]}</div>
                           <div className="text-[10px] text-slate-400 mt-0.5">حد المهلة: {currentCat?.slaHours?.[opt.key] || 24} س</div>
@@ -1661,15 +1832,15 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       type="button"
                       onClick={() => {
                         if (wizardStep === 1 && !client.trim()) {
-                          alert('يرجى إدخال اسم العميل قبل المتابعة!');
+                          showToast('يرجى إدخال اسم العميل قبل المتابعة!', 'warning');
                           return;
-                        }
+ }
                         if (wizardStep === 2 && !desc.trim()) {
-                          alert('يرجى إدخال تفاصيل المشكلة قبل المتابعة!');
+                          showToast('يرجى إدخال تفاصيل المشكلة قبل المتابعة!', 'warning');
                           return;
-                        }
+ }
                         setWizardStep((s) => (s + 1) as 1 | 2 | 3);
-                      }}
+ }}
                       className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold flex items-center gap-1.5 text-xs transition shadow-md shadow-indigo-600/30"
                     >
                       <span>التالي</span>
@@ -1768,10 +1939,10 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     onChange={(e) => setPriority(e.target.value as Priority)}
                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-1.5 text-slate-900 dark:text-white font-bold text-xs"
                   >
-                    <option value="Critical">🔴 Critical (حرج)</option>
-                    <option value="High">🟠 High (عالي)</option>
-                    <option value="Medium">🟡 Medium (متوسط)</option>
-                    <option value="Low">🟢 Low (منخفض)</option>
+                    <option value="Critical">Critical (حرج)</option>
+                    <option value="High">High (عالي)</option>
+                    <option value="Medium">Medium (متوسط)</option>
+                    <option value="Low">Low (منخفض)</option>
                   </select>
                 </div>
 

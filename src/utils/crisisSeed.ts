@@ -25,16 +25,23 @@ export const formatCrisisIncidentText = (incident: Partial<CrisisIncident>): str
     return trimmed.endsWith('.') ? trimmed : `${trimmed}.`;
   };
 
+  const isClosed = isCrisisClosedStatus(incident.status);
+  const duration = isClosed
+    ? computeCrisisDuration(incident.startTime || '', incident.closureTime || '', true)
+    : null;
+
   const lines = [
     `Sender: ${withTrailingDot(incident.sender)}`,
     `System Affected: ${withTrailingDot(incident.systemAffected)}`,
     `Start Time: ${withTrailingDot(incident.startTime)}`,
-    `Closure Time: ${withTrailingDot(incident.closureTime)}`,
+    ...(isClosed ? [`Closure Time: ${withTrailingDot(incident.closureTime)}`] : []),
+    ...(isClosed && duration ? [`Duration: ${withTrailingDot(duration)}`] : []),
     `Impact: ${withTrailingDot(incident.impact)}`,
     `Description: ${withTrailingDot(incident.description)}`,
     `Root cause: ${withTrailingDot(incident.rootCause)}`,
     `Owner: ${withTrailingDot(incident.owner)}`,
     `Status: ${withTrailingDot(incident.status)}`,
+    ...(isClosed && incident.closedBy ? [`Closed By: ${withTrailingDot(incident.closedBy)}`] : []),
   ];
 
   return lines.join('\n');
@@ -193,45 +200,95 @@ export const extractCrisisFromImageLocally = async (dataUrl: string): Promise<Pa
 };
 
 /**
- * Parses date strings like "10/12/2026 03:10 AM" (DD/MM/YYYY hh:mm AM/PM)
- * and returns readable duration like "30 دقيقة" or "30 min".
+ * Parses date strings like "10/12/2026 03:10 AM" (DD/MM/YYYY hh:mm AM/PM) or ISO dates
+ * into a local epoch timestamp in milliseconds.
  */
-export const computeCrisisDuration = (startTime: string, closureTime: string, isEn = false): string | null => {
-  if (!startTime || !closureTime) return null;
+export const parseCrisisDateTime = (str?: string): number | null => {
+  if (!str) return null;
+  const clean = str.trim().replace(/\.+$/, '');
+  if (!clean) return null;
+  const m = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?$/i);
+  if (!m) {
+    const parsed = Date.parse(clean);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  const day = Number(m[1]);
+  const month = Number(m[2]) - 1;
+  let year = Number(m[3]);
+  if (year < 100) year += 2000;
+  let hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = m[6] ? Number(m[6]) : 0;
+  const ampm = m[7]?.toUpperCase();
+  if (ampm === 'PM' && hour < 12) hour += 12;
+  if (ampm === 'AM' && hour === 12) hour = 0;
 
-  const parseDateTime = (str: string): number | null => {
-    const clean = str.trim().replace(/\.+$/, '');
-    const m = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
-    if (!m) {
-      const parsed = Date.parse(clean);
-      return Number.isNaN(parsed) ? null : parsed;
-    }
-    const day = Number(m[1]);
-    const month = Number(m[2]) - 1;
-    let year = Number(m[3]);
-    if (year < 100) year += 2000;
-    let hour = Number(m[4]);
-    const minute = Number(m[5]);
-    const ampm = m[6]?.toUpperCase();
-    if (ampm === 'PM' && hour < 12) hour += 12;
-    if (ampm === 'AM' && hour === 12) hour = 0;
+  const dt = new Date(year, month, day, hour, minute, second, 0);
+  return Number.isNaN(dt.getTime()) ? null : dt.getTime();
+};
 
-    const dt = new Date(year, month, day, hour, minute, 0, 0);
-    return Number.isNaN(dt.getTime()) ? null : dt.getTime();
+/**
+ * Returns outage duration in milliseconds between startTime and closureTime.
+ * Returns null if either timestamp is missing/invalid or closureTime is earlier than startTime.
+ */
+export const computeCrisisDurationMs = (startTime?: string, closureTime?: string): number | null => {
+  const s = parseCrisisDateTime(startTime);
+  const c = parseCrisisDateTime(closureTime);
+  if (s === null || c === null || c < s) return null;
+  return c - s;
+};
+
+/**
+ * Formats a millisecond duration into a clear human-readable string (days, hours, minutes).
+ */
+export const formatCrisisDurationMs = (durationMs: number, isEn = false): string => {
+  const totalMins = Math.floor(durationMs / 60000);
+  if (totalMins < 1) {
+    return isEn ? 'Less than 1 min' : 'أقل من دقيقة';
+  }
+  const days = Math.floor(totalMins / 1440);
+  const hrs = Math.floor((totalMins % 1440) / 60);
+  const mins = totalMins % 60;
+
+  if (isEn) {
+    const parts: string[] = [];
+    if (days > 0) parts.push(`${days}d`);
+    if (hrs > 0) parts.push(`${hrs}h`);
+    if (mins > 0) parts.push(`${mins}m`);
+    return parts.join(' ');
+  }
+
+  const formatArUnit = (value: number, one: string, two: string, few: string, many: string) => {
+    if (value === 1) return one;
+    if (value === 2) return two;
+    if (value >= 3 && value <= 10) return `${value} ${few}`;
+    return `${value} ${many}`;
   };
 
-  const s = parseDateTime(startTime);
-  const c = parseDateTime(closureTime);
-  if (s === null || c === null || c < s) return null;
+  const parts: string[] = [];
+  if (days > 0) parts.push(formatArUnit(days, 'يوم', 'يومان', 'أيام', 'يوم'));
+  if (hrs > 0) parts.push(formatArUnit(hrs, 'ساعة', 'ساعتان', 'ساعات', 'ساعة'));
+  if (mins > 0) parts.push(formatArUnit(mins, 'دقيقة', 'دقيقتان', 'دقائق', 'دقيقة'));
+  return parts.join(' و ');
+};
 
-  const diffMins = Math.round((c - s) / 60000);
-  if (diffMins < 60) {
-    return isEn ? `${diffMins} min` : `${diffMins} دقيقة`;
-  }
-  const hrs = Math.floor(diffMins / 60);
-  const mins = diffMins % 60;
-  if (mins === 0) return isEn ? `${hrs}h` : `${hrs} ساعة`;
-  return isEn ? `${hrs}h ${mins}m` : `${hrs} ساعة و ${mins} دقيقة`;
+/**
+ * Parses date strings like "10/12/2026 03:10 AM" (DD/MM/YYYY hh:mm AM/PM)
+ * and returns readable downtime duration like "30 دقيقة" or "1 ساعة و 15 دقيقة".
+ */
+export const computeCrisisDuration = (startTime: string, closureTime: string, isEn = false): string | null => {
+  const ms = computeCrisisDurationMs(startTime, closureTime);
+  if (ms === null) return null;
+  return formatCrisisDurationMs(ms, isEn);
+};
+
+/**
+ * Returns live elapsed outage duration for an open incident relative to nowMs.
+ */
+export const computeLiveOutageDuration = (startTime?: string, nowMs = Date.now(), isEn = false): string | null => {
+  const s = parseCrisisDateTime(startTime);
+  if (s === null || nowMs < s) return null;
+  return formatCrisisDurationMs(nowMs - s, isEn);
 };
 
 export const isCrisisClosedStatus = (status?: string): boolean => {

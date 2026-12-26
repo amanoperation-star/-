@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
 import supabaseSchemaSql from '../data/supabase_schema.sql?raw';
+import {
+  UsersSheetImportModal,
+  BulkImportUserPayload,
+  downloadUsersExcelTemplate,
+} from './UsersSheetImportModal';
 import { 
   Users, 
   Tag as TagIcon, 
@@ -56,7 +61,7 @@ import {
   BarChart3,
   Edit3,
 } from 'lucide-react';
-import { AppUser, CategoryRule, SoundSettings, SupabaseConfig, AuditLog, Issue, Priority, GeneralSettings, SystemBackupData, ExternalVendor, CabBusinessActivity, CrisisIncident } from '../types';
+import { AppUser, CategoryRule, SoundSettings, SupabaseConfig, AuditLog, Issue, Priority, GeneralSettings, SystemBackupData, ExternalVendor, CabBusinessActivity, CrisisIncident, PersonalTask, SlaSettings } from '../types';
 import { SyncConnectionStatus, ActiveUserPresence } from '../utils/realtimeSync';
 import { exportTicketsToCSV, exportTicketsToJSON } from '../utils/export';
 import { ALL_PERMISSIONS, getDefaultPermissionsForRole } from '../utils/permissions';
@@ -71,10 +76,13 @@ import { CloudSyncImportModal } from './CloudSyncImportModal';
 import { TableEditorTab } from './TableEditorTab';
 import { UserLoginHistoryModal } from './UserLoginHistoryModal';
 import { EmployeeLoginHistoryTab } from './EmployeeLoginHistoryTab';
+import { getDefaultPasswordForRole, hashPassword, maskPasswordDisplay } from '../utils/password';
+import { showToast } from '../utils/toast';
 
 interface AdminViewProps {
   users: AppUser[];
   onAddUser: (user: Omit<AppUser, 'id'>) => void;
+  onBulkImportUsers?: (payload: BulkImportUserPayload) => void;
   onUpdateUser?: (userId: string, updates: Partial<AppUser>) => void;
   onDeleteUser: (userId: string) => void;
   onUpdateUserPermissions: (userId: string, permissions: string[]) => void;
@@ -121,11 +129,15 @@ interface AdminViewProps {
   onNavigateToSla?: () => void;
   cabActivities?: CabBusinessActivity[];
   crisisIncidents?: CrisisIncident[];
+  personalTasks?: PersonalTask[];
+  savedPresentations?: any[];
+  slaSettings?: SlaSettings;
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
   users,
   onAddUser,
+  onBulkImportUsers,
   onUpdateUser,
   onDeleteUser,
   onUpdateUserPermissions,
@@ -171,6 +183,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onNavigateToSla,
   cabActivities = [],
   crisisIncidents = [],
+  personalTasks = [],
+  savedPresentations = [],
+  slaSettings,
   onImportCloudData,
 }) => {
   const [adminTab, setAdminTab] = useState<'general' | 'backup' | 'users' | 'login_history' | 'tags' | 'audio' | 'reports' | 'categories' | 'canned' | 'supabase' | 'csat' | 'audit' | 'vendors' | 'sla_page' | 'attachments' | 'analytics' | 'table_editor'>(
@@ -185,13 +200,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
     message: string;
     confirmLabel?: string;
     onConfirm: () => void;
-  } | null>(null);
+ } | null>(null);
 
   React.useEffect(() => {
     if (initialTab) {
       setAdminTab(initialTab);
-    }
-  }, [initialTab]);
+ }
+ }, [initialTab]);
 
   // External Vendors State
   const [showVendorModal, setShowVendorModal] = useState(false);
@@ -213,7 +228,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setVEmail('');
     setVNotes('');
     setShowVendorModal(true);
-  };
+ };
 
   const handleOpenEditVendor = (vendor: ExternalVendor) => {
     setEditingVendor(vendor);
@@ -224,14 +239,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setVEmail(vendor.email || '');
     setVNotes(vendor.notes || '');
     setShowVendorModal(true);
-  };
+ };
 
   const handleSaveVendorForm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!vName.trim()) {
-      alert('يرجى إدخال اسم المسؤول أو جهة الاتصال!');
+      showToast('يرجى إدخال اسم المسؤول أو جهة الاتصال!', 'warning');
       return;
-    }
+ }
     if (editingVendor && onUpdateExternalVendor) {
       onUpdateExternalVendor(editingVendor.id, {
         name: vName.trim(),
@@ -240,8 +255,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
         phone: vPhone.trim() || undefined,
         email: vEmail.trim() || undefined,
         notes: vNotes.trim() || undefined,
-      });
-    } else if (onAddExternalVendor) {
+ });
+ } else if (onAddExternalVendor) {
       onAddExternalVendor({
         name: vName.trim(),
         company: vCompany.trim() || 'جهة خارجية',
@@ -249,10 +264,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
         phone: vPhone.trim() || undefined,
         email: vEmail.trim() || undefined,
         notes: vNotes.trim() || undefined,
-      });
-    }
+ });
+ }
     setShowVendorModal(false);
-  };
+ };
 
   // User Login History Oversight Modal State
   const [loginHistoryUser, setLoginHistoryUser] = useState<AppUser | null>(null);
@@ -262,10 +277,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   // New User State
   const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [showUsersImportModal, setShowUsersImportModal] = useState(false);
   const [newUserName, setNewUserName] = useState('');
   const [newUserUsername, setNewUserUsername] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
-  const [newUserPassword, setNewUserPassword] = useState('123456');
+  const [newUserPassword, setNewUserPassword] = useState('123');
   const [showNewUserPassword, setShowNewUserPassword] = useState(false);
   const [newUserRole, setNewUserRole] = useState<'Admin' | 'Supervisor' | 'Agent'>('Agent');
   const [newUserDept, setNewUserDept] = useState('الدعم الفني والعمليات');
@@ -321,10 +337,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
         if (!isEditingSbRef.current) {
           if (supabaseConfig.url) setSbUrl(supabaseConfig.url);
           if (supabaseConfig.key) setSbKey(supabaseConfig.key);
-        }
-      }
-    }
-  }, [supabaseConfig?.url, supabaseConfig?.key]);
+ }
+ }
+ }
+ }, [supabaseConfig?.url, supabaseConfig?.key]);
 
   // Sound URL state
   const [soundUrlInput, setSoundUrlInput] = useState(soundSettings.alarmUrl);
@@ -332,32 +348,34 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const handleRoleChange = (role: 'Admin' | 'Supervisor' | 'Agent') => {
     setNewUserRole(role);
     setSelectedPermissions(getDefaultPermissionsForRole(role));
-  };
+ };
 
   const handleTestSound = () => {
     try {
       const audio = new Audio(soundSettings.alarmUrl);
       audio.volume = soundSettings.volume || 0.8;
       audio.play();
-    } catch {
-      alert('تعذر تشغيل الصوت، تأكد من صحة الرابط وسماح المتصفح بالصوت.');
-    }
-  };
+ } catch {
+      showToast('تعذر تشغيل الصوت، تأكد من صحة الرابط وسماح المتصفح بالصوت.', 'error');
+ }
+ };
 
   const handleSaveSound = () => {
     onUpdateSoundSettings({
       ...soundSettings,
       alarmUrl: soundUrlInput,
-    });
-    alert('تم حفظ إعدادات الصوت والشكل بنجاح!');
-  };
+ });
+    showToast('تم حفظ إعدادات الصوت والشكل بنجاح!', 'success');
+ };
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newUserName.trim() || !newUserUsername.trim() || !newUserEmail.trim()) {
-      alert('يرجى ملء جميع بيانات المستخدم!');
+      showToast('يرجى ملء جميع بيانات المستخدم!', 'warning');
       return;
-    }
+ }
+    const rawPassword = newUserPassword.trim() || getDefaultPasswordForRole(newUserRole);
+    const hashedPassword = await hashPassword(rawPassword);
     onAddUser({
       name: newUserName.trim(),
       username: newUserUsername.trim(),
@@ -366,36 +384,37 @@ export const AdminView: React.FC<AdminViewProps> = ({
       department: newUserDept,
       avatar: newUserName.trim().charAt(0),
       permissions: selectedPermissions,
-      password: newUserPassword.trim() || '123456',
-    });
+      password: hashedPassword,
+ });
     setNewUserName('');
     setNewUserUsername('');
     setNewUserEmail('');
-    setNewUserPassword('123456');
+    setNewUserPassword('123');
     setSelectedPermissions(getDefaultPermissionsForRole('Agent'));
     setShowAddUserModal(false);
-  };
+ };
 
   const handleSaveUserPermissions = () => {
     if (!permissionModalUser) return;
     if (onUpdateUserPermissions) {
       onUpdateUserPermissions(permissionModalUser.id, editUserPermissions);
-    }
+ }
     setPermissionModalUser(null);
-  };
+ };
 
-  const handleSaveUserPassword = (e: React.FormEvent) => {
+  const handleSaveUserPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!passwordModalUser) return;
     if (!editPasswordInput.trim()) {
-      alert('يرجى إدخال كلمة المرور الجديدة!');
+      showToast('يرجى إدخال كلمة المرور الجديدة!', 'warning');
       return;
-    }
+ }
     if (onUpdateUserPassword) {
-      onUpdateUserPassword(passwordModalUser.id, editPasswordInput.trim());
-    }
+      const hashedPassword = await hashPassword(editPasswordInput.trim());
+      onUpdateUserPassword(passwordModalUser.id, hashedPassword);
+ }
     setPasswordModalUser(null);
-  };
+ };
 
   const handleOpenEditUser = (u: AppUser) => {
     setEditingUser(u);
@@ -409,7 +428,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setShowEditEmpPassword(false);
     setEditEmpSyncPermsOnRoleChange(true);
     setEditEmpError('');
-  };
+ };
 
   const handleSaveEditUser = (e: React.FormEvent) => {
     e.preventDefault();
@@ -425,7 +444,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (!trimmedName || !trimmedUsername || !trimmedEmail) {
       setEditEmpError('يرجى تعبئة الاسم الكامل، اسم المستخدم، والبريد الإلكتروني.');
       return;
-    }
+ }
 
     const duplicateUsername = users.some(
       (u) => u.id !== editingUser.id && u.username.trim().toLowerCase() === trimmedUsername.toLowerCase()
@@ -433,7 +452,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (duplicateUsername) {
       setEditEmpError('اسم المستخدم مسجل مسبقاً لموظف آخر، يرجى اختيار اسم مستخدم مختلف.');
       return;
-    }
+ }
 
     const duplicateEmail = users.some(
       (u) => u.id !== editingUser.id && u.email.trim().toLowerCase() === trimmedEmail.toLowerCase()
@@ -441,7 +460,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (duplicateEmail) {
       setEditEmpError('البريد الإلكتروني مسجل مسبقاً لموظف آخر.');
       return;
-    }
+ }
 
     const updates: Partial<AppUser> = {
       name: trimmedName,
@@ -450,37 +469,37 @@ export const AdminView: React.FC<AdminViewProps> = ({
       department: trimmedDept,
       role: editEmpRole,
       avatar: trimmedAvatar,
-    };
+ };
 
     if (trimmedPassword) {
       updates.password = trimmedPassword;
-    }
+ }
 
     if (editEmpSyncPermsOnRoleChange && editEmpRole !== editingUser.role) {
       updates.permissions = getDefaultPermissionsForRole(editEmpRole);
-    }
+ }
 
     if (onUpdateUser) {
       onUpdateUser(editingUser.id, updates);
-    }
+ }
     setEditingUser(null);
-  };
+ };
 
   // Layout mode: 'sidebar' (default enterprise split) vs 'ribbon' (top cards deck)
   const [navLayout, setNavLayout] = useState<'sidebar' | 'ribbon'>(() => {
     try {
       const saved = localStorage.getItem('ADMIN_VIEW_LAYOUT');
       if (saved === 'sidebar' || saved === 'ribbon') return saved;
-    } catch {}
+ } catch {}
     return 'sidebar';
-  });
+ });
 
   const handleSelectNavLayout = (layout: 'sidebar' | 'ribbon') => {
     setNavLayout(layout);
     try {
       localStorage.setItem('ADMIN_VIEW_LAYOUT', layout);
-    } catch {}
-  };
+ } catch {}
+ };
 
   // Search input within Admin Settings
   const [adminSearchQuery, setAdminSearchQuery] = useState('');
@@ -506,7 +525,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           icon: Sliders,
           badge: 'عام',
           badgeColor: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300',
-        },
+ },
         {
           id: 'backup',
           label: 'النسخ الاحتياطي والاستعادة',
@@ -514,27 +533,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
           icon: Database,
           badge: 'JSON',
           badgeColor: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300',
-        },
+ },
         {
           id: 'supabase',
           label: 'المزامنة السحابية (Supabase)',
           desc: 'ربط السحابة، المفاتيح، والنسخ الحي',
           icon: Cloud,
-          badge: supabaseConfig.connected ? 'متصل 🟢' : 'غير متصل ⚪',
+          badge: supabaseConfig.connected ? 'متصل' : 'غير متصل',
           badgeColor: supabaseConfig.connected
             ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
             : 'bg-slate-100 dark:bg-slate-800 text-slate-500',
-        },
+ },
         {
           id: 'table_editor',
           label: 'محرر ومستعرض الجداول (Table Editor)',
           desc: 'إدارة جداول Supabase واستعراض كود SQL المحدث',
           icon: Database,
-          badge: 'Table Editor ⚡',
+          badge: 'Table Editor',
           badgeColor: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300',
-        },
+ },
       ],
-    },
+ },
     {
       groupTitle: 'فريق العمل والأمان',
       groupKey: 'access',
@@ -547,23 +566,23 @@ export const AdminView: React.FC<AdminViewProps> = ({
           icon: Users,
           badge: `${users.length} موظف`,
           badgeColor: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300',
-        },
+ },
         {
           id: 'login_history',
-          label: 'سجل دخول وحضور الموظفين 🕒',
+          label: 'سجل دخول وحضور الموظفين',
           desc: 'مراقبة أوقات الدخول والخروج ومدة جلسات كل موظف',
           icon: Clock,
-          badge: `${onlineUsers.length} متصل 🟢`,
+          badge: `${onlineUsers.length} متصل`,
           badgeColor: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300',
-        },
+ },
         {
           id: 'vendors',
-          label: 'الجهات والشركاء الخارجيين 🌐',
+          label: 'الجهات والشركاء الخارجيين',
           desc: 'دليل الموردين، مقاولي الصيانة ومزودي الخدمات',
           icon: Globe,
           badge: `${externalVendors.length} جهة`,
           badgeColor: 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300',
-        },
+ },
         {
           id: 'audit',
           label: 'سجل التدقيق الأمني (Audit)',
@@ -571,9 +590,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
           icon: History,
           badge: `${auditLogs.length} سجل`,
           badgeColor: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400',
-        },
+ },
       ],
-    },
+ },
     {
       groupTitle: 'قواعد التشغيل و SLA',
       groupKey: 'rules',
@@ -581,12 +600,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
       items: [
         {
           id: 'sla_page',
-          label: 'صفحة منظومة SLA المتخصصة ⏱️',
+          label: 'صفحة منظومة SLA المتخصصة ⏱',
           desc: 'شاشة متكاملة للمصفوفة والرقابة وساعات الدوام والتجميد',
           icon: Clock,
-          badge: 'صفحة متخصصة ✨',
+          badge: 'صفحة متخصصة',
           badgeColor: 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300',
-        },
+ },
         {
           id: 'categories',
           label: 'الأقسام وقواعد SLA',
@@ -594,7 +613,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           icon: FolderTree,
           badge: `${categories.length} قسم`,
           badgeColor: 'bg-cyan-100 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300',
-        },
+ },
         {
           id: 'canned',
           label: 'الردود السريعة الذكية',
@@ -602,7 +621,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           icon: Zap,
           badge: `${cannedResponses.length} قالب`,
           badgeColor: 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300',
-        },
+ },
         {
           id: 'tags',
           label: 'الوسوم المخصصة (Tags)',
@@ -610,19 +629,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
           icon: TagIcon,
           badge: `${tags.length} وسم`,
           badgeColor: 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300',
-        },
+ },
         {
           id: 'audio',
           label: 'التنبيهات الصوتية والإنذار',
           desc: 'نغمات انتهاء SLA وتخصيص الصوت',
           icon: Volume2,
-          badge: soundSettings.muted ? 'صامت 🔕' : 'مفعل 🔔',
+          badge: soundSettings.muted ? 'صامت' : 'مفعل',
           badgeColor: soundSettings.muted
             ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
             : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300',
-        },
+ },
       ],
-    },
+ },
     {
       groupTitle: 'التقارير ومؤشرات الجودة',
       groupKey: 'insights',
@@ -630,12 +649,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
       items: [
         {
           id: 'analytics',
-          label: 'تحليلات ورسوم التوزيع 📊 (Recharts)',
+          label: 'تحليلات ورسوم التوزيع (Recharts)',
           desc: 'رسوم بيانية تفاعلية لتوزيع التذاكر حسب الأقسام والأولويات لهذا الشهر',
           icon: BarChart3,
-          badge: 'Recharts 📊',
+          badge: 'Recharts',
           badgeColor: 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300',
-        },
+ },
         {
           id: 'reports',
           label: 'التقارير المتقدمة والتصدير',
@@ -643,25 +662,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
           icon: FileSpreadsheet,
           badge: 'CSV',
           badgeColor: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300',
-        },
+ },
         {
           id: 'csat',
           label: 'تقييمات رضا العملاء (CSAT)',
           desc: 'سجل آراء وتقييمات العملاء والنجوم',
           icon: Star,
-          badge: `${avgCsat} ★`,
+          badge: `${avgCsat}`,
           badgeColor: 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300',
-        },
+ },
         {
           id: 'attachments',
           label: 'مركز الملفات والمرفقات (Attachment Center)',
           desc: 'استعراض وتحميل كافة الصور والمرفقات المركزية',
           icon: Paperclip,
-          badge: 'ملفات 📎',
+          badge: 'ملفات',
           badgeColor: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300',
-        },
+ },
       ],
-    },
+ },
   ];
 
   // Active item info
@@ -679,7 +698,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           item.desc.toLowerCase().includes(adminSearchQuery.toLowerCase()) ||
           group.groupTitle.toLowerCase().includes(adminSearchQuery.toLowerCase())
       ),
-    }))
+ }))
     .filter((group) => group.items.length > 0);
 
   return (
@@ -687,7 +706,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* ======================================================== */}
       {/* Modern Executive Top Banner with Live KPI Health Badges  */}
       {/* ======================================================== */}
-      <div className="relative bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white p-5 sm:p-6 rounded-3xl border border-slate-800 shadow-xl overflow-hidden">
+      <div className="relative bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white p-5 sm:p-6 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
         <div className="absolute top-0 right-0 w-96 h-full bg-gradient-to-l from-indigo-500/15 via-purple-500/10 to-transparent pointer-events-none" />
         <div className="absolute -bottom-8 left-16 w-48 h-24 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -722,11 +741,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </div>
               <div className="bg-slate-900/80 border border-slate-700/80 px-3 py-1 rounded-xl flex items-center gap-1.5 text-slate-300">
                 <Cloud className="w-3.5 h-3.5 text-emerald-400" />
-                <span>السحابة: <strong className="text-emerald-400 font-bold">مسجلة ونشطة تلقائياً 🟢</strong></span>
+                <span>السحابة: <strong className="text-emerald-400 font-bold">مسجلة ونشطة تلقائياً</strong></span>
               </div>
               <div className="bg-slate-900/80 border border-slate-700/80 px-3 py-1 rounded-xl flex items-center gap-1.5 text-slate-300">
                 <Star className="w-3.5 h-3.5 text-amber-400" />
-                <span>مؤشر CSAT: <strong className="text-amber-300 font-mono">{avgCsat} ★</strong></span>
+                <span>مؤشر CSAT: <strong className="text-amber-300 font-mono">{avgCsat}</strong></span>
               </div>
             </div>
           </div>
@@ -742,7 +761,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   navLayout === 'sidebar'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-slate-400 hover:text-white'
-                }`}
+ }`}
                 title="عرض القائمة الجانبية المصنفة"
               >
                 <PanelRightOpen className="w-3.5 h-3.5" />
@@ -755,7 +774,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   navLayout === 'ribbon'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-slate-400 hover:text-white'
-                }`}
+ }`}
                 title="عرض الشريط العلوي المجمع"
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
@@ -820,7 +839,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
 
             {/* Categorized Navigation Accordion/List */}
-            <div className="bg-white dark:bg-slate-800/90 rounded-3xl border border-slate-200 dark:border-slate-700/80 p-3 shadow-xs space-y-4">
+            <div className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 p-3 shadow-xs space-y-4">
               {filteredNavGroups.map((group) => {
                 const GroupIcon = group.icon;
                 return (
@@ -845,7 +864,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               isActive
                                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                                 : 'hover:bg-slate-100 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300'
-                            }`}
+ }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div
@@ -853,7 +872,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   isActive
                                     ? 'bg-white/20 text-white'
                                     : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400'
-                                }`}
+ }`}
                               >
                                 <ItemIcon className="w-4 h-4" />
                               </div>
@@ -862,7 +881,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 <span
                                   className={`text-[10px] block truncate ${
                                     isActive ? 'text-indigo-100' : 'text-slate-400'
-                                  }`}
+ }`}
                                 >
                                   {item.desc}
                                 </span>
@@ -876,7 +895,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     isActive
                                       ? 'bg-white/20 text-white'
                                       : item.badgeColor
-                                  }`}
+ }`}
                                 >
                                   {item.badge}
                                 </span>
@@ -884,20 +903,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               <ChevronLeft
                                 className={`w-3.5 h-3.5 transition-transform ${
                                   isActive ? 'text-white translate-x-0.5' : 'text-slate-400 opacity-40'
-                                }`}
+ }`}
                               />
                             </div>
                           </button>
                         );
-                      })}
+ })}
                     </div>
                   </div>
                 );
-              })}
+ })}
             </div>
 
             {/* Quick Helper Tip Card */}
-            <div className="bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/40 dark:to-slate-800/40 border border-indigo-200/80 dark:border-indigo-800/50 p-4 rounded-3xl text-xs space-y-1 text-slate-700 dark:text-slate-300">
+            <div className="bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/40 dark:to-slate-800/40 border border-indigo-200/80 dark:border-indigo-800/50 p-4 rounded-2xl text-xs space-y-1 text-slate-700 dark:text-slate-300">
               <span className="font-bold text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5 text-xs">
                 <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>إدارة فورية متزامنة</span>
@@ -913,7 +932,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           /* ---------------------------------------------------- */
           <div className="space-y-3">
             {/* Group Tabs Dock */}
-            <div className="bg-white dark:bg-slate-800/90 p-2 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-xs">
+            <div className="bg-white dark:bg-slate-800/90 p-2 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                 {adminNavGroups.map((group) => {
                   const GroupIcon = group.icon;
@@ -925,7 +944,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         isGroupActive
                           ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700/80 shadow-xs'
                           : 'bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800'
-                      }`}
+ }`}
                     >
                       <div className="flex items-center gap-1.5 font-bold text-xs mb-2 text-slate-800 dark:text-slate-200">
                         <GroupIcon className={`w-4 h-4 ${isGroupActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
@@ -943,16 +962,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 isActive
                                   ? 'bg-indigo-600 text-white shadow-xs'
                                   : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
-                              }`}
+ }`}
                             >
                               <span>{item.label.split(' ')[0]} {item.label.split(' ')[1] || ''}</span>
                             </button>
                           );
-                        })}
+ })}
                       </div>
                     </div>
                   );
-                })}
+ })}
               </div>
             </div>
           </div>
@@ -963,7 +982,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         {/* ---------------------------------------------------- */}
         <div className={navLayout === 'sidebar' ? 'lg:col-span-8 xl:col-span-9 min-w-0 space-y-4' : 'w-full space-y-4'}>
           {/* Breadcrumb & Section Header Card */}
-          <div className="bg-white dark:bg-slate-800/90 p-4 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-white dark:bg-slate-800/90 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shadow-xs">
                 {React.createElement(activeNavItem.icon, { className: 'w-5 h-5' })}
@@ -1022,6 +1041,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
           soundSettings={soundSettings}
           generalSettings={generalSettings}
           auditLogs={auditLogs}
+          externalVendors={externalVendors}
+          slaSettings={slaSettings}
+          cabActivities={cabActivities}
+          crisisIncidents={crisisIncidents}
+          personalTasks={personalTasks}
+          savedPresentations={savedPresentations}
           onRestoreBackup={onRestoreBackup}
           onResetSystemToDefault={onResetSystemToDefault}
         />
@@ -1032,18 +1057,36 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-2">
             <h3 className="font-bold text-slate-900 dark:text-white text-sm">حسابات الموظفين والمشرفين المسجلة</h3>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={downloadUsersExcelTemplate}
+                className="px-3.5 py-1.5 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 rounded-xl text-xs font-bold transition border border-sky-200 dark:border-sky-800 flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                title="تحميل شيت Excel نموذج جاهز لملء بيانات الموظفين"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>تحميل شيت نموذج</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowUsersImportModal(true)}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow flex items-center gap-1.5 cursor-pointer"
+                title="رفع شيت Excel أو CSV لإنشاء حسابات الموظفين دفعة واحدة"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>رفع شيت اليوزرات</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setSelectedLoginHistoryUserId('ALL');
                   setAdminTab('login_history');
-                }}
+ }}
                 className="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 rounded-xl text-xs font-bold transition border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 cursor-pointer shadow-2xs"
                 title="الانتقال إلى تبويب سجل حضور ودخول فريق العمل"
               >
                 <Clock className="w-3.5 h-3.5 text-emerald-500" />
-                <span>تبويب سجل الدخول والرقابة 🕒</span>
+                <span>سجل الدخول والرقابة</span>
               </button>
               <button
                 onClick={() => setShowAddUserModal(true)}
@@ -1055,17 +1098,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-800/90 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm overflow-hidden">
+          <div className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm overflow-hidden">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold">
                 <tr>
                   <th className="p-3.5">الاسم الكامل</th>
                   <th className="p-3.5">اسم المستخدم</th>
-                  <th className="p-3.5">كلمة المرور للدخول 🔐</th>
+                  <th className="p-3.5">كلمة المرور للدخول</th>
                   <th className="p-3.5">البريد الإلكتروني</th>
                   <th className="p-3.5">القسم</th>
                   <th className="p-3.5">الدور والصلاحيات</th>
-                  <th className="p-3.5 text-center">سجل الدخول والرقابة ⏱️</th>
+                  <th className="p-3.5 text-center">سجل الدخول والرقابة ⏱</th>
                   <th className="p-3.5 text-center">إجراء</th>
                 </tr>
               </thead>
@@ -1084,20 +1127,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <td className="p-3.5">
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 px-2 py-0.5 rounded text-[11px]">
-                          {u.password ? '••••••' : '123'}
+                          {maskPasswordDisplay(u.password)}
                         </span>
                         <button
                           type="button"
                           onClick={() => {
                             setPasswordModalUser(u);
-                            setEditPasswordInput(u.password || (u.role === 'Admin' ? 'admin' : '123'));
+                            setEditPasswordInput('');
                             setShowEditPassword(false);
-                          }}
+ }}
                           className="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-400 rounded-lg text-[10px] font-bold border border-indigo-200 dark:border-indigo-800 transition flex items-center gap-1 cursor-pointer"
                           title="تعديل أو إعادة ضبط كلمة المرور"
                         >
                           <Lock className="w-2.5 h-2.5" />
-                          <span>تعديل 🔑</span>
+                          <span>تعديل</span>
                         </button>
                       </div>
                     </td>
@@ -1112,7 +1155,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               : u.role === 'Supervisor'
                               ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-500/20 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-500/30'
                               : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30'
-                          }`}
+ }`}
                         >
                           {u.role}
                         </span>
@@ -1125,7 +1168,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 ? u.permissions
                                 : getDefaultPermissionsForRole(u.role)
                             );
-                          }}
+ }}
                           className="px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/60 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-700 rounded-full text-[10px] font-bold transition flex items-center gap-1 shadow-2xs"
                           title="عرض وتعديل الصلاحيات المخصصة"
                         >
@@ -1145,12 +1188,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         onClick={() => {
                           setSelectedLoginHistoryUserId(u.id);
                           setAdminTab('login_history');
-                        }}
+ }}
                         className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 rounded-xl text-[11px] font-bold border border-emerald-200 dark:border-emerald-800 transition flex items-center justify-center gap-1.5 mx-auto cursor-pointer shadow-2xs"
                         title="استعراض سجل أوقات الدخول والخروج في التبويب المخصص"
                       >
                         <Clock className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>سجل الدخول 🕒</span>
+                        <span>سجل الدخول</span>
                       </button>
                     </td>
                     <td className="p-3.5 text-center">
@@ -1173,8 +1216,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 message: `هل أنت متأكد من حذف الحساب (${u.name}) نهائياً؟`,
                                 confirmLabel: 'حذف الحساب',
                                 onConfirm: () => onDeleteUser(u.id),
-                              });
-                            }}
+ });
+ }}
                             className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
                             title="حذف الحساب"
                           >
@@ -1188,6 +1231,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </tbody>
             </table>
           </div>
+
+          <UsersSheetImportModal
+            isOpen={showUsersImportModal}
+            onClose={() => setShowUsersImportModal(false)}
+            existingUsers={users}
+            onImportUsers={(payload) => {
+              if (onBulkImportUsers) {
+                onBulkImportUsers(payload);
+ } else {
+                for (const u of payload.toAdd) onAddUser(u);
+                if (onUpdateUser) {
+                  for (const upd of payload.toUpdate) onUpdateUser(upd.userId, upd.updates);
+ }
+ }
+ }}
+          />
         </div>
       )}
 
@@ -1204,7 +1263,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* 2. EXTERNAL VENDORS & PARTNERS DIRECTORY TAB */}
       {adminTab === 'vendors' && (
         <div className="space-y-4">
-          <div className="bg-white dark:bg-slate-800/90 p-5 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
+          <div className="bg-white dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700/80 pb-4">
               <div>
                 <h4 className="font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
@@ -1309,7 +1368,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               {vendor.phone && (
                                 <a
                                   href={`https://wa.me/${vendor.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-                                    `السلام عليكم أستاذ ${vendor.name}، تواصل مباشر من فريق الدعم الفني والعمليات.`
+ `السلام عليكم أستاذ ${vendor.name}، تواصل مباشر من فريق الدعم الفني والعمليات.`
                                   )}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
@@ -1340,7 +1399,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 activeTicketsCount > 0
                                   ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
                                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                              }`}
+ }`}
                             >
                               {activeTicketsCount} تذكرة
                             </span>
@@ -1363,8 +1422,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     message: `هل أنت متأكد من حذف الشريك (${vendor.name} - ${vendor.company}) من الدليل؟`,
                                     confirmLabel: 'حذف الشريك',
                                     onConfirm: () => onDeleteExternalVendor?.(vendor.id),
-                                  });
-                                }}
+ });
+ }}
                                 className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
                                 title="حذف من الدليل"
                               >
@@ -1374,7 +1433,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           </td>
                         </tr>
                       );
-                    })}
+ })}
                   {externalVendors.length === 0 && (
                     <tr>
                       <td colSpan={7} className="p-6 text-center text-slate-400">
@@ -1390,7 +1449,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {/* Add / Edit Vendor Modal */}
           {showVendorModal && (
             <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-5 space-y-4 shadow-2xl animate-fadeIn">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-xl animate-fadeIn">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
                   <div className="flex items-center gap-2 text-purple-900 dark:text-purple-300 font-bold">
                     <Globe className="w-5 h-5 text-purple-600" />
@@ -1443,11 +1502,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         onChange={(e) => setVRole(e.target.value)}
                         className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-purple-500"
                       >
-                        <option value="مورد معتمد (Vendor)">🏢 مورد معتمد (Vendor)</option>
-                        <option value="مزود خدمة سحابية / تقنية">🌐 مزود خدمة سحابية / تقنية (Service Provider)</option>
-                        <option value="مقاول صيانة / دعم خارجي">🛠️ مقاول صيانة / دعم خارجي (Contractor)</option>
-                        <option value="شريك تقني متكامل">🤝 شريك تقني متكامل (Tech Partner)</option>
-                        <option value="ممثل طرف العميل">👤 ممثل طرف العميل (Client Representative)</option>
+                        <option value="مورد معتمد (Vendor)">مورد معتمد (Vendor)</option>
+                        <option value="مزود خدمة سحابية / تقنية">مزود خدمة سحابية / تقنية (Service Provider)</option>
+                        <option value="مقاول صيانة / دعم خارجي">مقاول صيانة / دعم خارجي (Contractor)</option>
+                        <option value="شريك تقني متكامل">شريك تقني متكامل (Tech Partner)</option>
+                        <option value="ممثل طرف العميل">ممثل طرف العميل (Client Representative)</option>
                       </select>
                     </div>
 
@@ -1505,7 +1564,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       type="submit"
                       className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold transition shadow-md shadow-purple-600/20"
                     >
-                      {editingVendor ? 'حفظ التعديلات' : 'حفظ الشريك في الدليل 💾'}
+                      {editingVendor ? 'حفظ التعديلات' : 'حفظ الشريك في الدليل'}
                     </button>
                   </div>
                 </form>
@@ -1517,7 +1576,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* 3. TAGS TAB */}
       {adminTab === 'tags' && (
-        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
+        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
           <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <TagIcon className="w-4 h-4 text-amber-500" />
             <span>إدارة وتخصيص الوسوم (Tags)</span>
@@ -1539,7 +1598,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 if (!newTagInput.trim()) return;
                 onAddTag(newTagInput.trim());
                 setNewTagInput('');
-              }}
+ }}
               className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow"
             >
               إضافة الوسم
@@ -1571,7 +1630,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* 3. AUDIO & ALERT STYLE TAB */}
       {adminTab === 'audio' && (
-        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-5">
+        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-5">
           <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Volume2 className="w-4 h-4 text-rose-500" />
             <span>التحكم في صوت وشكل التنبيهات والبلاغات الحرجة (SLA Alarm)</span>
@@ -1606,15 +1665,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     onUpdateSoundSettings({
                       ...soundSettings,
                       muted: !soundSettings.muted,
-                    })
-                  }
+ })
+ }
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
                     soundSettings.muted
                       ? 'bg-rose-600 text-white'
                       : 'bg-emerald-600 text-white'
-                  }`}
+ }`}
                 >
-                  {soundSettings.muted ? 'الصوت حالياً: مكتوم 🔇' : 'الصوت حالياً: مفعّل 🔊'}
+                  {soundSettings.muted ? 'الصوت حالياً: مكتوم' : 'الصوت حالياً: مفعّل'}
                 </button>
               </div>
             </div>
@@ -1633,11 +1692,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       onUpdateSoundSettings({
                         ...soundSettings,
                         alarmStyle: st.id as any,
-                      })
-                    }
+ })
+ }
                     className={`p-2.5 rounded-xl text-xs font-bold transition ${st.cls} ${
                       soundSettings.alarmStyle === st.id ? 'ring-2 ring-indigo-500 scale-102 shadow-xs' : 'opacity-80 hover:opacity-100'
-                    }`}
+ }`}
                   >
                     {st.label}
                   </button>
@@ -1657,7 +1716,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* SLA PAGE QUICK ACCESS */}
       {adminTab === 'sla_page' && (
-        <div className="bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 text-white p-6 sm:p-8 rounded-3xl shadow-xl border border-indigo-500/30 space-y-5 animate-fadeIn">
+        <div className="bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 text-white p-6 sm:p-8 rounded-2xl shadow-xl border border-indigo-500/30 space-y-5 animate-fadeIn">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 text-indigo-400">
@@ -1746,7 +1805,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* 5. CANNED RESPONSES */}
       {adminTab === 'canned' && (
-        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
+        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
           <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Zap className="w-4 h-4 text-yellow-500" />
             <span>الردود والأنماط الجاهزة (Canned Responses)</span>
@@ -1768,7 +1827,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 if (!newCannedInput.trim()) return;
                 onAddCannedResponse(newCannedInput.trim());
                 setNewCannedInput('');
-              }}
+ }}
               className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow"
             >
               إضافة الرد
@@ -1806,7 +1865,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           />
 
           {/* Quick Instant Export Tools Box */}
-          <div className="bg-white dark:bg-slate-800/90 p-5 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-xs space-y-4">
+          <div className="bg-white dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs space-y-4">
             <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
               <FileSpreadsheet className="w-4 h-4 text-emerald-500" />
               <span>أدوات التصدير الفوري وسحب الملفات المباشر</span>
@@ -1818,7 +1877,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="bg-slate-50 dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col justify-between space-y-3 shadow-2xs">
                 <div>
-                  <h5 className="font-bold text-xs text-indigo-600 dark:text-indigo-400">📊 التقرير الشامل لكافة التذاكر</h5>
+                  <h5 className="font-bold text-xs text-indigo-600 dark:text-indigo-400">التقرير الشامل لكافة التذاكر</h5>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                     سجل كامل بجميع الحالات، أوقات العمل الفعلية، مواعيد الـ SLA، وتقييمات العملاء.
                   </p>
@@ -1835,7 +1894,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
               <div className="bg-slate-50 dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col justify-between space-y-3 shadow-2xs">
                 <div>
-                  <h5 className="font-bold text-xs text-rose-600 dark:text-rose-400">⚠️ تقرير المتأخرات فقط (SLA Breached)</h5>
+                  <h5 className="font-bold text-xs text-rose-600 dark:text-rose-400">تقرير المتأخرات فقط (SLA Breached)</h5>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                     تصفية وتصدير فوري للتذاكر التي تجاوزت وقت المعالجة المسموح به لتقييم الالتزام.
                   </p>
@@ -1845,7 +1904,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   onClick={() => {
                     const breached = issues.filter((i) => i.status !== 'Resolved' && i.status !== 'Closed');
                     exportTicketsToCSV(breached, `SLA_Breached_Report_${new Date().toISOString().slice(0, 10)}.csv`);
-                  }}
+ }}
                   className="w-full py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <AlertTriangle className="w-3.5 h-3.5" />
@@ -1855,7 +1914,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
               <div className="bg-slate-50 dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col justify-between space-y-3 shadow-2xs">
                 <div>
-                  <h5 className="font-bold text-xs text-amber-600 dark:text-amber-400">💾 نسخة احتياطية برمجية (JSON)</h5>
+                  <h5 className="font-bold text-xs text-amber-600 dark:text-amber-400">نسخة احتياطية برمجية (JSON)</h5>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                     نسخة رقمية كاملة تحتوي على السجلات والتايم لاين والتعليقات لاستعادتها أو نقلها لأي نظام آخر.
                   </p>
@@ -1878,21 +1937,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {adminTab === 'supabase' && (
         <div className="space-y-6 animate-fadeIn">
           {/* Main Real-Time Branch Sync Card (منقولة من الترويسة للإعدادات) */}
-          <div className="bg-white dark:bg-slate-800/90 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm p-6 space-y-5">
+          <div className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm p-6 space-y-5">
             {/* Header & Status Indicator */}
             <div className="flex flex-wrap justify-between items-center gap-3 border-b border-slate-200 dark:border-slate-700/80 pb-4">
               <div className="flex items-center gap-3">
                 <div className="p-3 rounded-2xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.35)]">
-                  <Radio className="w-6 h-6 animate-pulse" />
+                  <Radio className="w-6 h-6" />
                 </div>
                 <div>
                   <h4 className="font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
-                    <span>المزامنة اللحظية بين الفروع 🌐</span>
+                    <span>المزامنة اللحظية بين الفروع</span>
                   </h4>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-ping"></span>
-                      السحابة مسجلة ونشطة تلقائياً 🟢 • متصلة ومزامنة فورية بين جميع الأجهزة والمتصفحات
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                      السحابة مسجلة ونشطة تلقائياً • متصلة ومزامنة فورية بين جميع الأجهزة والمتصفحات
                     </span>
                   </div>
                 </div>
@@ -1904,11 +1963,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 onClick={() => {
                   if (onRefreshRealtime) onRefreshRealtime();
                   onSyncSupabaseNow();
-                }}
+ }}
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-bold flex items-center gap-2 transition shadow-md shadow-emerald-600/25 text-xs active:scale-95 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>مزامنة فورية للكل ⚡</span>
+                <span>مزامنة فورية للكل</span>
               </button>
             </div>
 
@@ -1919,7 +1978,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <span>تزامن مباشر متعدد المناطق (Multi-Region)</span>
               </div>
               <p className="text-xs text-emerald-900 dark:text-emerald-200/90 leading-relaxed font-medium">
-                أي تذكرة تنشأ أو تعدل أو تُعلّق عليها تظهر فوراً لدى جميع أفراد الفريق في مختلف المدن والمناطق دون الحاجة لتحديث الصفحة! ⚡
+                أي تذكرة تنشأ أو تعدل أو تُعلّق عليها تظهر فوراً لدى جميع أفراد الفريق في مختلف المدن والمناطق دون الحاجة لتحديث الصفحة!
               </p>
             </div>
 
@@ -1957,7 +2016,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         </div>
                       </div>
                       <span className="text-[10px] px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-800/40">
-                        نشط الآن 🟢
+                        نشط الآن
                       </span>
                     </div>
                   ))
@@ -1971,7 +2030,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
 
           {/* Secondary: External Supabase Configuration via Publishable API Key */}
-          <div className="bg-white dark:bg-slate-800/90 p-6 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-5 max-w-3xl">
+          <div className="bg-white dark:bg-slate-800/90 p-6 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-5 max-w-3xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-md shadow-emerald-500/20">
@@ -1983,7 +2042,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       الربط بواسطة Publishable API Key
                     </h4>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                      أحدث معيار موصى به من Supabase ⚡
+                      أحدث معيار موصى به من Supabase
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -2016,7 +2075,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     سجل دخول إلى <strong className="text-indigo-600 dark:text-indigo-400">Supabase Dashboard</strong> وافتح مشروعك.
                   </li>
                   <li>
-                    من القائمة الجانبية اليسرى، اضغط على <strong>Project Settings</strong> (أيقونة الترس ⚙️).
+                    من القائمة الجانبية اليسرى، اضغط على <strong>Project Settings</strong> (أيقونة الترس).
                   </li>
                   <li>
                     اختر قسم <strong>API Keys</strong> أو <strong>API</strong>.
@@ -2043,7 +2102,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   onChange={(e) => {
                     setSbUrl(e.target.value);
                     setSbTestResult(null);
-                  }}
+ }}
                   placeholder="https://your-project-id.supabase.co"
                   className="w-full bg-slate-50 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 transition"
                   dir="ltr"
@@ -2063,10 +2122,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         : sbKey.trim().startsWith('eyJ')
                         ? 'text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/70 border-sky-300 dark:border-sky-800'
                         : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border-emerald-300 dark:border-emerald-800'
-                    }`}>
+ }`}>
                       <Key className="w-3 h-3" />
                       {sbKey.trim().startsWith('sb_publishable_') || sbKey.trim().startsWith('sbp_') 
-                        ? 'Publishable API Key موثق ⚡' 
+                        ? 'Publishable API Key موثق' 
                         : sbKey.trim().startsWith('eyJ') 
                         ? 'مفتاح عام صالح (JWT / Anon Key)' 
                         : 'مفتاح اتصال سحابي'}
@@ -2081,7 +2140,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     onChange={(e) => {
                       setSbKey(e.target.value);
                       setSbTestResult(null);
-                    }}
+ }}
                     placeholder="sbp_xxxxxxxxxxxxxxxxx أو eyJhbGciOiJIUzI1NiIsInR5cCI6..."
                     className="w-full bg-slate-50 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 pl-10 text-slate-900 dark:text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 transition"
                     dir="ltr"
@@ -2096,7 +2155,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </button>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <span>💡</span>
                   <span>المفتاح الآمن للواجهة الأمامية في Supabase. يمكنك لصق مفتاح Publishable الجديد أو مفتاح Anon القديم مباشرةً.</span>
                 </p>
               </div>
@@ -2107,7 +2165,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   sbTestResult.success
                     ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
                     : 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-                }`}>
+ }`}>
                   {sbTestResult.success ? (
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   ) : (
@@ -2174,13 +2232,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-50 via-indigo-50 to-blue-50 dark:from-slate-900 dark:via-indigo-950/60 dark:to-slate-900 border border-sky-300 dark:border-sky-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-sky-600 to-blue-600 text-white flex items-center justify-center shadow-md shadow-sky-600/30 shrink-0">
-                    <Cloud className="w-6 h-6 animate-pulse" />
+                    <Cloud className="w-6 h-6" />
                   </div>
                   <div>
                     <h5 className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-2">
                       <span>استعراض واسترجاع كافة بيانات السحابة (Cloud Data Explorer)</span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                        مباشر ⚡
+                        مباشر
                       </span>
                     </h5>
                     <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 font-medium leading-relaxed">
@@ -2195,7 +2253,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   className="px-5 py-2.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white rounded-xl text-xs font-black transition flex items-center gap-2 shadow-lg shadow-sky-600/30 cursor-pointer shrink-0"
                 >
                   <Download className="w-4 h-4" />
-                  <span>استيراد واسترجاع الكل من السحابة ⬇️</span>
+                  <span>استيراد واسترجاع الكل من السحابة ⬇</span>
                 </button>
               </div>
 
@@ -2208,45 +2266,45 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       setSbTestResult({
                         success: false,
                         message: 'يرجى إدخال كل من Project URL و Publishable API Key أولاً لإجراء الفحص.'
-                      });
+ });
                       return;
-                    }
+ }
                     setIsTestingSb(true);
                     setSbTestResult(null);
                     try {
                       if (onTestSupabaseConnection) {
                         const res = await onTestSupabaseConnection(sbUrl, sbKey);
                         setSbTestResult(res);
-                      } else {
+ } else {
                         // Fallback check
                         const cleanUrl = sbUrl.trim().replace(/\/+$/, '');
                         const res = await fetch(`${cleanUrl}/rest/v1/`, {
                           headers: {
                             apikey: sbKey.trim(),
                             Authorization: `Bearer ${sbKey.trim()}`
-                          }
-                        });
+ }
+ });
                         if (res.ok || res.status === 404 || res.status === 200) {
                           setSbTestResult({
                             success: true,
-                            message: 'تم التحقق من Publishable API Key بنجاح! الاتصال يعمل بصورة ممتازة 🟢'
-                          });
-                        } else {
+                            message: 'تم التحقق من Publishable API Key بنجاح! الاتصال يعمل بصورة ممتازة'
+ });
+ } else {
                           setSbTestResult({
                             success: false,
                             message: `فشل التحقق: رمز الاستجابة ${res.status}`
-                          });
-                        }
-                      }
-                    } catch (err: any) {
+ });
+ }
+ }
+ } catch (err: any) {
                       setSbTestResult({
                         success: false,
                         message: `تعذر الاتصال بـ Supabase: ${err?.message || 'تأكد من صحة الرابط ومفتاح الـ API'}`
-                      });
-                    } finally {
+ });
+ } finally {
                       setIsTestingSb(false);
-                    }
-                  }}
+ }
+ }}
                   disabled={isTestingSb}
                   className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-xl font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer text-xs"
                 >
@@ -2258,7 +2316,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   ) : (
                     <>
                       <Zap className="w-3.5 h-3.5" />
-                      <span>فحص واختبار الاتصال بالمفتاح ⚡</span>
+                      <span>فحص واختبار الاتصال بالمفتاح</span>
                     </>
                   )}
                 </button>
@@ -2279,7 +2337,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   title="رفع وحفظ جميع التذاكر والمستخدمين والإعدادات في السحابة"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>رفع ومزامنة الكل سحابياً ⬆️</span>
+                  <span>رفع ومزامنة الكل سحابياً ⬆</span>
                 </button>
 
                 <button
@@ -2289,7 +2347,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   title="استيراد وسحب واستعراض جميع التذاكر والمستخدمين والإعدادات من السحابة"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>استيراد واسترجاع الكل من السحابة ⬇️</span>
+                  <span>استيراد واسترجاع الكل من السحابة ⬇</span>
                 </button>
 
                 <button
@@ -2316,7 +2374,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         navigator.clipboard.writeText(supabaseSchemaSql);
                         setCopiedSql(true);
                         setTimeout(() => setCopiedSql(false), 2500);
-                      }}
+ }}
                       className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                     >
                       {copiedSql ? (
@@ -2355,7 +2413,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* 8. CSAT RATINGS */}
       {adminTab === 'csat' && (
-        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
+        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
           <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Star className="w-4 h-4 text-amber-500" />
             <span>سجل تقييمات رضا العملاء (CSAT Feedback)</span>
@@ -2393,7 +2451,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
       {/* 9. AUDIT LOGS */}
       {adminTab === 'audit' && (
-        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
+        <div className="bg-white dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4">
           <div className="flex justify-between items-center">
             <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
               <History className="w-4 h-4 text-slate-500 dark:text-slate-400" />
@@ -2439,7 +2497,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* Add User Modal */}
       {showAddUserModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-2xl rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-2xl rounded-2xl shadow-xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col">
             <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-600/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
@@ -2541,11 +2599,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           const rand = 'Emp@' + Math.floor(1000 + Math.random() * 9000);
                           setNewUserPassword(rand);
                           setShowNewUserPassword(true);
-                        }}
+ }}
                         className="px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 rounded text-[10px] font-bold transition cursor-pointer"
                         title="توليد كلمة سر عشوائية"
                       >
-                        توليد 🎲
+                        توليد
                       </button>
                     </div>
                   </div>
@@ -2571,7 +2629,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         newUserRole === item.role
                           ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 dark:border-indigo-400 text-indigo-900 dark:text-indigo-200 ring-1 ring-indigo-500'
                           : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
-                      }`}
+ }`}
                     >
                       <span className="font-bold text-xs block">{item.label}</span>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">{item.desc}</span>
@@ -2622,10 +2680,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
                   {[
                     { id: 'ALL', label: 'الكل' },
-                    { id: 'تذاكر وعمليات', label: '🎯 تذاكر وعمليات' },
-                    { id: 'وقت ومتابعة', label: '⏱️ وقت ومتابعة' },
-                    { id: 'إدارة وتقارير', label: '📊 إدارة وتقارير' },
-                    { id: 'عناصر الصفحة والواجهة', label: '🖥️ عناصر الصفحة والواجهة' },
+                    { id: 'تذاكر وعمليات', label: 'تذاكر وعمليات' },
+                    { id: 'وقت ومتابعة', label: '⏱ وقت ومتابعة' },
+                    { id: 'إدارة وتقارير', label: 'إدارة وتقارير' },
+                    { id: 'عناصر الصفحة والواجهة', label: 'عناصر الصفحة والواجهة' },
                   ].map((cat) => (
                     <button
                       key={cat.id}
@@ -2635,7 +2693,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         activePermCat === cat.id
                           ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
                           : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200'
-                      }`}
+ }`}
                     >
                       {cat.label}
                     </button>
@@ -2653,12 +2711,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           setSelectedPermissions((prev) =>
                             isChecked ? prev.filter((id) => id !== perm.id) : [...prev, perm.id]
                           );
-                        }}
+ }}
                         className={`p-3 rounded-2xl border transition-all cursor-pointer select-none flex flex-col justify-between gap-1.5 shadow-2xs ${
                           isChecked
                             ? 'bg-indigo-50/90 dark:bg-indigo-950/50 border-indigo-500 dark:border-indigo-500/70 text-slate-900 dark:text-white ring-1 ring-indigo-500/30'
                             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-600'
-                        }`}
+ }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
@@ -2667,14 +2725,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 isChecked
                                   ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                                   : 'border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 text-transparent'
-                              }`}
+ }`}
                             >
                               <Check className="w-3.5 h-3.5 stroke-[3]" />
                             </div>
                             <span
                               className={`font-bold text-xs ${
                                 isChecked ? 'text-indigo-950 dark:text-indigo-200' : 'text-slate-800 dark:text-slate-200'
-                              }`}
+ }`}
                             >
                               {perm.name}
                             </span>
@@ -2688,7 +2746,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         </p>
                       </div>
                     );
-                  })}
+ })}
                 </div>
               </div>
 
@@ -2717,7 +2775,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* Edit Existing User Permissions Modal */}
       {permissionModalUser && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-2xl rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-2xl rounded-2xl shadow-xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col">
             <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-600/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
@@ -2780,10 +2838,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
                 {[
                   { id: 'ALL', label: 'الكل' },
-                  { id: 'تذاكر وعمليات', label: '🎯 تذاكر وعمليات' },
-                  { id: 'وقت ومتابعة', label: '⏱️ وقت ومتابعة' },
-                  { id: 'إدارة وتقارير', label: '📊 إدارة وتقارير' },
-                  { id: 'عناصر الصفحة والواجهة', label: '🖥️ عناصر الصفحة والواجهة' },
+                  { id: 'تذاكر وعمليات', label: 'تذاكر وعمليات' },
+                  { id: 'وقت ومتابعة', label: '⏱ وقت ومتابعة' },
+                  { id: 'إدارة وتقارير', label: 'إدارة وتقارير' },
+                  { id: 'عناصر الصفحة والواجهة', label: 'عناصر الصفحة والواجهة' },
                 ].map((cat) => (
                   <button
                     key={cat.id}
@@ -2793,7 +2851,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       activePermCat === cat.id
                         ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
                         : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200'
-                    }`}
+ }`}
                   >
                     {cat.label}
                   </button>
@@ -2811,12 +2869,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         setEditUserPermissions((prev) =>
                           isChecked ? prev.filter((id) => id !== perm.id) : [...prev, perm.id]
                         );
-                      }}
+ }}
                       className={`p-3 rounded-2xl border transition-all cursor-pointer select-none flex flex-col justify-between gap-1.5 shadow-2xs ${
                         isChecked
                           ? 'bg-indigo-50/90 dark:bg-indigo-950/50 border-indigo-500 dark:border-indigo-500/70 text-slate-900 dark:text-white ring-1 ring-indigo-500/30'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-600'
-                      }`}
+ }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -2825,14 +2883,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               isChecked
                                 ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                                 : 'border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 text-transparent'
-                            }`}
+ }`}
                           >
                             <Check className="w-3.5 h-3.5 stroke-[3]" />
                           </div>
                           <span
                             className={`font-bold text-xs ${
                               isChecked ? 'text-indigo-950 dark:text-indigo-200' : 'text-slate-800 dark:text-slate-200'
-                            }`}
+ }`}
                           >
                             {perm.name}
                           </span>
@@ -2846,7 +2904,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </p>
                     </div>
                   );
-                })}
+ })}
               </div>
             </div>
 
@@ -2874,7 +2932,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* Edit User Password Modal */}
       {passwordModalUser && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-md rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-md rounded-2xl shadow-xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-900/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
@@ -2926,11 +2984,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         const rand = 'Emp@' + Math.floor(1000 + Math.random() * 9000);
                         setEditPasswordInput(rand);
                         setShowEditPassword(true);
-                      }}
+ }}
                       className="px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 rounded text-[10px] font-bold transition cursor-pointer"
                       title="توليد كلمة سر عشوائية"
                     >
-                      توليد 🎲
+                      توليد
                     </button>
                   </div>
                 </div>
@@ -2963,7 +3021,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* Edit Full Employee Data Modal */}
       {editingUser && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-xl rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-xl rounded-2xl shadow-xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-sm shadow">
@@ -3005,7 +3063,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     onChange={(e) => {
                       setEditEmpName(e.target.value);
                       if (editEmpError) setEditEmpError('');
-                    }}
+ }}
                     placeholder="مثال: سارة خالد"
                     className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
@@ -3019,7 +3077,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     onChange={(e) => {
                       setEditEmpUsername(e.target.value);
                       if (editEmpError) setEditEmpError('');
-                    }}
+ }}
                     placeholder="مثال: agent2"
                     className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
@@ -3033,7 +3091,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     onChange={(e) => {
                       setEditEmpEmail(e.target.value);
                       if (editEmpError) setEditEmpError('');
-                    }}
+ }}
                     placeholder="user@company.com"
                     className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
@@ -3084,11 +3142,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           const rand = 'Emp@' + Math.floor(1000 + Math.random() * 9000);
                           setEditEmpPassword(rand);
                           setShowEditEmpPassword(true);
-                        }}
+ }}
                         className="px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 rounded text-[10px] font-bold transition cursor-pointer"
                         title="توليد كلمة سر عشوائية"
                       >
-                        توليد 🎲
+                        توليد
                       </button>
                     </div>
                   </div>
@@ -3113,7 +3171,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         editEmpRole === item.role
                           ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 dark:border-indigo-400 text-indigo-900 dark:text-indigo-200 ring-1 ring-indigo-500'
                           : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
-                      }`}
+ }`}
                     >
                       <span className="font-bold text-xs block">{item.label}</span>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">{item.desc}</span>
@@ -3166,12 +3224,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
           cabCount: cabActivities?.length || 0,
           crisisCount: crisisIncidents?.length || 0,
           categoriesCount: categories.length,
-        }}
+ }}
         onImportComplete={(imported) => {
           if (onImportCloudData) {
             onImportCloudData(imported);
-          }
-        }}
+ }
+ }}
       />
 
       {/* Employee Login & Attendance Oversight Modal */}

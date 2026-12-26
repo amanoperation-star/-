@@ -50,8 +50,8 @@ export const PriorityBadge: React.FC<PriorityBadgeProps> = ({
     Low: isEn ? 'Low' : 'منخفض',
   };
 
-  const padSm = activeStyle === 'modern-pill' ? 'px-2.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-[11px]';
-  const padMd = activeStyle === 'modern-pill' ? 'px-3 py-1 text-xs' : 'px-2.5 py-1 text-xs';
+  const padSm = activeStyle === 'modern-pill' ? 'px-2 py-0.5 text-[10.5px]' : 'px-1.5 py-0.5 text-[10.5px]';
+  const padMd = activeStyle === 'modern-pill' ? 'px-2.5 py-0.5 text-xs' : 'px-2 py-0.5 text-xs';
   const pad = size === 'sm' ? padSm : padMd;
 
   // Render by Style
@@ -62,10 +62,7 @@ export const PriorityBadge: React.FC<PriorityBadgeProps> = ({
           <span
             className={`inline-flex items-center gap-1.5 font-bold ${pad} rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 ring-1 ring-inset ring-rose-500/25 whitespace-nowrap shadow-2xs`}
           >
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600 dark:bg-rose-500"></span>
-            </span>
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-600 dark:bg-rose-400 shrink-0"></span>
             <span>حرج</span>
             {shouldShowEnglish && (
               <span className="text-[10px] opacity-70 font-mono font-medium">Critical</span>
@@ -121,10 +118,7 @@ export const PriorityBadge: React.FC<PriorityBadgeProps> = ({
           <span
             className={`inline-flex items-center gap-1.5 font-bold ${pad} rounded-md bg-rose-50 text-rose-700 border border-rose-200/90 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/80 whitespace-nowrap shadow-2xs`}
           >
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600 dark:bg-rose-500"></span>
-            </span>
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-600 dark:bg-rose-400 shrink-0"></span>
             <span>حرج</span>
             <span className="text-[10px] opacity-65 font-mono tracking-tight font-medium border-r border-rose-200 dark:border-rose-800 pr-1.5 mr-0.5">Critical</span>
           </span>
@@ -172,10 +166,7 @@ export const PriorityBadge: React.FC<PriorityBadgeProps> = ({
         <span
           className={`inline-flex items-center gap-1.5 font-bold ${pad} rounded-lg bg-rose-50 text-rose-700 border border-rose-200/90 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/80 whitespace-nowrap shadow-2xs`}
         >
-          <span className="relative flex h-2 w-2 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600 dark:bg-rose-500"></span>
-          </span>
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-600 dark:bg-rose-400 shrink-0"></span>
           <span>{pLabels.Critical}</span>
           {shouldShowEnglish && (
             <span className="text-[10px] opacity-65 font-mono tracking-tight font-medium">Critical</span>
@@ -254,8 +245,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
     Closed: isEn ? 'Closed' : 'مغلقة',
   };
 
-  const padSm = activeStyle === 'modern-pill' ? 'px-2.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-[11px]';
-  const padMd = activeStyle === 'modern-pill' ? 'px-3 py-1 text-xs' : 'px-2.5 py-1 text-xs';
+  const padSm = activeStyle === 'modern-pill' ? 'px-2 py-0.5 text-[10.5px]' : 'px-1.5 py-0.5 text-[10.5px]';
+  const padMd = activeStyle === 'modern-pill' ? 'px-2.5 py-0.5 text-xs' : 'px-2 py-0.5 text-xs';
   const pad = size === 'sm' ? padSm : padMd;
 
   // Modern Pill Style
@@ -279,10 +270,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
           <span
             className={`inline-flex items-center gap-1.5 font-bold ${pad} rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 ring-1 ring-inset ring-indigo-500/25 whitespace-nowrap shadow-2xs`}
           >
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-600 dark:bg-indigo-400"></span>
-            </span>
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400 shrink-0"></span>
             <span>قيد العمل</span>
             {shouldShowEnglish && (
               <span className="text-[10px] opacity-70 font-mono font-medium">In Progress</span>
@@ -350,10 +338,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
           <span
             className={`inline-flex items-center gap-1.5 font-bold ${pad} rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/90 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/80 whitespace-nowrap shadow-2xs`}
           >
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-600 dark:bg-indigo-400"></span>
-            </span>
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400 shrink-0"></span>
             <span>قيد العمل</span>
             <span className="text-[10px] opacity-65 font-mono tracking-tight font-medium border-r border-indigo-200 dark:border-indigo-800 pr-1.5 mr-0.5">In Progress</span>
           </span>
@@ -414,10 +399,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
         <span
           className={`inline-flex items-center gap-1.5 font-bold ${pad} rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200/90 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/80 whitespace-nowrap shadow-2xs`}
         >
-          <span className="relative flex h-2 w-2 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-600 dark:bg-indigo-400"></span>
-          </span>
+          <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400 shrink-0"></span>
           <span>{sLabels['In Progress']}</span>
           {shouldShowEnglish && (
             <span className="text-[10px] opacity-65 font-mono tracking-tight font-medium">In Progress</span>

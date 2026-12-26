@@ -75,48 +75,48 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
-      }
-    };
+ }
+ };
     if (isOpen) {
       document.addEventListener('mousedown', handleOutsideClick);
-    }
+ }
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
-    };
-  }, [isOpen]);
+ };
+ }, [isOpen]);
 
   const PRESETS = [
     {
       id: 'emergency',
-      label: '🚨 بلاغ طوارئ فوري',
-      title: 'بلاغ طوارئ جديد وارد الآن 🚨',
+      label: 'بلاغ طوارئ فوري',
+      title: 'بلاغ طوارئ جديد وارد الآن',
       desc: 'تم تسجيل بلاغ عالي الأهمية يتطلب التدخل الفوري من المهندس المناوب.',
       type: 'danger' as const,
-    },
+ },
     {
       id: 'maintenance',
-      label: '⚡ تنبيه صيانة سحابي',
-      title: 'بدء نافذة صيانة ومزامنة سحابية ⚡',
+      label: 'تنبيه صيانة سحابي',
+      title: 'بدء نافذة صيانة ومزامنة سحابية',
       desc: 'جاري تحديث السيرفرات وإعادة مزامنة سجلات التذاكر عبر السحابة.',
       type: 'warning' as const,
-    },
+ },
     {
       id: 'broadcast',
-      label: '📢 تعميم إداري للتيم',
-      title: 'إشعار فوري لجميع أعضاء الفريق 📢',
+      label: 'تعميم إداري للتيم',
+      title: 'إشعار فوري لجميع أعضاء الفريق',
       desc: 'يرجى مراجعة التذاكر العالقة وتحديث حالات العمل وفق اتفاقية الـ SLA.',
       type: 'info' as const,
-    },
+ },
   ];
 
   const handleApplyPreset = (preset: typeof PRESETS[0]) => {
     setSelectedPreset(preset.id as any);
     setCustomTitle(preset.title);
     setCustomDesc(preset.desc);
-  };
+ };
 
   const handleSendAlert = () => {
-    const title = customTitle.trim() || 'تنبيه سحابي فوري ⚡';
+    const title = customTitle.trim() || 'تنبيه سحابي فوري';
     const desc = customDesc.trim() || 'إشعار فوري موجه لجميع أعضاء الفريق المتصلين الآن.';
     
     setIsSending(true);
@@ -124,28 +124,28 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
       title,
       desc,
       type: selectedPreset === 'emergency' ? 'danger' : selectedPreset === 'maintenance' ? 'warning' : 'info',
-    });
+ });
 
     setTimeout(() => {
       setIsSending(false);
       setSendSuccess(true);
       setTimeout(() => setSendSuccess(false), 3000);
-    }, 200);
-  };
+ }, 200);
+ };
 
   const handleTriggerResync = () => {
     setIsResyncing(true);
     onForceResync();
     setTimeout(() => {
       setIsResyncing(false);
-    }, 800);
-  };
+ }, 800);
+ };
 
   const handleTestChime = () => {
     playNotificationChime(volume, customChimeUrl);
     setSoundTestSuccess(true);
     setTimeout(() => setSoundTestSuccess(false), 2000);
-  };
+ };
 
   const isConnected = status === 'connected';
 
@@ -157,17 +157,17 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
         onClick={() => setIsOpen(!isOpen)}
         className={`group relative flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 rounded-xl font-bold transition-all duration-200 cursor-pointer select-none active:scale-95 ${
           hasRecentArrival
-            ? 'bg-sky-100 text-sky-800 border-2 border-sky-500 dark:bg-cyan-500/20 dark:text-cyan-300 dark:border-cyan-400 shadow-xs animate-pulse'
+            ? 'bg-sky-100 text-sky-800 border border-sky-400 dark:bg-cyan-500/20 dark:text-cyan-300 dark:border-cyan-400 shadow-xs'
             : isConnected
             ? 'bg-emerald-50 hover:bg-emerald-100/80 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30 dark:hover:border-emerald-500/60 shadow-2xs'
             : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30'
-        }`}
+ }`}
         title="أيقونة التنبيه السحابي الفوري ومراقبة البث المباشر (انقر لفتح المركز)"
       >
         {/* Animated Radar Pulse Effect */}
         <span className="relative flex h-2.5 w-2.5">
           {isConnected && (
-            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${hasRecentArrival ? 'bg-sky-500 dark:bg-cyan-400' : 'bg-emerald-400'}`}></span>
+            <span className={` absolute inline-flex h-full w-full rounded-full opacity-75 ${hasRecentArrival ? 'bg-sky-500 dark:bg-cyan-400' : 'bg-emerald-400'}`}></span>
           )}
           <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${hasRecentArrival ? 'bg-sky-600 dark:bg-cyan-400' : isConnected ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
         </span>
@@ -190,8 +190,8 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
 
         {/* Temporary arrival flash badge */}
         {hasRecentArrival && (
-          <span className="absolute -top-2 -right-1 bg-sky-600 dark:bg-cyan-400 text-white dark:text-slate-950 text-[9px] font-black px-1.5 py-0.2 rounded-full shadow-md animate-bounce">
-            وارد ⚡
+          <span className="absolute -top-2 -right-1 bg-sky-600 dark:bg-cyan-400 text-white dark:text-slate-950 text-[9px] font-black px-1.5 py-0.2 rounded-full shadow-md">
+            وارد
           </span>
         )}
       </button>
@@ -207,7 +207,7 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
               </div>
               <div>
                 <h4 className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>الرادار السحابي المباشر 🌐</span>
+                  <span>الرادار السحابي المباشر</span>
                 </h4>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">بث لحظي وتنبيهات فورية لجميع الأجهزة</p>
               </div>
@@ -230,7 +230,7 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
               <div className="min-w-0">
                 <div className="text-[10px] text-slate-500 dark:text-slate-400">حالة السحابة</div>
                 <div className="font-bold text-xs text-emerald-700 dark:text-emerald-400 truncate flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400"></span>
                   <span>{isConnected ? 'متصل ومزامَن' : 'غير متصل'}</span>
                 </div>
               </div>
@@ -292,7 +292,7 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
                     className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 text-[10px] text-emerald-800 dark:text-emerald-200 font-bold"
                     title={`${u.name} • ${u.role} • ${u.department}`}
                   >
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse shrink-0"></span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0"></span>
                     <span className="truncate max-w-[110px]">{u.name}</span>
                     {u.department && (
                       <span className="text-[9px] text-slate-500 dark:text-slate-400 truncate max-w-[70px]">({u.department})</span>
@@ -330,7 +330,7 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
                     selectedPreset === p.id
                       ? 'bg-sky-600 dark:bg-indigo-600 text-white border-sky-700 dark:border-indigo-400 shadow-xs'
                       : 'bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 border-sky-300/80 dark:border-slate-700/60 hover:bg-sky-100 dark:hover:bg-slate-800'
-                  }`}
+ }`}
                 >
                   {p.label}
                 </button>
@@ -364,12 +364,12 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
                 sendSuccess
                   ? 'bg-emerald-600 text-white shadow-emerald-600/30'
                   : 'bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-600 hover:to-sky-700 dark:from-cyan-600 dark:to-indigo-600 dark:hover:from-cyan-500 dark:hover:to-indigo-500 text-white shadow-sky-600/30 dark:shadow-cyan-600/25'
-              }`}
+ }`}
             >
               {sendSuccess ? (
                 <>
                   <i className="fa-solid fa-check text-sm"></i>
-                  <span>تم بث التنبيه السحابي لجميع الأجهزة والشاشات! 🚀</span>
+                  <span>تم بث التنبيه السحابي لجميع الأجهزة والشاشات!</span>
                 </>
               ) : isSending ? (
                 <>
@@ -379,7 +379,7 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
               ) : (
                 <>
                   <i className="fa-solid fa-bolt text-xs"></i>
-                  <span>إرسال تنبيه سحابي فوري الآن لجميع المتصلين ⚡</span>
+                  <span>إرسال تنبيه سحابي فوري الآن لجميع المتصلين</span>
                 </>
               )}
             </button>
@@ -410,11 +410,11 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
                         if (ticketMatch && onSelectTicket) {
                           onSelectTicket(ticketMatch);
                           setIsOpen(false);
-                        }
-                      }}
+ }
+ }}
                       className={`p-2 rounded-lg border bg-sky-100/50 dark:bg-slate-950/80 border-sky-200 dark:border-slate-800/80 flex items-start justify-between gap-2 transition ${
                         ticketMatch ? 'cursor-pointer hover:border-sky-500 hover:bg-sky-100/90 dark:hover:border-cyan-500/60 dark:hover:bg-slate-900' : ''
-                      }`}
+ }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="font-bold text-slate-800 dark:text-slate-200 text-[11px] truncate flex items-center gap-1">
@@ -438,7 +438,7 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
                       </span>
                     </div>
                   );
-                })
+ })
               )}
             </div>
           </div>
@@ -453,7 +453,7 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
               title="إعادة جلب ومزامنة الحالة الكاملة من الخادم وقاعدة البيانات"
             >
               <i className={`fa-solid fa-rotate text-xs ${isResyncing ? 'fa-spin text-sky-600 dark:text-cyan-400' : ''}`}></i>
-              <span>{isResyncing ? 'جاري المزامنة...' : 'مزامنة فورية الآن 🔄'}</span>
+              <span>{isResyncing ? 'جاري المزامنة...' : 'مزامنة فورية الآن'}</span>
             </button>
 
             <button
@@ -463,7 +463,7 @@ export const CloudAlertHub: React.FC<CloudAlertHubProps> = ({
               title="فحص صوت التنبيه Chime"
             >
               <i className={`fa-solid fa-volume-high text-xs ${soundTestSuccess ? 'text-emerald-500 dark:text-emerald-400' : ''}`}></i>
-              <span>{soundTestSuccess ? 'رن الصوت ✅' : 'فحص الصوت 🔊'}</span>
+              <span>{soundTestSuccess ? 'رن الصوت' : 'فحص الصوت'}</span>
             </button>
           </div>
         </div>

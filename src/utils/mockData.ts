@@ -193,6 +193,7 @@ export const INITIAL_GENERAL_SETTINGS: GeneralSettings = {
   lightThemeBgColor: 'default',
   lightCardBgColor: 'default',
   lightHeaderBgColor: 'default',
+  systemBrightness: 118,
   customLightBgHex: '#f8fafc',
   customCardBgHex: '#ffffff',
   customHeaderBgHex: '#ffffff',

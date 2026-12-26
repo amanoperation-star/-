@@ -1,4 +1,5 @@
 import { Issue, AppUser, CabBusinessActivity, ExternalVendor, SlaSettings } from '../types';
+import { authFetch } from './authSession';
 
 export type SyncConnectionStatus = 'connected' | 'connecting' | 'disconnected' | 'offline';
 
@@ -42,6 +43,7 @@ class RealtimeSyncManager {
   private handlers: RealtimeEventHandlers | null = null;
   private currentUser: AppUser | null = null;
   private reconnectTimer: any = null;
+  private connectTimer: any = null;
   private heartbeatTimer: any = null;
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 30;
@@ -63,7 +65,15 @@ class RealtimeSyncManager {
       window.addEventListener('offline', this.handleOffline);
     }
 
-    this.connect();
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+    }
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (!this.isDestroyed) {
+        this.connect();
+      }
+    }, 60);
   }
 
   public isSocketOpen(): boolean {
@@ -471,6 +481,10 @@ class RealtimeSyncManager {
 
   private closeSocket() {
     this.stopHeartbeat();
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -609,12 +623,16 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch('/api/issues/bulk', {
+      const res = await authFetch('/api/issues/bulk', {
         method: 'DELETE',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ issueIds, actor }),
       });
+      if (res.status === 401 || res.status === 403) {
+        const { showToast } = await import('./toast');
+        showToast('يلزم تسجيل الدخول مجدداً بحساب مدير النظام لحذف التذاكر الجماعي من الخادم.', 'warning');
+      }
     } catch {}
   }
 
@@ -627,12 +645,16 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch('/api/issues/all', {
+      const res = await authFetch('/api/issues/all', {
         method: 'DELETE',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ actor }),
       });
+      if (res.status === 401 || res.status === 403) {
+        const { showToast } = await import('./toast');
+        showToast('يلزم تسجيل الدخول مجدداً بحساب مدير النظام لتفريغ كافة التذاكر من الخادم.', 'warning');
+      }
     } catch {}
   }
 
@@ -835,7 +857,7 @@ class RealtimeSyncManager {
 
   public async seedInitialServerData(data: any) {
     try {
-      await fetch('/api/init-seed', {
+      await authFetch('/api/init-seed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),

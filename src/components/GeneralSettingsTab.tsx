@@ -17,6 +17,7 @@ import {
   Tag,
   Compass,
   Grid,
+  Sun,
   Sparkles as SparklesIcon
 } from 'lucide-react';
 import { GeneralSettings, BadgeStyleType, Priority, IssueStatus } from '../types';
@@ -62,7 +63,7 @@ const BADGE_STYLES: {
     id: 'clean-arabic',
     title: 'عربي أنيق فقط (Clean Arabic)',
     subtitle: 'نص عربي صريح ومختصر مع نقطة أو أيقونة دقيقة بدون نصوص إنجليزية مزدحمة',
-    badgeLabel: 'الأكثر طلباً للوضوح ⚡',
+    badgeLabel: 'الأكثر طلباً للوضوح',
     tagColor: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
     description: 'يقضي على الازدحام اللغوي والتكرار؛ يكتفي باللغة العربية بحجم متناسق ومؤشر بصري نابض وأنيق.',
     features: ['مساحة مدمجة غير مزدحمة', 'نص عربي واضح بدون تشتيت', 'مؤشرات نابضة ومرئية فوراً'],
@@ -71,7 +72,7 @@ const BADGE_STYLES: {
     id: 'bilingual',
     title: 'ثنائي اللغة الاحترافي (Bilingual Pro)',
     subtitle: 'عربي أساسي مع مسمى إنجليزي فرعي مصغر ومنظم لفرق العمل المشتركة',
-    badgeLabel: 'عربي + English 🌐',
+    badgeLabel: 'عربي + English',
     tagColor: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
     description: 'تنسيق رسمي ثنائي اللغة متناسق وموزون، مع خط متقن ومحدد يمنع التداخل اللغوي.',
     features: ['تسمية باللغتين العربية والإنجليزية', 'فاصل دقيق وتنسيق خطي موحد', 'ملائم للمؤسسات العالمية المشتركة'],
@@ -80,7 +81,7 @@ const BADGE_STYLES: {
     id: 'modern-pill',
     title: 'كبسولة عصرية ناعمة (Modern Rounded Pill)',
     subtitle: 'كبسولة دائرية كاملة (Rounded Full Pill) مستوحاة من أحدث واجهات SaaS',
-    badgeLabel: 'تصميم كبسولي حديث 💊',
+    badgeLabel: 'تصميم كبسولي حديث',
     tagColor: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800',
     description: 'استدارة كاملة بحواف ناعمة وخلفية ملونة هادئة مع حلقة Ring دقيقة، تمنح الواجهة مظهراً عصرياً جذاباً.',
     features: ['استدارة كاملة Rounded Full Pill', 'ألوان باستيل ناعمة ومريحة للعين', 'حلقة حدودية خفيفة بنظام Ring'],
@@ -174,7 +175,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
         <div className="p-3.5 bg-emerald-500/15 border border-emerald-500/30 rounded-2xl text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-between animate-fadeIn">
           <div className="flex items-center gap-2">
             <Check className="w-4 h-4 text-emerald-500" />
-            <span>تم حفظ الإعدادات وتحديث هوية المنظومة وحقوق النشر بنجاح! 🎉</span>
+            <span>تم حفظ الإعدادات وتحديث هوية المنظومة وحقوق النشر بنجاح!</span>
           </div>
         </div>
       )}
@@ -228,6 +229,94 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
 
       {/* Main Settings Form */}
       <form onSubmit={handleSubmit} className="space-y-6">
+        {/* System Brightness / Illumination Control Card */}
+        {(() => {
+          const currentBrightness = Math.min(145, Math.max(85, formData.systemBrightness ?? 118));
+          const applyBrightnessLive = (value: number) => {
+            const clamped = Math.min(145, Math.max(85, Math.round(value)));
+            const nextSettings = { ...formData, systemBrightness: clamped };
+            setFormData(nextSettings);
+            lastPropRef.current = JSON.stringify(nextSettings);
+            onUpdateGeneralSettings(nextSettings);
+          };
+
+          const presets = [
+            { label: 'هادئ', value: 95 },
+            { label: 'عادي', value: 108 },
+            { label: 'ساطع', value: 120 },
+            { label: 'إضاءة عالية', value: 135 },
+          ];
+
+          return (
+            <div className="p-5 bg-white dark:bg-[#083F62]/90 rounded-3xl border border-sky-200 dark:border-[#38BDF8]/36 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-400/20 text-amber-600 dark:text-amber-300 flex items-center justify-center border border-amber-200 dark:border-amber-400/30 shrink-0">
+                    <Sun className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                      مستوى إضاءة النظام (System Brightness)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-sky-100/75 mt-0.5">
+                      تحكم في سطوع وإضاءة خلفية النظام بالكامل فورياً في الوضع الليلي والنهاري.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-xl bg-sky-50 dark:bg-[#06324E] border border-sky-200 dark:border-[#38BDF8]/30 text-sm font-black text-sky-700 dark:text-cyan-300 tabular-nums">
+                    {currentBrightness}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => applyBrightnessLive(118)}
+                    className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-[#0A4E78] dark:hover:bg-[#0E6091] dark:text-sky-100 transition cursor-pointer"
+                  >
+                    افتراضي (118%)
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <input
+                  type="range"
+                  min={85}
+                  max={145}
+                  step={1}
+                  value={currentBrightness}
+                  onChange={(e) => applyBrightnessLive(Number(e.target.value))}
+                  aria-label="مستوى إضاءة النظام"
+                  className="w-full h-2.5 rounded-lg appearance-none cursor-pointer bg-sky-100 dark:bg-[#06324E] accent-sky-600 dark:accent-cyan-400"
+                />
+                <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 dark:text-sky-200/60 tabular-nums">
+                  <span>85% (هادئ)</span>
+                  <span>115%</span>
+                  <span>145% (أقصى إضاءة)</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {presets.map((preset) => {
+                  const active = Math.abs(currentBrightness - preset.value) <= 2;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      onClick={() => applyBrightnessLive(preset.value)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer tabular-nums ${
+                        active
+                          ? 'bg-sky-600 dark:bg-cyan-500 text-white dark:text-slate-950 border-sky-600 dark:border-cyan-400 shadow-xs'
+                          : 'bg-sky-50/70 hover:bg-sky-100 text-slate-700 border-sky-200 dark:bg-[#06324E] dark:hover:bg-[#0A4E78] dark:text-sky-100 dark:border-[#38BDF8]/25'
+                      }`}
+                    >
+                      {preset.label} ({preset.value}%)
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {/* Section 1: App Titles & Branding */}
           <div className="p-5 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
@@ -408,13 +497,13 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 onChange={(e) => setFormData({ ...formData, lightThemeBgColor: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-hidden cursor-pointer"
               >
-                <option value="default">الرمادي المريح الافتراضي (#f8fafc) 🏢</option>
-                <option value="pure_white">الأبيض الناصع الشفاف (#ffffff) 🏳️</option>
-                <option value="soft_gray">رمادي ناعم هادئ (#f1f5f9) 🩶</option>
-                <option value="warm_beige">البيج الدافئ الكلاسيكي (#fafaf9) 🍦</option>
-                <option value="ice_blue">الأزرق الثلجي الخفيف (#f0f9ff) ❄️</option>
-                <option value="soft_mint">الأخضر الهادئ الطازج (#f0fdf4) 🌿</option>
-                <option value="custom">إدخال لون مخصص يدوياً (Hex Color) 🎨</option>
+                <option value="default">الرمادي المريح الافتراضي (#f8fafc)</option>
+                <option value="pure_white">الأبيض الناصع الشفاف (#ffffff)</option>
+                <option value="soft_gray">رمادي ناعم هادئ (#f1f5f9)</option>
+                <option value="warm_beige">البيج الدافئ الكلاسيكي (#fafaf9)</option>
+                <option value="ice_blue">الأزرق الثلجي الخفيف (#f0f9ff)</option>
+                <option value="soft_mint">الأخضر الهادئ الطازج (#f0fdf4)</option>
+                <option value="custom">إدخال لون مخصص يدوياً (Hex Color)</option>
               </select>
 
               {formData.lightThemeBgColor === 'custom' && (
@@ -447,7 +536,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-hidden cursor-pointer"
               >
                 <option value="default">الأبيض الافتراضي الناصع (#ffffff) ⬜</option>
-                <option value="custom">تعديل اللون الأبيض إلى لون مخصص (Hex Color) 🎨</option>
+                <option value="custom">تعديل اللون الأبيض إلى لون مخصص (Hex Color)</option>
               </select>
 
               {formData.lightCardBgColor === 'custom' && (
@@ -479,8 +568,8 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 onChange={(e) => setFormData({ ...formData, lightHeaderBgColor: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-hidden cursor-pointer"
               >
-                <option value="default">الأبيض الافتراضي مع تأثير زجاجي 🏢</option>
-                <option value="custom">تعديل اللون إلى لون مخصص (Hex Color) 🎨</option>
+                <option value="default">الأبيض الافتراضي مع تأثير زجاجي</option>
+                <option value="custom">تعديل اللون إلى لون مخصص (Hex Color)</option>
               </select>
 
               {formData.lightHeaderBgColor === 'custom' && (
@@ -731,7 +820,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                   <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
                     <span>حجم وتنسيق بطاقات التنقل والخريطة الرئيسية (Navigation Cards Display)</span>
                     <span className="text-[10px] bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">
-                      4 أنماط كثافة ⚡
+                      4 أنماط كثافة
                     </span>
                   </h4>
                   <p className="text-[11px] text-slate-400">
@@ -744,12 +833,12 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 <span className="text-slate-400">التنسيق النشط:</span>
                 <span className="text-blue-600 dark:text-blue-400 font-black">
                   {(formData.navCardDensity || 'compact') === 'compact'
-                    ? '✨ المدمج الأنيق (Smart Compact)'
+                    ? 'المدمج الأنيق (Smart Compact)'
                     : (formData.navCardDensity || 'compact') === 'micro'
-                    ? '⚡ المصغر الفائق (Micro Cards)'
+                    ? 'المصغر الفائق (Micro Cards)'
                     : (formData.navCardDensity || 'compact') === 'horizontal_bar'
-                    ? '↔️ الشريط الأفقي (Horizontal Strip)'
-                    : '📋 المفصل الشامل (Standard Detailed)'}
+                    ? '↔ الشريط الأفقي (Horizontal Strip)'
+                    : 'المفصل الشامل (Standard Detailed)'}
                 </span>
               </div>
             </div>
@@ -758,26 +847,26 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
               {[
                 {
                   id: 'compact' as const,
-                  title: '✨ مدمج أنيق (Smart)',
-                  badgeLabel: 'الموصى به للوضوح ⚡',
+                  title: 'مدمج أنيق (Smart)',
+                  badgeLabel: 'الموصى به للوضوح',
                   desc: 'شبكة 4 أعمدة مدمجة وأنيقة تناسب شاشة الصفحة الرئيسية بدون أي قص للأيقونات',
                 },
                 {
                   id: 'micro' as const,
-                  title: '⚡ مصغر فائق (Micro)',
-                  badgeLabel: 'أقصى توفير للمساحة 🔬',
+                  title: 'مصغر فائق (Micro)',
+                  badgeLabel: 'أقصى توفير للمساحة',
                   desc: 'صفوف مصغرة في سطر واحد تجمع الأيقونة والاسم والشارة بكثافة عالية جداً',
                 },
                 {
                   id: 'horizontal_bar' as const,
-                  title: '↔️ شريط أفقي',
-                  badgeLabel: 'تنسيق قراءة متسلسل ↔️',
+                  title: '↔ شريط أفقي',
+                  badgeLabel: 'تنسيق قراءة متسلسل ↔',
                   desc: 'شريط متكامل يعرض الأقسام بترتيب أفقي مع تفاصيل سريعة وسهم انتقال',
                 },
                 {
                   id: 'standard' as const,
-                  title: '📋 مفصل كامل',
-                  badgeLabel: 'بطاقات عريضة 🗂️',
+                  title: 'مفصل كامل',
+                  badgeLabel: 'بطاقات عريضة',
                   desc: 'بطاقات تقليدية بحجم قياسي تحوي شرحاً تفصيلياً مع قائمة مميزات كل قسم',
                 },
               ].map((item) => {
@@ -817,7 +906,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
 
                     <div className="mt-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-[10px] text-blue-600 dark:text-blue-400 font-bold flex items-center justify-between">
                       <span>النمط: {item.id}</span>
-                      {isSelected && <span>🟢 النمط المطبق</span>}
+                      {isSelected && <span>النمط المطبق</span>}
                     </div>
                   </div>
                 );
@@ -876,11 +965,11 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                         {(formData.cabDesignStyle || 'dynamic_table') === 'dynamic_table' && <Check className="w-3 h-3 stroke-[3]" />}
                       </div>
                       <h5 className="text-xs font-black text-slate-900 dark:text-white">
-                        📊 جدول ديناميكي بسيط وقابل للفرز (Dynamic Sortable Table)
+جدول ديناميكي بسيط وقابل للفرز (Dynamic Sortable Table)
                       </h5>
                     </div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 dark:bg-cyan-950/80 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800">
-                      موصى به للسرعة ⚡
+                      موصى به للسرعة
                     </span>
                   </div>
 
@@ -906,7 +995,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
 
                 <div className="p-2.5 bg-slate-100 dark:bg-slate-950/80 rounded-xl border border-slate-200 dark:border-slate-800 text-[10px] text-cyan-700 dark:text-cyan-400 font-mono font-bold flex items-center justify-between">
                   <span>نمط: Dynamic Clean Table</span>
-                  {(formData.cabDesignStyle || 'dynamic_table') === 'dynamic_table' && <span>🟢 النمط المطبق</span>}
+                  {(formData.cabDesignStyle || 'dynamic_table') === 'dynamic_table' && <span>النمط المطبق</span>}
                 </div>
               </div>
 
@@ -932,11 +1021,11 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                         {formData.cabDesignStyle === 'itil_cards' && <Check className="w-3 h-3 stroke-[3]" />}
                       </div>
                       <h5 className="text-xs font-black text-slate-900 dark:text-white">
-                        🗂️ نمط بطاقات ITIL المفصلة (Standard ITIL Cards)
+نمط بطاقات ITIL المفصلة (Standard ITIL Cards)
                       </h5>
                     </div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                      نموذج التوثيق الكامل 📑
+                      نموذج التوثيق الكامل
                     </span>
                   </div>
 
@@ -962,7 +1051,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
 
                 <div className="p-2.5 bg-slate-100 dark:bg-slate-950/80 rounded-xl border border-slate-200 dark:border-slate-800 text-[10px] text-indigo-700 dark:text-indigo-400 font-mono font-bold flex items-center justify-between">
                   <span>نمط: ITIL Detailed Cards</span>
-                  {formData.cabDesignStyle === 'itil_cards' && <span>🟢 النمط المطبق</span>}
+                  {formData.cabDesignStyle === 'itil_cards' && <span>النمط المطبق</span>}
                 </div>
               </div>
             </div>
@@ -979,7 +1068,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                   <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
                     <span>تخصيص نصوص بانر الترحيب الاحترافي (Welcome Banner Settings)</span>
                     <span className="text-[10px] bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 font-bold px-2 py-0.5 rounded-full border border-cyan-200 dark:border-cyan-800">
-                      الصفحة الرئيسية 🌟
+                      الصفحة الرئيسية
                     </span>
                   </h4>
                   <p className="text-[11px] text-slate-400">
@@ -1035,7 +1124,7 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                   placeholder="مثال: مرحباً بك مجدداً، أ. أو أهلاً وسهلاً بك"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:ring-2 focus:ring-cyan-500 outline-hidden transition"
                 />
-                <span className="text-[10px] text-slate-400 block mt-1">يتبعها اسم المستخدم الحالي مع حركة تلويح اليد 👋.</span>
+                <span className="text-[10px] text-slate-400 block mt-1">يتبعها اسم المستخدم الحالي مع حركة تلويح اليد.</span>
               </div>
 
               <div className="md:col-span-2">
@@ -1103,18 +1192,17 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                 </span>
                 <h3 className="text-base font-black text-white flex items-center gap-1.5">
                   <span>{formData.welcomeBannerTitlePrefix || 'مرحباً بك مجدداً، أ.'} أحمد العتيبي</span>
-                  <span>👋</span>
                 </h3>
                 <p className="text-[11px] text-slate-300 mt-1 max-w-2xl leading-relaxed">
                   {formData.welcomeBannerDesc || INITIAL_GENERAL_SETTINGS.welcomeBannerDesc}
                 </p>
                 <div className="mt-3 flex items-center gap-2">
                   <span className="px-4 py-2 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white font-black text-[11px] shadow-[0_4px_16px_rgba(37,99,235,0.45)] border border-blue-400/40">
-                    📊 {formData.welcomeBannerPrimaryBtnText || 'تقارير وسجل المشاكل'}
+{formData.welcomeBannerPrimaryBtnText || 'تقارير وسجل المشاكل'}
                   </span>
                   {formData.welcomeBannerShowSecondaryBtn !== false && (
                     <span className="px-4 py-2 rounded-2xl bg-[#091124] text-slate-200 border border-slate-700/80 font-bold text-[11px]">
-                      📋 {formData.welcomeBannerSecondaryBtnText || 'فتح سجل البلاغات فوراً'} ⬅
+{formData.welcomeBannerSecondaryBtnText || 'فتح سجل البلاغات فوراً'} ⬅
                     </span>
                   )}
                 </div>

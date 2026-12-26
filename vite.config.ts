@@ -10,6 +10,7 @@ export default defineConfig({
   ],
   server: {
     hmr: false,
+    ws: false,
   },
   base: './', // يجعل كافة مسارات الملفات المترجمة نسبية وتعمل على GitHub Pages بدون مشاكل
 })

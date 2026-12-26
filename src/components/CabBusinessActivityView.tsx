@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { showToast } from '../utils/toast';
 import { 
   Plus, 
   Search, 
@@ -74,10 +75,10 @@ const detectCollisions = (acts: CabBusinessActivity[]): CollisionResult => {
         reason = `تداخل زمني بنفس اليوم (${a.date})`;
         if (sharedServices.length > 0) {
           reason += ` والخدمات الحيوية (${sharedServices.join(', ')})`;
-        }
-      } else if (sharedServices.length > 0) {
+ }
+ } else if (sharedServices.length > 0) {
         reason = `تأثير مشترك على الخدمات الحيوية (${sharedServices.join(', ')})`;
-      }
+ }
 
       if (reason) {
         collidingIds.add(a.id);
@@ -86,15 +87,15 @@ const detectCollisions = (acts: CabBusinessActivity[]): CollisionResult => {
         if (!details[b.id]) details[b.id] = [];
         details[a.id].push(`تضارب مع ${b.id}: ${reason}`);
         details[b.id].push(`تضارب مع ${a.id}: ${reason}`);
-      }
-    }
-  }
+ }
+ }
+ }
 
   return {
     hasCollision: collidingIds.size > 0,
     collidingActivityIds: collidingIds,
     collisionDetails: details,
-  };
+ };
 };
 
 /**
@@ -117,7 +118,7 @@ const calculateWindowCountdown = (dateStr: string, startTimeStr: string, endTime
       if (isPM && h < 12) h += 12;
       if (!isPM && tStr.toLowerCase().includes('am') && h === 12) h = 0;
       return { h, m };
-    };
+ };
 
     const startT = parseTime(startTimeStr);
     const endT = parseTime(endTimeStr);
@@ -130,7 +131,7 @@ const calculateWindowCountdown = (dateStr: string, startTimeStr: string, endTime
 
     if (endObj < startObj) {
       endObj.setDate(endObj.getDate() + 1);
-    }
+ }
 
     if (now < startObj) {
       const diffMs = startObj.getTime() - now.getTime();
@@ -142,8 +143,8 @@ const calculateWindowCountdown = (dateStr: string, startTimeStr: string, endTime
         label: `تبقي ${hours} س و ${remMins} د على البدء`,
         color: 'text-sky-400 bg-sky-950/60 border-sky-800',
         minsUntilStart: mins,
-      };
-    } else if (now >= startObj && now <= endObj) {
+ };
+ } else if (now >= startObj && now <= endObj) {
       const diffMs = endObj.getTime() - now.getTime();
       const mins = Math.floor(diffMs / (1000 * 60));
       const hours = Math.floor(mins / 60);
@@ -151,25 +152,25 @@ const calculateWindowCountdown = (dateStr: string, startTimeStr: string, endTime
       return {
         phase: 'ACTIVE' as const,
         label: `جارية الآن! متبقي ${hours} س و ${remMins} د`,
-        color: 'text-amber-400 bg-amber-950/80 border-amber-700 animate-pulse',
+        color: 'text-amber-400 bg-amber-950/80 border-amber-700',
         minsUntilStart: 0,
-      };
-    } else {
+ };
+ } else {
       return {
         phase: 'PASSED' as const,
         label: 'انتهت نافذة الصيانة',
         color: 'text-slate-400 bg-slate-900 border-slate-800',
         minsUntilStart: 9999,
-      };
-    }
-  } catch {
+ };
+ }
+ } catch {
     return {
       phase: 'UNKNOWN' as const,
       label: 'جدول غير محدد',
       color: 'text-slate-400 bg-slate-900 border-slate-800',
       minsUntilStart: 9999,
-    };
-  }
+ };
+ }
 };
 
 /**
@@ -190,47 +191,47 @@ const ApprovalStatusToggleBadge: React.FC<{
       setShowDropdown(false);
       onTriggerRollback(activity);
       return;
-    }
+ }
     
     onUpdate(
       { ...activity, status: newStatus as any },
-      `تغيير حالة الاعتماد من (${status}) إلى (${newStatus})`
+ `تغيير حالة الاعتماد من (${status}) إلى (${newStatus})`
     );
     setShowDropdown(false);
-  };
+ };
 
   const statusConfigs: Record<string, { label: string; badgeClass: string; dotColor: string }> = {
     Approved: {
       label: 'معتمد (Approved)',
       badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25',
       dotColor: 'bg-emerald-400',
-    },
-    'Pending Approval': {
+ },
+ 'Pending Approval': {
       label: 'قيد الاعتماد (Pending)',
       badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25',
       dotColor: 'bg-amber-400',
-    },
+ },
     Completed: {
       label: 'مكتمل (Completed)',
       badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/30 hover:bg-blue-500/25',
       dotColor: 'bg-blue-400',
-    },
-    'Rolled Back': {
+ },
+ 'Rolled Back': {
       label: 'تراجع (Rolled Back)',
       badgeClass: 'bg-purple-500/15 text-purple-300 border-purple-500/30 hover:bg-purple-500/25',
       dotColor: 'bg-purple-400',
-    },
+ },
     Rejected: {
       label: 'مرفوض (Rejected)',
       badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30 hover:bg-rose-500/25',
       dotColor: 'bg-rose-400',
-    },
+ },
     Draft: {
       label: 'مسودة (Draft)',
       badgeClass: 'bg-slate-500/15 text-slate-300 border-slate-500/30 hover:bg-slate-500/25',
       dotColor: 'bg-slate-400',
-    },
-  };
+ },
+ };
 
   const currentConfig = statusConfigs[status] || statusConfigs['Pending Approval'];
 
@@ -242,10 +243,10 @@ const ApprovalStatusToggleBadge: React.FC<{
         onClick={(e) => {
           e.stopPropagation();
           setShowDropdown(!showDropdown);
-        }}
+ }}
         className={`inline-flex items-center gap-1.5 rounded-full border transition-all cursor-pointer font-bold ${
           size === 'sm' ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
-        } ${currentConfig.badgeClass}`}
+ } ${currentConfig.badgeClass}`}
         title="انقر لتغيير حالة الاعتماد"
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${currentConfig.dotColor}`}></span>
@@ -268,7 +269,7 @@ const ApprovalStatusToggleBadge: React.FC<{
                 onClick={(e) => handleSelectStatus(e, key)}
                 className={`w-full text-right px-3 py-1.5 font-semibold flex items-center justify-between hover:bg-slate-800 transition cursor-pointer text-slate-200 ${
                   isSel ? 'bg-slate-800/80 font-bold text-white' : ''
-                }`}
+ }`}
               >
                 <div className="flex items-center gap-2">
                   <span className={`w-2 h-2 rounded-full ${cfg.dotColor}`}></span>
@@ -277,7 +278,7 @@ const ApprovalStatusToggleBadge: React.FC<{
                 {isSel && <Check className="w-3.5 h-3.5 text-emerald-400" />}
               </button>
             );
-          })}
+ })}
         </div>
       )}
     </div>
@@ -312,14 +313,14 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
   // Initialize view mode based on Admin settings (or fallback to dynamic table)
   const [viewMode, setViewMode] = useState<'table' | 'grouped' | 'cards'>(() => {
     return cabDesignStyle === 'itil_cards' ? 'cards' : 'table';
-  });
+ });
 
   // Keep viewMode synced if admin changes setting in real-time
   useEffect(() => {
     if (cabDesignStyle) {
       setViewMode(cabDesignStyle === 'itil_cards' ? 'cards' : 'table');
-    }
-  }, [cabDesignStyle]);
+ }
+ }, [cabDesignStyle]);
 
   // Dynamic Sorting State
   const [sortBy, setSortBy] = useState<CabSortField>('createdAt');
@@ -333,7 +334,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 30000);
     return () => clearInterval(timer);
-  }, []);
+ }, []);
 
   // Modals
   const [showModal, setShowModal] = useState(false);
@@ -373,7 +374,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
       reader.onload = () => resolve(String(reader.result || ''));
       reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة.'));
       reader.readAsDataURL(file);
-    });
+ });
 
   const handleProcessCabImageFiles = useCallback(
     async (fileList: FileList | File[]) => {
@@ -382,7 +383,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
         setImageImportError('يرجى اختيار ملف صورة صالح (PNG / JPG / WEBP).');
         setShowImageImportModal(true);
         return;
-      }
+ }
 
       setImageImportError(null);
       setIsExtractingImage(true);
@@ -409,26 +410,26 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
             body: JSON.stringify({
               imageBase64: dataUrl,
               mimeType: file.type || 'image/png',
-            }),
-          });
+ }),
+ });
 
           const result = await resp.json().catch(() => ({}));
           if (!resp.ok) {
             throw new Error(result?.error || 'تعذر استخراج بيانات الـ CAB من الصورة.');
-          }
+ }
 
           const items = Array.isArray(result?.activities) ? result.activities : [];
           const nowIso = new Date().toISOString();
           const nowTimeStr =
             new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) +
-            ' ' +
+ ' ' +
             new Date().toLocaleDateString('ar-EG');
 
           for (const raw of items) {
             let candidateId = `CAB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
             while (usedIds.has(candidateId)) {
               candidateId = `CAB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
-            }
+ }
             usedIds.add(candidateId);
 
             const newAct: CabBusinessActivity = {
@@ -460,34 +461,34 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   actor: currentUser.name || 'المستخدم',
                   action: 'استيراد تلقائي من صورة CAB',
                   details: `تم استخراج النشاط تلقائياً من الصورة (${file.name || 'Screenshot'}) وإضافته لسجل الـ CAB`,
-                },
+ },
               ],
-            };
+ };
 
             createdOrParsed.push(newAct);
             if (autoAddFromImage) {
               onAddActivity(newAct);
-            }
-          }
-        }
+ }
+ }
+ }
 
         if (createdOrParsed.length > 0) {
           setExtractedPreviewItems(createdOrParsed);
           if (autoAddFromImage) {
             setLastAutoImportedItems(createdOrParsed);
-          }
-        }
-      } catch (err: any) {
+ }
+ }
+ } catch (err: any) {
         setImageImportError(err?.message || 'حدث خطأ أثناء معالجة الصورة.');
         setShowImageImportModal(true);
-      } finally {
+ } finally {
         setIsExtractingImage(false);
         setImageImportProgress('');
         if (imageFileInputRef.current) {
           imageFileInputRef.current.value = '';
-        }
-      }
-    },
+ }
+ }
+ },
     [activities, autoAddFromImage, currentUser.name, onAddActivity]
   );
 
@@ -501,17 +502,17 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
         if (items[i].type.startsWith('image/')) {
           const f = items[i].getAsFile();
           if (f) imageFiles.push(f);
-        }
-      }
+ }
+ }
       if (imageFiles.length > 0) {
         e.preventDefault();
         setShowImageImportModal(true);
         handleProcessCabImageFiles(imageFiles);
-      }
-    };
+ }
+ };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [handleProcessCabImageFiles]);
+ }, [handleProcessCabImageFiles]);
 
   // Collision Detection
   const collisionInfo = detectCollisions(activities);
@@ -524,22 +525,22 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
       actor: currentUser.name || 'مدير النظام',
       action: actionStr,
       details: detailsStr,
-    };
+ };
 
     return {
       ...act,
       auditTrail: [newLog, ...(act.auditTrail || [])],
-    };
-  };
+ };
+ };
 
   const handleUpdateActivityWithAudit = (updatedAct: CabBusinessActivity, actionDetails?: string) => {
     if (actionDetails) {
       const logged = addAuditLogToActivity(updatedAct, 'تحديث بيانات النشاط', actionDetails);
       onUpdateActivity(logged);
-    } else {
+ } else {
       onUpdateActivity(updatedAct);
-    }
-  };
+ }
+ };
 
   // KPIs
   const totalCabs = activities.length;
@@ -551,30 +552,30 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
   const activeOrUpcomingCabs = activities.filter((a) => {
     const cd = calculateWindowCountdown(a.date, a.startTime, a.endTime);
     return cd.phase === 'ACTIVE' || (cd.phase === 'UPCOMING' && cd.minsUntilStart <= 60);
-  });
+ });
 
   // Rollback Handlers
   const handleTriggerRollbackModal = (act: CabBusinessActivity) => {
     setRollbackModalActivity(act);
     setRollbackReasonInput(act.rollbackReason || '');
-  };
+ };
 
   const handleConfirmRollback = () => {
     if (!rollbackModalActivity) return;
     if (!rollbackReasonInput.trim()) {
-      alert('الرجاء كتابة سبب التراجع الفني.');
+      showToast('الرجاء كتابة سبب التراجع الفني.', 'warning');
       return;
-    }
+ }
 
     const updatedComments = [
       ...(rollbackModalActivity.comments || []),
       {
         id: `cb-comm-${Date.now()}`,
         author: currentUser.name || 'مدير النظام',
-        content: `🛑 تم تنفيذ التراجع (Rollback). السبب: ${rollbackReasonInput}`,
+        content: `تم تنفيذ التراجع (Rollback). السبب: ${rollbackReasonInput}`,
         createdAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) + ' ' + new Date().toLocaleDateString('ar-EG'),
         type: 'rollback_reason' as const,
-      },
+ },
     ];
 
     const actWithRollback = {
@@ -582,14 +583,14 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
       status: 'Rolled Back' as const,
       rollbackReason: rollbackReasonInput,
       comments: updatedComments,
-    };
+ };
 
     const logged = addAuditLogToActivity(actWithRollback, 'تنفيذ تراجع (Rollback)', `السبب الفني: ${rollbackReasonInput}`);
     onUpdateActivity(logged);
 
     setRollbackModalActivity(null);
     setRollbackReasonInput('');
-  };
+ };
 
   const handleAddCommentToActivity = (actId: string) => {
     const text = newCommentTexts[actId];
@@ -604,18 +605,18 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
       content: text.trim(),
       createdAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) + ' ' + new Date().toLocaleDateString('ar-EG'),
       type: 'general' as const,
-    };
+ };
 
     const updatedAct = {
       ...targetAct,
       comments: [...(targetAct.comments || []), newComment],
-    };
+ };
 
     const logged = addAuditLogToActivity(updatedAct, 'إضافة تعليق فني', text.trim());
     onUpdateActivity(logged);
 
     setNewCommentTexts((prev) => ({ ...prev, [actId]: '' }));
-  };
+ };
 
   // Form states
   const [formData, setFormData] = useState<Partial<CabBusinessActivity>>({
@@ -636,7 +637,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
     status: 'Pending Approval',
     riskLevel: 'Low',
     rollbackPlan: '',
-  });
+ });
 
   const handleOpenAdd = () => {
     setEditingActivity(null);
@@ -657,15 +658,15 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
       changeManagement: 'IT Change Management Team',
       status: 'Pending Approval',
       riskLevel: 'Low',
-    });
+ });
     setShowModal(true);
-  };
+ };
 
   const handleOpenEdit = (act: CabBusinessActivity) => {
     setEditingActivity(act);
     setFormData({ ...act });
     setShowModal(true);
-  };
+ };
 
   const handleDuplicate = (act: CabBusinessActivity) => {
     const newAct: CabBusinessActivity = {
@@ -681,24 +682,24 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
           actor: currentUser.name,
           action: 'إنشاء نسخة من النشاط',
           details: `تم إنشاء نسخة من النشاط الاصلي ${act.id}`,
-        },
+ },
       ],
-    };
+ };
     onAddActivity(newAct);
-  };
+ };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.activityName?.trim()) {
-      alert('الرجاء إدخال اسم النشاط (Business Activity)');
+      showToast('الرجاء إدخال اسم النشاط (Business Activity)', 'warning');
       return;
-    }
+ }
 
     if (editingActivity) {
       const updated = { ...editingActivity, ...formData } as CabBusinessActivity;
       const logged = addAuditLogToActivity(updated, 'تعديل بيانات النشاط', 'تم تحديث التفاصيل والجداول بطلب من المستخدم');
       onUpdateActivity(logged);
-    } else {
+ } else {
       const newAct: CabBusinessActivity = {
         id: `CAB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`,
         activityName: formData.activityName || '',
@@ -726,31 +727,31 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
             actor: currentUser.name || 'المستخدم',
             action: 'إنشاء نشاط CAB جديد',
             details: 'تم تسجيل طلب التغيير في النظام',
-          },
+ },
         ],
-      };
+ };
       onAddActivity(newAct);
-    }
+ }
 
     setShowModal(false);
-  };
+ };
 
   // Status and Risk Hierarchy weights for sorting
   const statusRankMap: Record<string, number> = {
-    'Pending Approval': 1,
-    'Approved': 2,
-    'Completed': 3,
-    'Draft': 4,
-    'Rolled Back': 5,
-    'Rejected': 6,
-  };
+ 'Pending Approval': 1,
+ 'Approved': 2,
+ 'Completed': 3,
+ 'Draft': 4,
+ 'Rolled Back': 5,
+ 'Rejected': 6,
+ };
 
   const riskRankMap: Record<string, number> = {
-    'Critical': 4,
-    'High': 3,
-    'Medium': 2,
-    'Low': 1,
-  };
+ 'Critical': 4,
+ 'High': 3,
+ 'Medium': 2,
+ 'Low': 1,
+ };
 
   // Filter and Sort activities
   const sortedAndFilteredActivities = useMemo(() => {
@@ -768,9 +769,9 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
           act.impactedServices.toLowerCase().includes(q) ||
           act.date.toLowerCase().includes(q)
         );
-      }
+ }
       return true;
-    });
+ });
 
     return [...filtered].sort((a, b) => {
       let comparison = 0;
@@ -779,40 +780,40 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
         const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
         if (timeA !== timeB) {
           comparison = timeA - timeB;
-        } else {
+ } else {
           comparison = (a.id || '').localeCompare(b.id || '');
-        }
-      } else if (sortBy === 'status') {
+ }
+ } else if (sortBy === 'status') {
         const rankA = statusRankMap[a.status || ''] || 99;
         const rankB = statusRankMap[b.status || ''] || 99;
         comparison = rankA - rankB;
         if (comparison === 0) {
           comparison = (a.activityName || '').localeCompare(b.activityName || '', 'ar');
-        }
-      } else if (sortBy === 'riskLevel') {
+ }
+ } else if (sortBy === 'riskLevel') {
         const rankA = riskRankMap[a.riskLevel || 'Low'] || 0;
         const rankB = riskRankMap[b.riskLevel || 'Low'] || 0;
         comparison = rankA - rankB;
-      } else if (sortBy === 'date') {
+ } else if (sortBy === 'date') {
         comparison = (a.date || '').localeCompare(b.date || '');
-      } else if (sortBy === 'activityName') {
+ } else if (sortBy === 'activityName') {
         comparison = (a.activityName || '').localeCompare(b.activityName || '', 'ar');
-      } else if (sortBy === 'id') {
+ } else if (sortBy === 'id') {
         comparison = (a.id || '').localeCompare(b.id || '');
-      }
+ }
 
       return sortOrder === 'asc' ? comparison : -comparison;
-    });
-  }, [activities, filterStatus, searchQuery, sortBy, sortOrder]);
+ });
+ }, [activities, filterStatus, searchQuery, sortBy, sortOrder]);
 
   const handleHeaderSort = (field: CabSortField) => {
     if (sortBy === field) {
       setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
+ } else {
       setSortBy(field);
       setSortOrder('desc');
-    }
-  };
+ }
+ };
 
   // Export CSV Functionality (Feature 4)
   const handleExportCSV = () => {
@@ -820,45 +821,45 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
       if (exportFilterScope === 'APPROVED') return a.status === 'Approved' || a.status === 'Completed';
       if (exportFilterScope === 'DOWNTIME') return a.downtimeRequired === 'Yes';
       return true;
-    });
+ });
 
     if (listToExport.length === 0) {
-      alert('لا توجد بيانات مطابقة للتصدير.');
+      showToast('لا توجد بيانات مطابقة للتصدير.', 'warning');
       return;
-    }
+ }
 
     const headers = [
-      'كود النشاط (CAB ID)',
-      'اسم النشاط (Business Activity)',
-      'النطاق (Scope)',
-      'السيستم المراد إيقاف الخدمة عليه (Target System)',
-      'السيستم المتأثر بالإنقطاع (Stopped System)',
-      'الخدمات المتأثرة (Impacted Services)',
-      'توقف الخدمة (Downtime Required)',
-      'التاريخ (Date)',
-      'نافذة الصيانة (Maintenance Window)',
-      'طالب التغيير (Requestor)',
-      'المسؤول التقني (TPM)',
-      'مستوى الخطورة (Risk Level)',
-      'الحالة (Status)',
-      'خطة التراجع (Rollback Plan)',
+ 'كود النشاط (CAB ID)',
+ 'اسم النشاط (Business Activity)',
+ 'النطاق (Scope)',
+ 'السيستم المراد إيقاف الخدمة عليه (Target System)',
+ 'السيستم المتأثر بالإنقطاع (Stopped System)',
+ 'الخدمات المتأثرة (Impacted Services)',
+ 'توقف الخدمة (Downtime Required)',
+ 'التاريخ (Date)',
+ 'نافذة الصيانة (Maintenance Window)',
+ 'طالب التغيير (Requestor)',
+ 'المسؤول التقني (TPM)',
+ 'مستوى الخطورة (Risk Level)',
+ 'الحالة (Status)',
+ 'خطة التراجع (Rollback Plan)',
     ];
 
     const rows = listToExport.map((a) => [
-      `"${a.id}"`,
-      `"${(a.activityName || '').replace(/"/g, '""')}"`,
-      `"${(a.scope || '').replace(/"/g, '""')}"`,
-      `"${(a.stopServiceTargetSystem || '').replace(/"/g, '""')}"`,
-      `"${(a.stoppedSystemName || '').replace(/"/g, '""')}"`,
-      `"${(a.impactedServices || '').replace(/"/g, '""')}"`,
-      `"${a.downtimeRequired}"`,
-      `"${a.date}"`,
-      `"${a.maintenanceWindow}"`,
-      `"${a.requestor}"`,
-      `"${a.tpm}"`,
-      `"${a.riskLevel || 'Low'}"`,
-      `"${a.status || 'Pending Approval'}"`,
-      `"${(a.rollbackPlan || '').replace(/"/g, '""')}"`,
+ `"${a.id}"`,
+ `"${(a.activityName || '').replace(/"/g, '""')}"`,
+ `"${(a.scope || '').replace(/"/g, '""')}"`,
+ `"${(a.stopServiceTargetSystem || '').replace(/"/g, '""')}"`,
+ `"${(a.stoppedSystemName || '').replace(/"/g, '""')}"`,
+ `"${(a.impactedServices || '').replace(/"/g, '""')}"`,
+ `"${a.downtimeRequired}"`,
+ `"${a.date}"`,
+ `"${a.maintenanceWindow}"`,
+ `"${a.requestor}"`,
+ `"${a.tpm}"`,
+ `"${a.riskLevel || 'Low'}"`,
+ `"${a.status || 'Pending Approval'}"`,
+ `"${(a.rollbackPlan || '').replace(/"/g, '""')}"`,
     ]);
 
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -870,7 +871,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
+ };
 
   // Group activities by Date
   const groupedByDate = sortedAndFilteredActivities.reduce((acc, act) => {
@@ -878,14 +879,14 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
     if (!acc[key]) acc[key] = [];
     acc[key].push(act);
     return acc;
-  }, {} as Record<string, CabBusinessActivity[]>);
+ }, {} as Record<string, CabBusinessActivity[]>);
 
   const toggleDateCollapse = (dateStr: string) => {
     setCollapsedDates((prev) => ({
       ...prev,
       [dateStr]: !prev[dateStr],
-    }));
-  };
+ }));
+ };
 
   return (
     <div className="space-y-5 font-['Cairo',sans-serif]">
@@ -898,7 +899,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-black text-white">
-                📋 لوحة اعتماد التغييرات الفنية (CAB)
+لوحة اعتماد التغييرات الفنية (CAB)
               </h2>
               <span className="bg-blue-950 text-cyan-300 border border-cyan-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                 ITIL Standard
@@ -923,8 +924,8 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
               if (e.target.files && e.target.files.length > 0) {
                 setShowImageImportModal(true);
                 handleProcessCabImageFiles(e.target.files);
-              }
-            }}
+ }
+ }}
           />
 
           {/* Smart Screenshot Upload Button */}
@@ -933,7 +934,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
             onClick={() => {
               setImageImportError(null);
               setShowImageImportModal(true);
-            }}
+ }}
             className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 flex items-center gap-1.5 transition cursor-pointer shrink-0"
             title="ارفع صورة إعلان الـ CAB أو الصقها بـ Ctrl+V لاستخراج البيانات وإضافتها تلقائياً"
           >
@@ -1010,7 +1011,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragOverCab(true);
-        }}
+ }}
         onDragLeave={() => setIsDragOverCab(false)}
         onDrop={(e) => {
           e.preventDefault();
@@ -1018,13 +1019,13 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
           if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
             setShowImageImportModal(true);
             handleProcessCabImageFiles(e.dataTransfer.files);
-          }
-        }}
+ }
+ }}
         className={`rounded-2xl border-2 border-dashed p-3.5 transition-all flex flex-col sm:flex-row items-center justify-between gap-3 ${
           isDragOverCab
             ? 'bg-emerald-950/60 border-emerald-400 shadow-lg shadow-emerald-500/20'
             : 'bg-slate-900/75 border-cyan-500/30 hover:border-cyan-400/60'
-        }`}
+ }`}
       >
         <div className="flex items-center gap-3 text-right">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/20 to-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-300 shrink-0">
@@ -1098,12 +1099,12 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
       {activeOrUpcomingCabs.length > 0 && (
         <div className="bg-amber-950/80 border border-amber-600 rounded-xl p-3 text-white shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-amber-600 rounded-lg text-white font-bold shrink-0 animate-pulse">
+            <div className="p-2 bg-amber-600 rounded-lg text-white font-bold shrink-0">
               <Clock3 className="w-5 h-5" />
             </div>
             <div>
               <h4 className="font-bold text-xs text-amber-200 flex items-center gap-2">
-                <span>⏱️ تنبيه العداد التنازلي ونوافذ الصيانة (SLA Window Alert)</span>
+                <span>⏱ تنبيه العداد التنازلي ونوافذ الصيانة (SLA Window Alert)</span>
                 <span className="bg-amber-900 text-amber-300 text-[10px] px-2 py-0.5 rounded-full font-extrabold border border-amber-700">
                   {activeOrUpcomingCabs.length} نشاط نشط / قريب
                 </span>
@@ -1121,7 +1122,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   {act.id}: {cd.label}
                 </span>
               );
-            })}
+ })}
           </div>
         </div>
       )}
@@ -1160,7 +1161,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   viewMode === 'table'
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
                 title="الجدول الديناميكي البسيط القابل للفرز"
               >
                 <List className="w-3.5 h-3.5" />
@@ -1174,7 +1175,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   viewMode === 'cards'
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
                 title="نمط بطاقات الـ ITIL المفصلة"
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
@@ -1188,7 +1189,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   viewMode === 'grouped'
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
                 title="تجميع الأنشطة حسب اليوم"
               >
                 <Calendar className="w-3.5 h-3.5" />
@@ -1210,7 +1211,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   filterStatus === st
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800'
-                }`}
+ }`}
               >
                 {st === 'ALL' ? 'الكل' : st === 'Pending Approval' ? 'قيد الاعتماد' : st === 'Approved' ? 'معتمد' : st === 'Completed' ? 'مكتمل' : st === 'Rolled Back' ? 'تراجع' : st}
               </button>
@@ -1232,7 +1233,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   sortBy === 'createdAt'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
               >
                 <span>تاريخ الإنشاء</span>
                 {sortBy === 'createdAt' && (sortOrder === 'desc' ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />)}
@@ -1245,7 +1246,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   sortBy === 'status'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
               >
                 <span>الحالة</span>
                 {sortBy === 'status' && (sortOrder === 'desc' ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />)}
@@ -1258,7 +1259,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   sortBy === 'riskLevel'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
               >
                 <span>الخطورة</span>
                 {sortBy === 'riskLevel' && (sortOrder === 'desc' ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />)}
@@ -1271,7 +1272,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   sortBy === 'date'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
               >
                 <span>موعد الصيانة</span>
                 {sortBy === 'date' && (sortOrder === 'desc' ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />)}
@@ -1284,7 +1285,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   sortBy === 'activityName'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+ }`}
               >
                 <span>الاسم</span>
                 {sortBy === 'activityName' && (sortOrder === 'desc' ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />)}
@@ -1432,7 +1433,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                             {act.id}
                           </span>
                           <div className="text-[10px] text-slate-400 font-mono text-center">
-                            ⏱️ {createdDateDisplay}
+                            ⏱ {createdDateDisplay}
                           </div>
                         </div>
                       </td>
@@ -1450,17 +1451,17 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                         <div className="mt-1.5 space-y-1 text-[10px] bg-slate-950/80 p-2 rounded-xl border border-slate-800">
                           {act.stopServiceTargetSystem && (
                             <div className="text-amber-300 font-semibold truncate">
-                              🎯 السيستم المراد إيقاف الخدمة عليه: <span className="text-white font-bold">{act.stopServiceTargetSystem}</span>
+السيستم المراد إيقاف الخدمة عليه: <span className="text-white font-bold">{act.stopServiceTargetSystem}</span>
                             </div>
                           )}
                           {act.stoppedSystemName && (
                             <div className="text-rose-300 font-semibold truncate">
-                              🛑 السيستم المتأثر بالإنقطاع: <span className="text-white font-bold">{act.stoppedSystemName}</span>
+السيستم المتأثر بالإنقطاع: <span className="text-white font-bold">{act.stoppedSystemName}</span>
                             </div>
                           )}
                           {!act.stopServiceTargetSystem && act.impactedServices && (
                             <div className="text-cyan-400 font-semibold truncate">
-                              🎯 الخدمات المتأثرة: {act.impactedServices}
+الخدمات المتأثرة: {act.impactedServices}
                             </div>
                           )}
                         </div>
@@ -1470,11 +1471,11 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                       <td className="p-3.5 whitespace-nowrap align-top">
                         <div className="space-y-1">
                           <div className="font-bold text-emerald-400 font-mono text-[11px] flex items-center gap-1">
-                            <span>📅</span>
+                            <Calendar className="w-3 h-3 shrink-0" />
                             <span>{act.date}</span>
                           </div>
                           <div className="font-mono text-[10px] text-sky-300 font-bold flex items-center gap-1">
-                            <span>⏰</span>
+                            <Clock3 className="w-3 h-3 shrink-0" />
                             <span>{act.maintenanceWindow || `${act.startTime} - ${act.endTime}`}</span>
                           </div>
                           <div className={`inline-flex items-center gap-1 text-[10px] font-bold font-mono px-2 py-0.5 rounded-md border ${countdown.color}`}>
@@ -1496,7 +1497,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                               : act.riskLevel === 'Medium'
                               ? 'bg-blue-950 text-blue-300 border-blue-700'
                               : 'bg-emerald-950 text-emerald-300 border-emerald-700'
-                          }`}>
+ }`}>
                             {act.riskLevel === 'Critical' ? 'حرج 🔴' : act.riskLevel === 'High' ? 'مرتفع 🟠' : act.riskLevel === 'Medium' ? 'متوسط 🟡' : 'منخفض 🟢'}
                           </span>
 
@@ -1505,7 +1506,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                             act.downtimeRequired === 'Yes'
                               ? 'bg-rose-950/80 text-rose-300 border-rose-800'
                               : 'bg-slate-800 text-slate-300 border-slate-700'
-                          }`}>
+ }`}>
                             {act.downtimeRequired === 'Yes' ? 'توقف (Downtime)' : 'بدون توقف'}
                           </span>
                         </div>
@@ -1514,7 +1515,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                       {/* Requestor & TPM */}
                       <td className="p-3.5 whitespace-nowrap align-top">
                         <div className="text-[11px] space-y-0.5">
-                          <span className="font-bold text-amber-300 block">👤 {act.requestor}</span>
+                          <span className="font-bold text-amber-300 block">{act.requestor}</span>
                           {act.tpm && <span className="text-slate-400 text-[10px] block">TPM: {act.tpm}</span>}
                           {act.changeManagement && (
                             <span className="text-slate-500 text-[9px] block truncate max-w-[120px]">{act.changeManagement}</span>
@@ -1583,7 +1584,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                       </td>
                     </tr>
                   );
-                })}
+ })}
               </tbody>
             </table>
           </div>
@@ -1602,7 +1603,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   <div className="flex items-center gap-2.5">
                     <Calendar className="w-4 h-4 text-blue-400" />
                     <h3 className="font-bold text-xs text-white flex items-center gap-2">
-                      <span>📅 {dateStr}</span>
+                      <span>{dateStr}</span>
                       <span className="bg-blue-950 text-cyan-300 border border-cyan-800 text-[10px] px-2 py-0.5 rounded-full font-bold">
                         {items.length} أنشطة صيانة
                       </span>
@@ -1642,12 +1643,12 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                               <div className="flex flex-wrap gap-2 text-[10px]">
                                 {act.stopServiceTargetSystem && (
                                   <span className="bg-amber-950/80 text-amber-300 px-1.5 py-0.5 rounded border border-amber-800">
-                                    🎯 المستهدف بالإيقاف: {act.stopServiceTargetSystem}
+المستهدف بالإيقاف: {act.stopServiceTargetSystem}
                                   </span>
                                 )}
                                 {act.stoppedSystemName && (
                                   <span className="bg-rose-950/80 text-rose-300 px-1.5 py-0.5 rounded border border-rose-800">
-                                    🛑 سيتوقف: {act.stoppedSystemName}
+سيتوقف: {act.stoppedSystemName}
                                   </span>
                                 )}
                               </div>
@@ -1685,12 +1686,12 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                           </div>
                         </div>
                       );
-                    })}
+ })}
                   </div>
                 )}
               </div>
             );
-          })}
+ })}
         </div>
       ) : (
         /* MODE 3: FULL ITIL CARDS VIEW */
@@ -1709,7 +1710,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                       {act.id}
                     </span>
                     <span className={`text-[10px] font-bold font-mono px-2 py-0.5 rounded border ${countdown.color}`}>
-                      ⏱️ {countdown.label}
+                      ⏱ {countdown.label}
                     </span>
                   </div>
 
@@ -1808,7 +1809,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                 </div>
               </div>
             );
-          })}
+ })}
         </div>
       )}
 
@@ -1819,7 +1820,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
             <div className="bg-[#0B192C] px-5 py-3.5 flex justify-between items-center border-b border-slate-800">
               <div className="flex items-center gap-2 font-bold text-sm text-cyan-300">
                 <History className="w-5 h-5 text-amber-400" />
-                <span>📜 سجل التدقيق والتغييرات التفصيلي للنشاط ({auditLogActivity.id})</span>
+                <span>سجل التدقيق والتغييرات التفصيلي للنشاط ({auditLogActivity.id})</span>
               </div>
               <button onClick={() => setAuditLogActivity(null)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
@@ -1841,7 +1842,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   {auditLogActivity.auditTrail.map((log) => (
                     <div key={log.id} className="p-3 bg-slate-800/80 rounded-xl border border-slate-700 text-xs space-y-1">
                       <div className="flex justify-between items-center text-[10px] text-slate-400">
-                        <span className="font-bold text-cyan-300">👤 {log.actor}</span>
+                        <span className="font-bold text-cyan-300">{log.actor}</span>
                         <span className="font-mono">⏰ {log.timestamp}</span>
                       </div>
                       <div className="font-bold text-white text-xs">{log.action}</div>
@@ -1871,7 +1872,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
             <div className="bg-[#0B192C] px-5 py-4 flex justify-between items-center border-b border-slate-800">
               <div className="flex items-center gap-2 font-bold text-sm text-cyan-300">
                 <Printer className="w-5 h-5 text-cyan-400" />
-                <span>📄 4. تصدير تقارير الـ CAB المعتمدة (PDF / Excel / Print View)</span>
+                <span>4. تصدير تقارير الـ CAB المعتمدة (PDF / Excel / Print View)</span>
               </div>
               <button onClick={() => setShowPrintReportModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
@@ -1892,7 +1893,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                     onClick={() => setExportFilterScope('APPROVED')}
                     className={`p-2.5 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       exportFilterScope === 'APPROVED' ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-slate-800 text-slate-300 border-slate-700'
-                    }`}
+ }`}
                   >
                     <CheckCircle className="w-4 h-4" />
                     <span>المعتمدة فقط (Approved)</span>
@@ -1902,7 +1903,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                     onClick={() => setExportFilterScope('DOWNTIME')}
                     className={`p-2.5 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       exportFilterScope === 'DOWNTIME' ? 'bg-rose-600 text-white border-rose-500' : 'bg-slate-800 text-slate-300 border-slate-700'
-                    }`}
+ }`}
                   >
                     <AlertTriangle className="w-4 h-4" />
                     <span>التي تتطلب توقف (Downtime)</span>
@@ -1912,7 +1913,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                     onClick={() => setExportFilterScope('ALL')}
                     className={`p-2.5 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       exportFilterScope === 'ALL' ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-800 text-slate-300 border-slate-700'
-                    }`}
+ }`}
                   >
                     <List className="w-4 h-4" />
                     <span>جميع الأنشطة (All CABS)</span>
@@ -1933,7 +1934,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   onClick={() => {
                     setShowPrintReportModal(false);
                     window.print();
-                  }}
+ }}
                   className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Printer className="w-4 h-4" />
@@ -2013,7 +2014,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                     <div className="md:col-span-3">
                       <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                         viewingCardActivity.downtimeRequired === 'Yes' ? 'bg-rose-950 text-rose-300 border border-rose-800' : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
-                      }`}>
+ }`}>
                         {viewingCardActivity.downtimeRequired}
                       </span>
                     </div>
@@ -2115,7 +2116,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                     onClick={() => {
                       setShowModal(false);
                       setShowImageImportModal(true);
-                    }}
+ }}
                     className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <ImagePlus className="w-3.5 h-3.5" />
@@ -2198,7 +2199,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                   <div>
                     <label className="block text-xs font-bold text-amber-300 mb-1">
-                      🎯 السيستم المراد إيقاف الخدمة عليه (Target System):
+السيستم المراد إيقاف الخدمة عليه (Target System):
                     </label>
                     <input
                       type="text"
@@ -2210,7 +2211,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-rose-300 mb-1">
-                      🛑 السيستم المتأثر بالإنقطاع (Stopped System):
+السيستم المتأثر بالإنقطاع (Stopped System):
                     </label>
                     <input
                       type="text"
@@ -2278,8 +2279,8 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                           ...formData,
                           startTime: newStart,
                           maintenanceWindow: `${newStart} - ${formData.endTime || ''}`,
-                        });
-                      }}
+ });
+ }}
                       className="w-full p-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white font-mono"
                       placeholder="01:00 AM"
                     />
@@ -2298,8 +2299,8 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                           ...formData,
                           endTime: newEnd,
                           maintenanceWindow: `${formData.startTime || ''} - ${newEnd}`,
-                        });
-                      }}
+ });
+ }}
                       className="w-full p-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white font-mono"
                       placeholder="03:00 AM"
                     />
@@ -2397,10 +2398,10 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                       onChange={(e) => setFormData({ ...formData, riskLevel: e.target.value as any })}
                       className="w-full p-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white font-bold"
                     >
-                      <option value="Low">🟢 منخفض (Low Risk)</option>
-                      <option value="Medium">🟡 متوسط (Medium Risk)</option>
-                      <option value="High">🔴 مرتفع (High Risk)</option>
-                      <option value="Critical">🟣 حرج (Critical Risk)</option>
+                      <option value="Low">منخفض (Low Risk)</option>
+                      <option value="Medium">متوسط (Medium Risk)</option>
+                      <option value="High">مرتفع (High Risk)</option>
+                      <option value="Critical">حرج (Critical Risk)</option>
                     </select>
                   </div>
 
@@ -2555,7 +2556,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                     autoAddFromImage
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                       : 'bg-slate-800 text-slate-300 border-slate-700'
-                  }`}
+ }`}
                 >
                   {autoAddFromImage ? 'مفعّل (تلقائي)' : 'معاينة أولاً'}
                 </button>
@@ -2566,21 +2567,21 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                 onDragOver={(e) => {
                   e.preventDefault();
                   setIsDragOverCab(true);
-                }}
+ }}
                 onDragLeave={() => setIsDragOverCab(false)}
                 onDrop={(e) => {
                   e.preventDefault();
                   setIsDragOverCab(false);
                   if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
                     handleProcessCabImageFiles(e.dataTransfer.files);
-                  }
-                }}
+ }
+ }}
                 onClick={() => !isExtractingImage && imageFileInputRef.current?.click()}
                 className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all ${
                   isDragOverCab
                     ? 'border-emerald-400 bg-emerald-950/40'
                     : 'border-slate-700 hover:border-cyan-400 bg-slate-950/60'
-                }`}
+ }`}
               >
                 {isExtractingImage ? (
                   <div className="space-y-3 py-2">
@@ -2659,7 +2660,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                                 onAddActivity(item);
                                 setExtractedPreviewItems((prev) => prev.filter((x) => x.id !== item.id));
                                 setLastAutoImportedItems((prev) => [item, ...prev]);
-                              }}
+ }}
                               className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
                             >
                               تأكيد الإضافة للـ CAB
@@ -2670,7 +2671,7 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                             onClick={() => {
                               setShowImageImportModal(false);
                               handleOpenEdit(item);
-                            }}
+ }}
                             className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 rounded-lg text-[11px] font-bold cursor-pointer"
                           >
                             تعديل البيانات
@@ -2732,8 +2733,8 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
         onConfirm={() => {
           if (pendingDeleteActId) {
             onDeleteActivity(pendingDeleteActId);
-          }
-        }}
+ }
+ }}
         onCancel={() => setPendingDeleteActId(null)}
       />
     </div>

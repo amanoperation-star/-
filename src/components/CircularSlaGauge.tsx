@@ -25,9 +25,9 @@ export const CircularSlaGauge: React.FC<CircularSlaGaugeProps> = ({
   useEffect(() => {
     const timer = setTimeout(() => {
       setProgress(Math.max(0, Math.min(100, percentage)));
-    }, 100);
+ }, 100);
     return () => clearTimeout(timer);
-  }, [percentage]);
+ }, [percentage]);
 
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -42,15 +42,15 @@ export const CircularSlaGauge: React.FC<CircularSlaGaugeProps> = ({
     colorClass = 'text-rose-500 dark:text-rose-400';
     glowColor = 'rgba(244, 63, 94, 0.6)';
     bgStroke = 'stroke-rose-100 dark:stroke-rose-950/35';
-  } else if (progress < 30) {
+ } else if (progress < 30) {
     colorClass = 'text-amber-500 dark:text-amber-400';
     glowColor = 'rgba(245, 158, 11, 0.5)';
     bgStroke = 'stroke-amber-100 dark:stroke-amber-950/35';
-  } else if (progress < 60) {
+ } else if (progress < 60) {
     colorClass = 'text-indigo-500 dark:text-indigo-400';
     glowColor = 'rgba(99, 102, 241, 0.5)';
     bgStroke = 'stroke-indigo-100 dark:stroke-indigo-950/35';
-  }
+ }
 
   return (
     <div className="flex flex-col items-center justify-center relative select-none">
@@ -96,14 +96,14 @@ export const CircularSlaGauge: React.FC<CircularSlaGaugeProps> = ({
             fill="transparent"
             style={{
               filter: `drop-shadow(0 0 6px ${glowColor})`,
-            }}
+ }}
           />
         </svg>
 
         {/* Center Text Panel */}
         {showText && (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-1">
-            <span className={`text-xl font-black font-mono leading-none tracking-tight ${colorClass} ${pulse && isBreached ? 'animate-pulse' : ''}`}>
+            <span className={`text-xl font-black font-mono leading-none tracking-tight ${colorClass} ${pulse && isBreached ? '' : ''}`}>
               {Math.round(progress)}%
             </span>
             {label && (

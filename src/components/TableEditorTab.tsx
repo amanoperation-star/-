@@ -31,7 +31,7 @@ interface TableEditorTabProps {
   onSyncNow?: () => void;
 }
 
-type TableName = 'issues' | 'app_users' | 'cab_activities' | 'crisis_incidents' | 'system_cloud_store' | 'audit_logs';
+type TableName = 'issues' | 'app_users' | 'cab_activities' | 'crisis_incidents' | 'personal_tasks' | 'system_cloud_store' | 'audit_logs';
 
 export const TableEditorTab: React.FC<TableEditorTabProps> = ({ supabaseConfig, onSyncNow }) => {
   const [selectedTable, setSelectedTable] = useState<TableName>('issues');
@@ -138,6 +138,7 @@ export const TableEditorTab: React.FC<TableEditorTabProps> = ({ supabaseConfig, 
       if (selectedTable === 'app_users') return ['id', 'name', 'username', 'email', 'role', 'department'];
       if (selectedTable === 'cab_activities') return ['id', 'activity_name', 'status', 'requestor', 'risk_level'];
       if (selectedTable === 'crisis_incidents') return ['id', 'sender', 'system_affected', 'start_time', 'closure_time', 'impact', 'owner', 'status', 'closed_by'];
+      if (selectedTable === 'personal_tasks') return ['id', 'user_name', 'date_key', 'bucket', 'title', 'priority', 'waiting_on', 'follow_up_date_time', 'reminder_dismissed'];
       if (selectedTable === 'system_cloud_store') return ['key', 'data', 'updated_at'];
       if (selectedTable === 'audit_logs') return ['id', 'timestamp', 'user_name', 'action', 'details'];
       return ['id'];
@@ -164,7 +165,7 @@ export const TableEditorTab: React.FC<TableEditorTabProps> = ({ supabaseConfig, 
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-lg text-white">محرر ومستعرض الجداول المحدث (Supabase Table Editor)</h3>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  إصدار 10.0 المحدث ⚡
+                  إصدار 12.0 المحدث ⚡
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-1 font-medium leading-relaxed">
@@ -232,12 +233,13 @@ export const TableEditorTab: React.FC<TableEditorTabProps> = ({ supabaseConfig, 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-700/60 pb-4">
           {/* Tabs for Tables */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-            {(['issues', 'app_users', 'cab_activities', 'crisis_incidents', 'system_cloud_store', 'audit_logs'] as TableName[]).map((tab) => {
+            {(['issues', 'app_users', 'cab_activities', 'crisis_incidents', 'personal_tasks', 'system_cloud_store', 'audit_logs'] as TableName[]).map((tab) => {
               const labels: Record<TableName, string> = {
                 issues: 'تذاكر البلاغات (issues)',
                 app_users: 'المستخدمين (app_users)',
                 cab_activities: 'اعتماد التغيير (cab)',
                 crisis_incidents: 'مركز الأزمات (crisis)',
+                personal_tasks: 'مهامي اليومية (tasks)',
                 system_cloud_store: 'متجر النظام (store)',
                 audit_logs: 'سجل التدقيق (audit)',
               };
