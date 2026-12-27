@@ -216,6 +216,7 @@ export interface SystemBackupData {
   slaSettings?: SlaSettings;
   cabActivities?: CabBusinessActivity[];
   crisisIncidents?: CrisisIncident[];
+  epaymentJiraTickets?: EpaymentJiraTicket[];
   personalTasks?: PersonalTask[];
   savedPresentations?: any[];
   scheduledReports?: ScheduledReport[];
@@ -295,6 +296,34 @@ export interface CrisisIncident {
   closedBy?: string;
   severity?: string;
   notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  createdBy?: string;
+}
+
+export type EpaymentJiraStream = 'E-Payment' | 'Acceptance' | 'Both';
+
+export interface EpaymentJiraTicket {
+  id: string;
+  ticketKey: string;
+  summary: string;
+  stream: EpaymentJiraStream;
+  issueType: string;
+  status: string;
+  priority: string;
+  assignee: string;
+  reporter: string;
+  component?: string;
+  merchantOrClient?: string;
+  environment?: string;
+  sprint?: string;
+  description?: string;
+  rootCauseOrNotes?: string;
+  createdDate?: string;
+  updatedDate?: string;
+  dueDate?: string;
+  jiraUrl?: string;
+  source?: 'manual' | 'excel' | 'image';
   createdAt?: string;
   updatedAt?: string;
   createdBy?: string;

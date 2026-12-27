@@ -50,7 +50,8 @@ import {
   Menu,
   PanelRightClose,
   Presentation,
-  CheckSquare
+  CheckSquare,
+  Ticket
 } from 'lucide-react';
 import { AppUser, NotificationItem, SoundSettings, GeneralSettings, Issue } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
@@ -61,11 +62,11 @@ import { ToolLogoMark } from './ToolLogoMark';
 import { verifyPassword } from '../utils/password';
 
 interface HeaderProps {
-  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   onGoBack?: () => void;
   canGoBack?: boolean;
-  previousTab?: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
+  previousTab?: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
   currentUser: AppUser;
   users: AppUser[];
   issues?: Issue[];
@@ -495,6 +496,7 @@ export const Header: React.FC<HeaderProps> = ({
                 customer: { ar: 'بوابة العملاء', en: 'Customer Portal' },
                 cab: { ar: 'مجلس التغيير CAB', en: 'CAB Board' },
                 crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Center' },
+                'epayment-jira': { ar: 'E-Payment & Acceptance Jira Ticket', en: 'E-Payment Jira' },
                 analytics: { ar: 'تقارير الأداء', en: 'Analytics' },
  'issue-mgmt': { ar: 'الأعطال التشغيلية', en: 'Service Ops' },
                 presentations: { ar: 'العروض التقديمية', en: 'Presentations' },
@@ -563,6 +565,7 @@ export const Header: React.FC<HeaderProps> = ({
               hasPermission(currentUser, 'page.analytics') ||
               hasPermission(currentUser, 'page.issue_mgmt') ||
               hasPermission(currentUser, 'page.crisis_center') ||
+              hasPermission(currentUser, 'page.epayment_jira') ||
               hasPermission(currentUser, 'page.presentations')) && (
               <div className="flex flex-wrap items-center gap-0.5 bg-sky-100/80 border border-sky-300/80 dark:bg-[#053554]/92 dark:border-[#38BDF8]/35 p-0.5 rounded-xl max-w-full">
                 {hasPermission(currentUser, 'page.home') && (
@@ -677,6 +680,22 @@ export const Header: React.FC<HeaderProps> = ({
                   >
                     <ShieldAlert className={`w-3.5 h-3.5 ${currentTab === 'crisis' ? 'text-white' : 'text-rose-600 dark:text-rose-400'}`} />
                     <span className="font-bold">Crisis Center</span>
+                  </button>
+                )}
+
+                {hasPermission(currentUser, 'page.epayment_jira') && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('epayment-jira')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
+                      currentTab === 'epayment-jira'
+                        ? 'bg-cyan-600 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-cyan-700 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
+                    }`}
+                    title="E-Payment & Acceptance Jira Ticket"
+                  >
+                    <Ticket className={`w-3.5 h-3.5 ${currentTab === 'epayment-jira' ? 'text-white' : 'text-cyan-600 dark:text-cyan-400'}`} />
+                    <span className="font-bold">E-Payment Jira</span>
                   </button>
                 )}
               </div>
@@ -1252,6 +1271,22 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               )}
 
+              {/* 5c. E-Payment & Acceptance Jira Ticket */}
+              {hasPermission(currentUser, 'page.epayment_jira') && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('epayment-jira')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
+                    currentTab === 'epayment-jira'
+                      ? 'bg-cyan-600 text-white shadow-md shadow-cyan-600/30 ring-1 ring-cyan-400/40'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
+                  }`}
+                >
+                  <Ticket className={`w-3.5 h-3.5 ${currentTab === 'epayment-jira' ? 'text-white' : 'text-cyan-500 dark:text-cyan-400'}`} />
+                  <span className="whitespace-nowrap">E-Payment &amp; Acceptance Jira Ticket</span>
+                </button>
+              )}
+
               {/* Vertical Separator Divider */}
               {(hasPermission(currentUser, 'page.analytics') || currentUser.role === 'Admin') && (
                 <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-1 shrink-0" />
@@ -1316,6 +1351,7 @@ export const Header: React.FC<HeaderProps> = ({
                       hasPermission(currentUser, 'page.customer'),
                       hasPermission(currentUser, 'page.cab_board'),
                       hasPermission(currentUser, 'page.crisis_center'),
+                      hasPermission(currentUser, 'page.epayment_jira'),
                       currentUser.role === 'Admin',
                     ].filter(Boolean).length}{' '}
                     أقسام
@@ -1611,6 +1647,16 @@ export const Header: React.FC<HeaderProps> = ({
                   permission: 'page.crisis_center',
                   adminOnly: false,
  },
+                {
+                  id: 'epayment-jira' as const,
+                  title: 'E-Payment & Acceptance Jira Ticket',
+                  badgeText: 'Jira + Excel/OCR',
+                  badgeStyle: 'bg-cyan-50 border-cyan-200 text-cyan-700 dark:bg-[#0e2d3b] dark:border-cyan-800/60 dark:text-cyan-300',
+                  iconBoxStyle: 'bg-cyan-100 border-cyan-200 text-cyan-600 dark:bg-[#0f2f3d] dark:border-cyan-700/50 dark:text-cyan-400',
+                  icon: Ticket,
+                  permission: 'page.epayment_jira',
+                  adminOnly: false,
+                },
                 {
                   id: 'admin' as const,
                   title: 'لوحة الإدارة والضبط',

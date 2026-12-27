@@ -17,6 +17,7 @@ import {
   Lock,
   CheckSquare,
   Bell,
+  Ticket,
 } from 'lucide-react';
 import { WelcomeHeroBanner } from './WelcomeHeroBanner';
 import { Issue, AppUser, GeneralSettings } from '../types';
@@ -33,6 +34,7 @@ type HomeModuleTab =
   | 'admin'
   | 'cab'
   | 'crisis'
+  | 'epayment-jira'
   | 'analytics'
   | 'issue-mgmt'
   | 'presentations';
@@ -52,6 +54,7 @@ interface HomeViewProps {
   onlineCount?: number;
   managedIssuesCount?: number;
   crisisIncidentsCount?: number;
+  epaymentJiraTicketsCount?: number;
   myTasksPendingCount?: number;
   myTodaySummary?: {
     newCount: number;
@@ -76,6 +79,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onlineCount = 1,
   managedIssuesCount = 0,
   crisisIncidentsCount = 0,
+  epaymentJiraTicketsCount = 0,
   myTasksPendingCount = 0,
   myTodaySummary,
 }) => {
@@ -104,6 +108,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const canCustomer = hasPermission(currentUser, 'page.customer');
   const canCab = hasPermission(currentUser, 'page.cab_board');
   const canCrisis = hasPermission(currentUser, 'page.crisis_center');
+  const canEpaymentJira = hasPermission(currentUser, 'page.epayment_jira');
   const canDashboard = hasPermission(currentUser, 'page.dashboard');
   const canAdmin = currentUser?.role === 'Admin';
 
@@ -250,6 +255,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       iconBg: 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-500/30',
       hoverBorder: 'hover:border-rose-500/50 dark:hover:border-rose-400/55',
       accentText: 'group-hover:text-rose-600 dark:group-hover:text-rose-400',
+    },
+    {
+      id: 'epayment-jira' as const,
+      visible: canEpaymentJira,
+      title: 'E-Payment & Acceptance Jira Ticket',
+      desc: isEn
+        ? 'Manage E-Payment & Acceptance Jira tickets and auto-import rows from Excel or screenshots.'
+        : 'إدارة تذاكر Jira للدفع الإلكتروني والقبول مع رفع شيتات Excel أو الصور وتوزيع البيانات تلقائياً.',
+      stat: isEn ? `${epaymentJiraTicketsCount} Tickets` : `${epaymentJiraTicketsCount} تذكرة`,
+      icon: Ticket,
+      iconBg: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-300 border-cyan-100 dark:border-cyan-500/30',
+      hoverBorder: 'hover:border-cyan-500/50 dark:hover:border-cyan-400/55',
+      accentText: 'group-hover:text-cyan-600 dark:group-hover:text-cyan-300',
     },
     {
       id: 'dashboard' as const,

@@ -17,6 +17,7 @@ import { CustomerPortalView } from './components/CustomerPortalView';
 import { AgentScratchpad } from './components/AgentScratchpad';
 import { CabBusinessActivityView } from './components/CabBusinessActivityView';
 import { CrisisManagementView } from './components/CrisisManagementView';
+import { EpaymentJiraView } from './components/EpaymentJiraView';
 import { MyDailyTasksView, getLocalDateKey, parseLocalDateTime, toLocalDateTimeInput, formatReminderDateTime } from './components/MyDailyTasksView';
 import { TaskReminderAlarmModal } from './components/TaskReminderAlarmModal';
 import { ToastHost } from './components/ToastHost';
@@ -42,6 +43,7 @@ import {
   SlaSettings,
   CabBusinessActivity,
   CrisisIncident,
+  EpaymentJiraTicket,
   PersonalTask
 } from './types';
 import { realtimeSync, ActiveUserPresence, SyncConnectionStatus } from './utils/realtimeSync';
@@ -477,7 +479,7 @@ export default function App() {
   }, [appSkin]);
 
   // Tab & Navigation: Default to 'home' (الصفحة الرئيسية) with the welcome banner!
-  type AppTabId = 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
+  type AppTabId = 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
   const [currentTab, setCurrentTabState] = useState<AppTabId>('home');
   const [tabHistory, setTabHistory] = useState<AppTabId[]>([]);
   const currentTabRef = useRef<AppTabId>('home');
@@ -1104,6 +1106,114 @@ export default function App() {
     addNotification('حذف سجل أزمة 🗑️', `تم حذف الأزمة ${id}`, undefined, 'warning');
   };
 
+  // E-Payment & Acceptance Jira Tickets State
+  const [epaymentJiraTickets, setEpaymentJiraTickets] = useState<EpaymentJiraTicket[]>(() => {
+    try {
+      const saved = localStorage.getItem('ENTERPRISE_EPAYMENT_JIRA_V1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(epaymentJiraTickets));
+    } catch {}
+  }, [epaymentJiraTickets]);
+
+  const handleAddEpaymentJiraTicket = (ticket: EpaymentJiraTicket) => {
+    const next = [ticket, ...epaymentJiraTicketsRef.current];
+    epaymentJiraTicketsRef.current = next;
+    setEpaymentJiraTickets(next);
+    try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ epaymentJiraTickets: next });
+    addAuditLog('إضافة تذكرة E-Payment Jira', `إضافة ${ticket.ticketKey} (${ticket.stream}) — ${ticket.summary}`);
+    addNotification('تذكرة Jira جديدة', `تمت إضافة ${ticket.ticketKey} (${ticket.stream})`, undefined, 'info');
+  };
+
+  const handleBulkUpsertEpaymentJiraTickets = (
+    incoming: EpaymentJiraTicket[],
+    mode: 'upsert' | 'skip' | 'append'
+  ) => {
+    let added = 0;
+    let updated = 0;
+    let skipped = 0;
+    const copy = [...epaymentJiraTicketsRef.current];
+
+    for (const item of incoming) {
+      const normalizedKey = (item.ticketKey || '').trim().toUpperCase();
+      const existingIdx = normalizedKey
+        ? copy.findIndex((t) => (t.ticketKey || '').trim().toUpperCase() === normalizedKey)
+        : -1;
+
+      if (existingIdx !== -1 && mode !== 'append') {
+        if (mode === 'skip') {
+          skipped++;
+          continue;
+        }
+        copy[existingIdx] = {
+          ...copy[existingIdx],
+          ...item,
+          id: copy[existingIdx].id,
+          createdAt: copy[existingIdx].createdAt || item.createdAt,
+          updatedAt: new Date().toISOString(),
+        };
+        updated++;
+      } else {
+        copy.unshift(item);
+        added++;
+      }
+    }
+
+    epaymentJiraTicketsRef.current = copy;
+    setEpaymentJiraTickets(copy);
+    try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(copy)); } catch {}
+    syncFullStateToServer({ epaymentJiraTickets: copy });
+    addAuditLog(
+      'استيراد تذاكر E-Payment & Acceptance Jira',
+      `إضافة ${added} • تحديث ${updated}${skipped > 0 ? ` • تخطي ${skipped}` : ''}`
+    );
+    addNotification(
+      'تحديث تذاكر Jira',
+      `تم استيراد ${added} تذكرة جديدة وتحديث ${updated} تذكرة`,
+      undefined,
+      'success'
+    );
+    return { added, updated, skipped };
+  };
+
+  const handleUpdateEpaymentJiraTicket = (ticket: EpaymentJiraTicket) => {
+    const next = epaymentJiraTicketsRef.current.map((t) => (t.id === ticket.id ? ticket : t));
+    epaymentJiraTicketsRef.current = next;
+    setEpaymentJiraTickets(next);
+    try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ epaymentJiraTickets: next });
+    addAuditLog('تحديث تذكرة Jira', `تحديث ${ticket.ticketKey} (${ticket.status})`);
+  };
+
+  const handleDeleteEpaymentJiraTicket = (id: string) => {
+    const target = epaymentJiraTicketsRef.current.find((t) => t.id === id);
+    const next = epaymentJiraTicketsRef.current.filter((t) => t.id !== id);
+    epaymentJiraTicketsRef.current = next;
+    setEpaymentJiraTickets(next);
+    try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ epaymentJiraTickets: next });
+    addAuditLog('حذف تذكرة Jira', `حذف التذكرة ${target?.ticketKey || id}`);
+  };
+
+  const handleBulkDeleteEpaymentJiraTickets = (ids: string[]) => {
+    const idSet = new Set(ids);
+    const next = epaymentJiraTicketsRef.current.filter((t) => !idSet.has(t.id));
+    epaymentJiraTicketsRef.current = next;
+    setEpaymentJiraTickets(next);
+    try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ epaymentJiraTickets: next });
+    addAuditLog('حذف جماعي لتذاكر Jira', `تم حذف ${ids.length} تذكرة من قسم E-Payment & Acceptance Jira`);
+  };
+
   const canAccessTab = useCallback((user: AppUser, tab: AppTabId): boolean => {
     switch (tab) {
       case 'home':
@@ -1128,6 +1238,8 @@ export default function App() {
         return hasPermission(user, 'page.cab_board');
       case 'crisis':
         return hasPermission(user, 'page.crisis_center');
+      case 'epayment-jira':
+        return hasPermission(user, 'page.epayment_jira');
       case 'admin':
         return user.role === 'Admin';
       default:
@@ -1142,6 +1254,7 @@ export default function App() {
       'issues',
       'issue-mgmt',
       'crisis',
+      'epayment-jira',
       'analytics',
       'presentations',
       'sla',
@@ -1441,6 +1554,8 @@ export default function App() {
   cabActivitiesRef.current = cabActivities;
   const crisisIncidentsRef = useRef(crisisIncidents);
   crisisIncidentsRef.current = crisisIncidents;
+  const epaymentJiraTicketsRef = useRef(epaymentJiraTickets);
+  epaymentJiraTicketsRef.current = epaymentJiraTickets;
   const managedIssuesRef = useRef(managedIssues);
   managedIssuesRef.current = managedIssues;
   const savedPresentationsRef = useRef(savedPresentations);
@@ -1477,6 +1592,7 @@ export default function App() {
       slaSettings: overrides.slaSettings ?? slaSettingsRef.current,
       cabActivities: overrides.cabActivities ?? cabActivitiesRef.current,
       crisisIncidents: overrides.crisisIncidents ?? crisisIncidentsRef.current,
+      epaymentJiraTickets: overrides.epaymentJiraTickets ?? epaymentJiraTicketsRef.current,
       managedIssues: overrides.managedIssues ?? managedIssuesRef.current,
       savedPresentations: overrides.savedPresentations ?? savedPresentationsRef.current,
       ...(scopedPersonalTasks !== undefined ? { personalTasks: scopedPersonalTasks } : {}),
@@ -1664,6 +1780,13 @@ export default function App() {
             localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(serverState.crisisIncidents));
           } catch {}
         }
+        if (Array.isArray(serverState.epaymentJiraTickets) && (hasAppliedInitialServerStateRef.current || serverState.epaymentJiraTickets.length > 0)) {
+          epaymentJiraTicketsRef.current = serverState.epaymentJiraTickets;
+          setEpaymentJiraTickets(serverState.epaymentJiraTickets);
+          try {
+            localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(serverState.epaymentJiraTickets));
+          } catch {}
+        }
         if (Array.isArray(serverState.managedIssues) && serverState.managedIssues.length > 0) {
           managedIssuesRef.current = serverState.managedIssues;
           setManagedIssues(serverState.managedIssues);
@@ -1834,6 +1957,7 @@ export default function App() {
     slaSettings,
     cabActivities,
     crisisIncidents,
+    epaymentJiraTickets,
     managedIssues,
     savedPresentations,
     personalTasks,
@@ -6317,6 +6441,7 @@ export default function App() {
           issues={issues}
           cabActivities={cabActivities}
           crisisIncidents={crisisIncidents}
+          epaymentJiraTickets={epaymentJiraTickets}
           personalTasks={isAuthenticated ? personalTasks.filter((pt) => String(pt.userId) === String(currentUser.id)) : []}
           breachedCount={breachedCount}
           isCollapsed={isSidebarCollapsed}
@@ -6529,6 +6654,7 @@ export default function App() {
             customer: { ar: 'بوابة متابعة العميل', en: 'Customer Portal' },
             cab: { ar: 'اعتماد التغييرات (CAB)', en: 'CAB Board' },
             crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Management Center' },
+            'epayment-jira': { ar: 'E-Payment & Acceptance Jira Ticket', en: 'E-Payment & Acceptance Jira Ticket' },
             analytics: { ar: 'تقارير الأداء', en: 'Performance Analytics' },
             'issue-mgmt': { ar: 'الأعطال التشغيلية والخدمات', en: 'Operational & Service Issues' },
             presentations: { ar: 'مركز العروض التقديمية', en: 'Presentation Center' },
@@ -6596,6 +6722,7 @@ export default function App() {
             onlineCount={totalConnections || 1}
             managedIssuesCount={managedIssues.length}
             crisisIncidentsCount={crisisIncidents.length}
+            epaymentJiraTicketsCount={epaymentJiraTickets.length}
             myTasksPendingCount={personalTasks.filter(
               (pt) =>
                 pt.userId === currentUser.id &&
@@ -6738,6 +6865,19 @@ export default function App() {
             onAddIncident={handleAddCrisisIncident}
             onUpdateIncident={handleUpdateCrisisIncident}
             onDeleteIncident={handleDeleteCrisisIncident}
+            currentUser={currentUser}
+          />
+        )}
+
+        {/* Dedicated E-Payment & Acceptance Jira Ticket View */}
+        {hasPermission(currentUser, 'page.epayment_jira') && currentTab === 'epayment-jira' && (
+          <EpaymentJiraView
+            tickets={epaymentJiraTickets}
+            onAddTicket={handleAddEpaymentJiraTicket}
+            onBulkUpsertTickets={handleBulkUpsertEpaymentJiraTickets}
+            onUpdateTicket={handleUpdateEpaymentJiraTicket}
+            onDeleteTicket={handleDeleteEpaymentJiraTicket}
+            onBulkDeleteTickets={handleBulkDeleteEpaymentJiraTickets}
             currentUser={currentUser}
           />
         )}

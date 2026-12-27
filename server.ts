@@ -229,6 +229,7 @@ let state: {
   slaSettings: any;
   cabActivities: any[];
   crisisIncidents: any[];
+  epaymentJiraTickets: any[];
   managedIssues: any[];
   savedPresentations: any[];
   personalTasks: any[];
@@ -251,6 +252,7 @@ let state: {
   slaSettings: null,
   cabActivities: [],
   crisisIncidents: [],
+  epaymentJiraTickets: [],
   managedIssues: [],
   savedPresentations: [],
   personalTasks: [],
@@ -430,6 +432,9 @@ const loadDatabase = () => {
   }
   if (!Array.isArray(state.crisisIncidents)) {
     state.crisisIncidents = [];
+  }
+  if (!Array.isArray(state.epaymentJiraTickets)) {
+    state.epaymentJiraTickets = [];
   }
   if (!Array.isArray(state.managedIssues)) {
     state.managedIssues = [];
@@ -1038,6 +1043,11 @@ async function syncWithSupabase(force = false) {
               state.scheduledReports = item.data;
               changed = true;
             }
+          } else if (item.key === 'epayment_jira_tickets' && Array.isArray(item.data)) {
+            if (!state.epaymentJiraTickets || state.epaymentJiraTickets.length === 0) {
+              state.epaymentJiraTickets = item.data;
+              changed = true;
+            }
           } else if (typeof item.key === 'string' && item.key.startsWith('user_preferences_') && item.data && typeof item.data === 'object') {
             const prefUserId = item.key.slice('user_preferences_'.length);
             if (prefUserId) {
@@ -1419,6 +1429,9 @@ app.post('/api/init-seed', (req, res) => {
     if (Array.isArray(initialData.crisisIncidents) && initialData.crisisIncidents.length > 0) {
       state.crisisIncidents = initialData.crisisIncidents;
     }
+    if (Array.isArray(initialData.epaymentJiraTickets) && initialData.epaymentJiraTickets.length > 0) {
+      state.epaymentJiraTickets = initialData.epaymentJiraTickets;
+    }
     if (Array.isArray(initialData.managedIssues) && initialData.managedIssues.length > 0) {
       state.managedIssues = initialData.managedIssues;
     }
@@ -1442,6 +1455,10 @@ app.post('/api/init-seed', (req, res) => {
     }
     if ((!state.crisisIncidents || state.crisisIncidents.length === 0) && Array.isArray(initialData.crisisIncidents) && initialData.crisisIncidents.length > 0) {
       state.crisisIncidents = initialData.crisisIncidents;
+      changed = true;
+    }
+    if ((!state.epaymentJiraTickets || state.epaymentJiraTickets.length === 0) && Array.isArray(initialData.epaymentJiraTickets) && initialData.epaymentJiraTickets.length > 0) {
+      state.epaymentJiraTickets = initialData.epaymentJiraTickets;
       changed = true;
     }
     if ((!state.managedIssues || state.managedIssues.length === 0) && Array.isArray(initialData.managedIssues) && initialData.managedIssues.length > 0) {
@@ -1921,6 +1938,11 @@ app.post('/api/sync-all', (req, res) => {
     if (payload.crisisIncidents.length > 0) {
       pushCrisisIncidentsToSupabase(payload.crisisIncidents).catch(() => {});
     }
+  }
+
+  if (Array.isArray(payload.epaymentJiraTickets)) {
+    state.epaymentJiraTickets = payload.epaymentJiraTickets;
+    pushSystemStoreToSupabase('epayment_jira_tickets', payload.epaymentJiraTickets).catch(() => {});
   }
 
   if (Array.isArray(payload.managedIssues)) {
@@ -2456,6 +2478,193 @@ Extraction rules:
     const statusCode = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
     res.status(statusCode).json({
       error: err?.message || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات الأزمة.',
+    });
+  }
+});
+
+// API: Extract E-Payment & Acceptance Jira Ticket(s) from uploaded screenshot/image using Gemini Vision
+app.post('/api/epayment-jira/extract-from-image', async (req, res) => {
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { imageBase64, mimeType } = req.body || {};
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      res.status(400).json({ error: 'يرجى إرفاق صورة صالحة للاستخراج (imageBase64 مطلوب).' });
+      return;
+    }
+
+    let resolvedMime = typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/png';
+    let cleanBase64 = imageBase64.trim();
+    const dataUrlMatch = cleanBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+    if (dataUrlMatch) {
+      resolvedMime = dataUrlMatch[1];
+      cleanBase64 = dataUrlMatch[2];
+    }
+
+    if (!cleanBase64 || cleanBase64.length < 32) {
+      res.status(400).json({ error: 'بيانات الصورة غير صالحة أو فارغة.' });
+      return;
+    }
+
+    const systemInstruction = `You are a senior E-Payment & Merchant Acceptance Jira Ticket extraction specialist.
+Extract EVERY visible Jira ticket from the provided screenshot (which may be a single Jira ticket detail page, a Jira board/filter/table list, an Excel screenshot, an email, or a WhatsApp/Teams message in English or Arabic).
+
+Extraction rules:
+- Put every ticket row/record into the "tickets" array (1 item for a detail screenshot, multiple items for a table/list/board screenshot).
+- Map each field accurately:
+  - "ticketKey": Jira key/ID such as "EPAY-1234", "ACC-567", "POS-89", etc. If missing, leave "".
+  - "summary": Short ticket title/summary. Merge wrapped title lines cleanly.
+  - "stream": Strictly one of "E-Payment", "Acceptance", or "Both".
+    - Choose "Acceptance" for POS, mPOS, SoftPOS, merchant acquiring, QR, terminal, settlement, chargeback, refund, void, card gateway, checkout, 3DS, Meeza/Visa/Mastercard acquiring.
+    - Choose "E-Payment" for billers, bill payment, electricity/water/gas/telecom recharge, prepaid cards, wallets, disbursement, payouts, Fawry/Sahl, InstaPay bills.
+    - Choose "Both" if clearly spanning both domains.
+  - "issueType": e.g. "Bug", "Incident", "Task", "Story", "Service Request", "Change", "Sub-task", "Investigation".
+  - "status": Normalized status such as "Open", "To Do", "In Progress", "Waiting for Support", "Waiting for Vendor", "Blocked", "QA / UAT", "Resolved", "Closed", "Done" (or exact visible status).
+  - "priority": "Critical", "Highest", "High", "Medium", "Low", or "Lowest" (leave "" if not shown).
+  - "assignee": Assigned owner/engineer name.
+  - "reporter": Reporter / requester / sender name.
+  - "component": Affected service, biller, channel, module, or component.
+  - "merchantOrClient": Merchant name/ID, bank, partner, or client if mentioned.
+  - "environment": "Production", "UAT", "Staging", "Sandbox", or "Dev" if shown.
+  - "sprint": Sprint name, release version, or labels if shown.
+  - "description": Full ticket description cleanly merged into readable text.
+  - "rootCauseOrNotes": Any visible root cause, resolution, latest comment, or action note.
+  - "createdDate": Created date/time as shown.
+  - "updatedDate": Updated/resolved date/time as shown.
+  - "dueDate": Due/target date as shown.
+  - "jiraUrl": Any visible URL/link.
+- Do NOT fabricate data that is not visible in the image; use empty string "" for missing fields.`;
+
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        tickets: {
+          type: Type.ARRAY,
+          description: 'All Jira ticket records visible in the screenshot.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              ticketKey: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              stream: { type: Type.STRING },
+              issueType: { type: Type.STRING },
+              status: { type: Type.STRING },
+              priority: { type: Type.STRING },
+              assignee: { type: Type.STRING },
+              reporter: { type: Type.STRING },
+              component: { type: Type.STRING },
+              merchantOrClient: { type: Type.STRING },
+              environment: { type: Type.STRING },
+              sprint: { type: Type.STRING },
+              description: { type: Type.STRING },
+              rootCauseOrNotes: { type: Type.STRING },
+              createdDate: { type: Type.STRING },
+              updatedDate: { type: Type.STRING },
+              dueDate: { type: Type.STRING },
+              jiraUrl: { type: Type.STRING },
+            },
+            required: ['summary', 'stream', 'status'],
+          },
+        },
+      },
+      required: ['tickets'],
+    };
+
+    const callGeminiWithRetry = async () => {
+      const delays = [0, 800, 1800];
+      let lastErr: any = null;
+      for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (delays[attempt] > 0) {
+          await new Promise((r) => setTimeout(r, delays[attempt]));
+        }
+        try {
+          return await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: resolvedMime,
+                    data: cleanBase64,
+                  },
+                },
+                {
+                  text: 'Extract all E-Payment & Acceptance Jira Ticket records from this screenshot and map every field accurately into structured JSON.',
+                },
+              ],
+            },
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema,
+            },
+          });
+        } catch (err: any) {
+          lastErr = err;
+          const status = err?.status || err?.code;
+          if (status && Number(status) < 500 && Number(status) !== 429) {
+            throw err;
+          }
+        }
+      }
+      throw lastErr;
+    };
+
+    const response = await callGeminiWithRetry();
+    const rawText = (response.text || '{}').trim();
+    const parsed = JSON.parse(rawText);
+    const extractedList = Array.isArray(parsed?.tickets) ? parsed.tickets : [];
+
+    if (extractedList.length === 0) {
+      res.status(422).json({
+        error: 'لم يتم العثور على تذاكر Jira واضحة داخل الصورة. تأكد من وضوح النص في الصورة.',
+      });
+      return;
+    }
+
+    const normalized = extractedList.map((item: any) => {
+      const rawStream = String(item.stream || '').trim();
+      const stream =
+        rawStream === 'Acceptance' || rawStream === 'Both' || rawStream === 'E-Payment'
+          ? rawStream
+          : /accept|pos|merchant|acquir/i.test(rawStream)
+          ? 'Acceptance'
+          : 'E-Payment';
+      return {
+        ticketKey: String(item.ticketKey || '').trim(),
+        summary: String(item.summary || '').replace(/\s+/g, ' ').trim(),
+        stream,
+        issueType: String(item.issueType || 'Incident').trim() || 'Incident',
+        status: String(item.status || 'Open').trim() || 'Open',
+        priority: String(item.priority || 'Medium').trim() || 'Medium',
+        assignee: String(item.assignee || '').trim(),
+        reporter: String(item.reporter || '').trim(),
+        component: String(item.component || '').trim(),
+        merchantOrClient: String(item.merchantOrClient || '').trim(),
+        environment: String(item.environment || 'Production').trim(),
+        sprint: String(item.sprint || '').trim(),
+        description: String(item.description || '').replace(/\s+/g, ' ').trim(),
+        rootCauseOrNotes: String(item.rootCauseOrNotes || '').replace(/\s+/g, ' ').trim(),
+        createdDate: String(item.createdDate || '').trim(),
+        updatedDate: String(item.updatedDate || '').trim(),
+        dueDate: String(item.dueDate || '').trim(),
+        jiraUrl: String(item.jiraUrl || '').trim(),
+      };
+    });
+
+    res.json({ status: 'ok', tickets: normalized });
+  } catch (err: any) {
+    console.error('[Epayment-Jira-Image-Extract] Error:', err?.message || err);
+    const statusCode = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+    res.status(statusCode).json({
+      error: err?.message || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات تذاكر Jira.',
     });
   }
 });

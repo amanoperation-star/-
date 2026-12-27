@@ -27,9 +27,10 @@ import {
   ChevronDown,
   Wrench,
   Presentation,
-  CheckSquare
+  CheckSquare,
+  Ticket
 } from 'lucide-react';
-import { AppUser, Issue, CabBusinessActivity, CrisisIncident, GeneralSettings, PersonalTask } from '../types';
+import { AppUser, Issue, CabBusinessActivity, CrisisIncident, EpaymentJiraTicket, GeneralSettings, PersonalTask } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
 import { hasPermission } from '../utils/permissions';
 import { useLanguage } from '../context/LanguageContext';
@@ -37,8 +38,8 @@ import { ToolLogoMark } from './ToolLogoMark';
 import { verifyPassword } from '../utils/password';
 
 export interface SidebarProps {
-  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   currentUser: AppUser;
   users: AppUser[];
   onSwitchUser: (user: AppUser) => void;
@@ -46,6 +47,7 @@ export interface SidebarProps {
   issues: Issue[];
   cabActivities?: CabBusinessActivity[];
   crisisIncidents?: CrisisIncident[];
+  epaymentJiraTickets?: EpaymentJiraTicket[];
   personalTasks?: PersonalTask[];
   breachedCount: number;
   isCollapsed: boolean;
@@ -66,7 +68,7 @@ export interface SidebarProps {
 }
 
 interface NavItemDef {
-  id: 'home' | 'my-tasks' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
+  id: 'home' | 'my-tasks' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
   title: string;
   subtitle: string;
   icon: any;
@@ -88,6 +90,7 @@ const getGroupForTab = (tab: SidebarProps['currentTab']): SidebarGroupId => {
     case 'issues':
     case 'issue-mgmt':
     case 'crisis':
+    case 'epayment-jira':
     case 'presentations':
     case 'customer':
     case 'cab':
@@ -113,6 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   issues = [],
   cabActivities = [],
   crisisIncidents = [],
+  epaymentJiraTickets = [],
   personalTasks = [],
   breachedCount = 0,
   isCollapsed,
@@ -155,6 +159,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const s = (c.status || '').toLowerCase();
     return s !== 'closed' && s !== 'resolved';
  }).length;
+
+  const openEpayJiraCount = epaymentJiraTickets.filter((t) => {
+    const s = (t.status || '').toLowerCase();
+    return s !== 'closed' && s !== 'resolved' && s !== 'done' && s !== 'completed';
+  }).length;
 
   const todayKey = (() => {
     const now = new Date();
@@ -266,6 +275,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badgeType: 'danger',
           permission: 'page.crisis_center',
  },
+        {
+          id: 'epayment-jira',
+          title: 'E-Payment & Acceptance Jira Ticket',
+          subtitle: language === 'en' ? 'Excel & screenshot Jira ticket import' : 'تذاكر جيرا + رفع Excel وصور',
+          icon: Ticket,
+          color: 'cyan',
+          activeColorClass: 'bg-cyan-600 text-white shadow-md shadow-cyan-600/30',
+          badge: openEpayJiraCount > 0 ? openEpayJiraCount : null,
+          badgeType: 'info',
+          permission: 'page.epayment_jira',
+        },
       ],
  },
     {
