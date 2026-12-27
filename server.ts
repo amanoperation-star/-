@@ -535,10 +535,7 @@ function handleSupabaseFetchError(url: string, context: string, err: any) {
   if (isSupabaseNetworkError(err)) {
     if (!unreachableSupabaseUrls.has(url)) {
       unreachableSupabaseUrls.add(url);
-      if (state.supabaseConfig) {
-        state.supabaseConfig = { ...state.supabaseConfig, connected: false };
-      }
-      console.log(`[Supabase] Cloud host (${url}) is unreachable. Operating cleanly with local database & WebSocket sync.`);
+      console.log(`[Supabase] Cloud host (${url}) is unreachable from server. Browser clients will connect directly when available.`);
     }
     return;
   }

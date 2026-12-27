@@ -1293,7 +1293,7 @@
   "supabaseConfig": {
     "url": "https://jdwgkaxhmuywetnpdhqt.supabase.co",
     "key": "sb_publishable_5WAZhnB_h-tAZrzT56rhgQ_WeANxqJD",
-    "connected": false
+    "connected": true
   },
   "deletedIssueIds": [
     "INC-1001",

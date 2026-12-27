@@ -23,8 +23,14 @@ import {
 } from 'lucide-react';
 import { AppUser, GeneralSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
-import { verifyPassword } from '../utils/password';
+import { verifyPassword, getDefaultPasswordForRole } from '../utils/password';
 import { setSessionToken } from '../utils/authSession';
+import {
+  supabase,
+  isSupabaseUrlReachable,
+  isSupabaseNetworkError,
+  markSupabaseUrlUnreachable,
+} from '../utils/supabaseClient';
 import { ToolLogoMark } from './ToolLogoMark';
 import { SystemShowcase3DBox } from './SystemShowcase3DBox';
 import toolBgImage from '../assets/tool-bg.jpg';
@@ -338,6 +344,61 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           });
           setIsLoading(false);
           return;
+        }
+
+        // Cross-device fallback: if the server couldn't reach Supabase, check Supabase app_users directly from this browser
+        if (isSupabaseUrlReachable()) {
+          try {
+            const { data: sbUsers, error: sbErr } = await supabase.from('app_users').select('*');
+            if (sbErr && isSupabaseNetworkError(sbErr)) {
+              markSupabaseUrlUnreachable();
+            } else if (!sbErr && Array.isArray(sbUsers) && sbUsers.length > 0) {
+              const matchedRow = sbUsers.find(
+                (row: any) =>
+                  (typeof row.username === 'string' && row.username.trim().toLowerCase() === lowerId) ||
+                  (typeof row.email === 'string' && row.email.trim().toLowerCase() === lowerId)
+              );
+              if (matchedRow) {
+                const sbUser: AppUser = {
+                  id: matchedRow.id,
+                  name: matchedRow.name,
+                  username: matchedRow.username,
+                  email: matchedRow.email,
+                  role: matchedRow.role,
+                  department: matchedRow.department,
+                  avatar: matchedRow.avatar || matchedRow.name?.trim()?.charAt(0) || 'م',
+                  permissions: Array.isArray(matchedRow.permissions) ? matchedRow.permissions : [],
+                  password: matchedRow.password || getDefaultPasswordForRole(matchedRow.role),
+                };
+                const sbPasswordOk = await verifyPassword(cleanPassword, sbUser.password, sbUser.role);
+                if (sbPasswordOk) {
+                  setNotice({
+                    type: 'success',
+                    text: isEn
+                      ? 'Signed in successfully. Redirecting to workspace...'
+                      : 'تم تسجيل الدخول بنجاح، جارٍ التوجيه إلى لوحة العمل...',
+                  });
+                  setTimeout(() => {
+                    setIsLoading(false);
+                    onLogin(sbUser, rememberMe);
+                  }, 420);
+                  return;
+                }
+                setNotice({
+                  type: 'error',
+                  text: isEn
+                    ? 'Incorrect password. Please verify and try again.'
+                    : 'كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
+                });
+                setIsLoading(false);
+                return;
+              }
+            }
+          } catch (err) {
+            if (isSupabaseNetworkError(err)) {
+              markSupabaseUrlUnreachable();
+            }
+          }
         }
 
         const code = data?.code;

@@ -1872,11 +1872,15 @@ export default function App() {
       if (serverState.supabaseConfig && serverState.supabaseConfig.url) {
         const oldUrl = supabaseConfigRef.current?.url;
         const oldKey = supabaseConfigRef.current?.key;
-        setSupabaseConfig(serverState.supabaseConfig);
+        const sameTarget = serverState.supabaseConfig.url === oldUrl && serverState.supabaseConfig.key === oldKey;
+        const nextSupabaseConfig = sameTarget && supabaseConfigRef.current?.connected
+          ? { ...serverState.supabaseConfig, connected: true }
+          : serverState.supabaseConfig;
+        setSupabaseConfig(nextSupabaseConfig);
         try {
-          localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(serverState.supabaseConfig));
+          localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(nextSupabaseConfig));
         } catch {}
-        if (serverState.supabaseConfig.url !== oldUrl || serverState.supabaseConfig.key !== oldKey) {
+        if (!sameTarget) {
           setTimeout(() => {
             window.location.reload();
           }, 500);
@@ -2495,22 +2499,10 @@ export default function App() {
     let isMounted = true;
     const hydrateCloudData = async () => {
       try {
-        let shouldSkipSupabase = !isSupabaseUrlReachable(supabaseConfigRef.current?.url);
-        try {
-          const healthRes = await fetch('/api/health').catch(() => null);
-          if (healthRes && healthRes.ok) {
-            const health = await healthRes.json().catch(() => null);
-            if (health && health.supabaseReachable === false && (!health.supabaseUrl || health.supabaseUrl === supabaseConfigRef.current?.url)) {
-              markSupabaseUrlUnreachable(supabaseConfigRef.current?.url);
-              shouldSkipSupabase = true;
-              if (isMounted) {
-                setSupabaseConfig((prev) => (prev.connected ? { ...prev, connected: false } : prev));
-              }
-            }
-          }
-        } catch {}
+        // Always let the user's own browser test Supabase directly (even if the server sandbox cannot reach Supabase)
+        const shouldSkipSupabase = !isSupabaseUrlReachable(supabaseConfigRef.current?.url);
 
-        if (shouldSkipSupabase || !isSupabaseUrlReachable(supabaseConfigRef.current?.url)) {
+        if (shouldSkipSupabase) {
           if (!hasAppliedInitialServerStateRef.current) {
             const srvRes = await authFetch('/api/state').catch(() => null);
             if (srvRes && srvRes.ok && isMounted) {
@@ -2685,6 +2677,10 @@ export default function App() {
             } else if (row.key === 'sla_settings' && row.data && typeof row.data === 'object') {
               setSlaSettings(row.data);
               try { localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(row.data)); } catch {}
+            } else if (row.key === 'epayment_jira_tickets' && Array.isArray(row.data)) {
+              epaymentJiraTicketsRef.current = row.data;
+              setEpaymentJiraTickets(row.data);
+              try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(row.data)); } catch {}
             }
           }
         }
@@ -3748,7 +3744,7 @@ export default function App() {
   };
 
   const upsertSingleUserToSupabase = async (user: AppUser) => {
-    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    if (!supabaseRef.current || !isSupabaseUrlReachable(supabaseConfigRef.current?.url)) return;
     try {
       const payload = {
         id: user.id,
@@ -3762,7 +3758,14 @@ export default function App() {
         password: user.password || getDefaultPasswordForRole(user.role),
       };
       const { error } = await supabaseRef.current.from('app_users').upsert(payload, { onConflict: 'id' });
-      if (error) handleSupabaseFailure(error);
+      if (error) {
+        if (!handleSupabaseFailure(error)) {
+          console.warn('[Supabase] User auto-upsert error:', error.message || error);
+          showToast(`تعذر رفع حساب "${user.username}" إلى Supabase: ${error.message || 'تأكد من جدول app_users'}`, 'warning', 6000);
+        }
+      } else if (!supabaseConfigRef.current?.connected) {
+        setSupabaseConfig((prev) => ({ ...prev, connected: true }));
+      }
     } catch (err) {
       if (!handleSupabaseFailure(err)) {
         console.warn('[Supabase] User auto-upsert note:', err);
@@ -5721,6 +5724,27 @@ export default function App() {
             setSoundSettings(row.data);
             try {
               localStorage.setItem(STORAGE_KEY + '_SOUND', JSON.stringify(row.data));
+            } catch {}
+          } else if (row.key === 'audit_logs' && Array.isArray(row.data)) {
+            setAuditLogs(row.data);
+            try {
+              localStorage.setItem(STORAGE_KEY + '_AUDIT', JSON.stringify(row.data));
+            } catch {}
+          } else if (row.key === 'external_vendors' && Array.isArray(row.data)) {
+            setExternalVendors(row.data);
+            try {
+              localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(row.data));
+            } catch {}
+          } else if (row.key === 'sla_settings' && row.data && typeof row.data === 'object') {
+            setSlaSettings(row.data);
+            try {
+              localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(row.data));
+            } catch {}
+          } else if (row.key === 'epayment_jira_tickets' && Array.isArray(row.data)) {
+            epaymentJiraTicketsRef.current = row.data;
+            setEpaymentJiraTickets(row.data);
+            try {
+              localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(row.data));
             } catch {}
           }
         }
