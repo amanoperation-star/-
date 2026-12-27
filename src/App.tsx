@@ -1529,6 +1529,16 @@ export default function App() {
     } catch {}
     return new Set<string>();
   })());
+  const deletedUserIdsRef = useRef<Set<string>>((() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY + '_DELETED_USER_IDS');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return new Set<string>(parsed);
+      }
+    } catch {}
+    return new Set<string>();
+  })());
 
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
@@ -1597,6 +1607,7 @@ export default function App() {
       savedPresentations: overrides.savedPresentations ?? savedPresentationsRef.current,
       ...(scopedPersonalTasks !== undefined ? { personalTasks: scopedPersonalTasks } : {}),
       deletedIssueIds: Array.from(deletedIssueIdsRef.current),
+      deletedUserIds: Array.from(deletedUserIdsRef.current),
       notifications: (overrides.notifications ?? notificationsRef.current).slice(0, 50),
       senderId: realtimeHub.getClientInstanceId(),
       actor: currentUserRef.current?.name || 'عضو في الفريق',
@@ -1650,9 +1661,52 @@ export default function App() {
         } catch {}
       }
 
+      if (Array.isArray(serverState.deletedUserIds)) {
+        serverState.deletedUserIds.forEach((id: string) => deletedUserIdsRef.current.add(id));
+        try {
+          localStorage.setItem(
+            STORAGE_KEY + '_DELETED_USER_IDS',
+            JSON.stringify(Array.from(deletedUserIdsRef.current))
+          );
+        } catch {}
+      }
+
       // If this browser closed with unconfirmed local changes (_PENDING_SYNC === '1') before initial sync,
-      // merge tickets cleanly and push all unconfirmed local state back to the server instead of reverting them.
+      // merge tickets/users cleanly and push all unconfirmed local state back to the server instead of reverting them.
       const preserveLocalPending = !hasAppliedInitialServerStateRef.current && hasPendingLocal;
+
+      // Always merge server users so a new account created on another browser is immediately visible even if local sync is pending
+      if (Array.isArray(serverState.users) && serverState.users.length > 0) {
+        const deletedUsers = deletedUserIdsRef.current;
+        if (preserveLocalPending) {
+          const mergedUsersMap = new Map<string, AppUser>();
+          for (const su of serverState.users) {
+            if (su?.id && !deletedUsers.has(su.id)) mergedUsersMap.set(su.id, su);
+          }
+          for (const lu of usersRef.current) {
+            if (lu?.id && !deletedUsers.has(lu.id)) mergedUsersMap.set(lu.id, lu);
+          }
+          const mergedUsers = Array.from(mergedUsersMap.values());
+          usersRef.current = mergedUsers;
+          setUsers(mergedUsers);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(mergedUsers));
+          } catch {}
+        } else {
+          const validUsers = serverState.users.filter((u: AppUser) => u?.id && !deletedUsers.has(u.id));
+          if (validUsers.length > 0) {
+            usersRef.current = validUsers;
+            setUsers(validUsers);
+            try {
+              localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(validUsers));
+            } catch {}
+            const updatedSelf = validUsers.find((u: AppUser) => u.id === currentUserRef.current?.id);
+            if (updatedSelf) {
+              setCurrentUser(updatedSelf);
+            }
+          }
+        }
+      }
 
       if (Array.isArray(serverState.notifications)) {
         serverState.notifications.forEach((n: any) => {
@@ -1702,17 +1756,6 @@ export default function App() {
           try {
             localStorage.setItem(STORAGE_KEY + '_CATEGORIES', JSON.stringify(serverState.categories));
           } catch {}
-        }
-        if (Array.isArray(serverState.users) && serverState.users.length > 0) {
-          usersRef.current = serverState.users;
-          setUsers(serverState.users);
-          try {
-            localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(serverState.users));
-          } catch {}
-          const updatedSelf = serverState.users.find((u: AppUser) => u.id === currentUserRef.current?.id);
-          if (updatedSelf) {
-            setCurrentUser(updatedSelf);
-          }
         }
         if (Array.isArray(serverState.tags) && serverState.tags.length > 0) {
           tagsRef.current = serverState.tags;
@@ -1821,8 +1864,8 @@ export default function App() {
             localStorage.setItem('ENTERPRISE_SCHEDULED_REPORTS', JSON.stringify(serverState.scheduledReports));
           } catch {}
         }
-      } else {
-        // Flush all unconfirmed local state immediately to server
+      } else if (isAuthenticatedRef.current) {
+        // Flush all unconfirmed local state immediately to server (only for authenticated sessions)
         syncFullStateToServer();
       }
 
@@ -1920,7 +1963,7 @@ export default function App() {
   // Continuous Local Server + Supabase Auto-Save
   // Guarantees every change across tickets, users, settings, CAB, issue-mgmt & presentations persists on disk before page close
   useEffect(() => {
-    if (!isHydratedRef.current || isApplyingServerStateRef.current) return;
+    if (!isHydratedRef.current || isApplyingServerStateRef.current || !isAuthenticatedRef.current) return;
 
     try {
       localStorage.setItem(STORAGE_KEY + '_PENDING_SYNC', '1');
@@ -1966,7 +2009,7 @@ export default function App() {
   // Flush any unconfirmed local state immediately via sendBeacon when tab/browser closes or hides
   useEffect(() => {
     const flushOnUnload = () => {
-      if (!isHydratedRef.current) return;
+      if (!isHydratedRef.current || !isAuthenticatedRef.current) return;
       try {
         if (localStorage.getItem(STORAGE_KEY + '_PENDING_SYNC') === '1') {
           const unloadPayload = { ...buildFullSyncPayload(), skipBroadcast: true };
@@ -2526,24 +2569,49 @@ export default function App() {
           }
         }
 
-        // 2. Users: prefer live Supabase if available
-        if (sbUsersRes && Array.isArray(sbUsersRes.data) && sbUsersRes.data.length > 0) {
-          const mappedUsers: AppUser[] = sbUsersRes.data.map((row: any) => ({
-            id: row.id,
-            name: row.name,
-            username: row.username,
-            email: row.email,
-            role: row.role,
-            department: row.department,
-            avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
-            permissions: Array.isArray(row.permissions) ? row.permissions : [],
-            password: row.password || getDefaultPasswordForRole(row.role),
-          }));
-          usersRef.current = mappedUsers;
-          setUsers(mappedUsers);
-          try {
-            localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(mappedUsers));
-          } catch {}
+        // 2. Users: merge live Supabase users while respecting deletedUserIds
+        let loadedUsersFromSupabase = false;
+        if (sbUsersRes && !sbUsersRes.error && Array.isArray(sbUsersRes.data) && sbUsersRes.data.length > 0) {
+          const mappedUsers: AppUser[] = sbUsersRes.data
+            .filter((row: any) => row?.id && !deletedUserIdsRef.current.has(row.id))
+            .map((row: any) => ({
+              id: row.id,
+              name: row.name,
+              username: row.username,
+              email: row.email,
+              role: row.role,
+              department: row.department,
+              avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
+              permissions: Array.isArray(row.permissions) ? row.permissions : [],
+              password: row.password || getDefaultPasswordForRole(row.role),
+            }));
+          if (mappedUsers.length > 0) {
+            const mergedMap = new Map<string, AppUser>();
+            for (const u of usersRef.current) {
+              if (u?.id && !deletedUserIdsRef.current.has(u.id)) mergedMap.set(u.id, u);
+            }
+            for (const u of mappedUsers) {
+              mergedMap.set(u.id, u);
+            }
+            const nextUsers = Array.from(mergedMap.values());
+            usersRef.current = nextUsers;
+            setUsers(nextUsers);
+            try {
+              localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers));
+            } catch {}
+            loadedUsersFromSupabase = true;
+          }
+        }
+
+        // Always fall back to local server state when Supabase didn't return users or failed
+        if (!loadedUsersFromSupabase && !hasAppliedInitialServerStateRef.current) {
+          const srvRes = await authFetch('/api/state').catch(() => null);
+          if (srvRes && srvRes.ok && isMounted) {
+            const srvData = await srvRes.json().catch(() => null);
+            if (srvData) {
+              applyAuthoritativeServerState(srvData.state || srvData);
+            }
+          }
         }
 
         // 3. CAB Activities: prefer live Supabase if available
@@ -5062,12 +5130,19 @@ export default function App() {
 
   const handleDeleteUser = (userId: string) => {
     const u = usersRef.current.find((item) => item.id === userId);
+    deletedUserIdsRef.current.add(userId);
+    try {
+      localStorage.setItem(
+        STORAGE_KEY + '_DELETED_USER_IDS',
+        JSON.stringify(Array.from(deletedUserIdsRef.current))
+      );
+    } catch {}
     const nextUsers = usersRef.current.filter((item) => item.id !== userId);
     usersRef.current = nextUsers;
     setUsers(nextUsers);
     try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
     deleteSingleUserFromSupabase(userId);
-    syncFullStateToServer({ users: nextUsers });
+    syncFullStateToServer({ users: nextUsers, deletedUserIds: Array.from(deletedUserIdsRef.current) });
     if (u) {
       addAuditLog('حذف مستخدم', `تم حذف الحساب ${u.name}`);
       addNotification(`حذف مستخدم 🗑️`, `تم حذف حساب المستخدم (${u.name})`, undefined, 'warning');
@@ -5239,11 +5314,15 @@ export default function App() {
 
   // Full Push to Supabase (Issues, Users, CAB, Settings)
   const handleSyncSupabaseNow = async (silent = false) => {
+    const isSilent = silent === true;
+    if (!isSilent && isAuthenticatedRef.current) {
+      await syncFullStateToServer();
+    }
     if (!supabaseRef.current) {
-      if (!silent) showToast('يرجى التأكد من إدخال Project URL و Publishable API Key صالحين أولاً!', 'warning');
+      if (!isSilent) showToast('يرجى التأكد من إدخال Project URL و Publishable API Key صالحين أولاً!', 'warning');
       return;
     }
-    if (!silent) {
+    if (!isSilent) {
       resetSupabaseReachability(supabaseConfigRef.current?.url);
     } else if (!isSupabaseSyncActive()) {
       return;
@@ -5289,7 +5368,8 @@ export default function App() {
         const { error: issuesError1 } = await client.from('issues').upsert(payload1, { onConflict: 'id' });
         if (issuesError1) {
           if (handleSupabaseFailure(issuesError1)) {
-            if (!silent) {
+            if (!isSilent) {
+              showToast('تعذر الوصول إلى خادم Supabase (DNS/Network). تم حفظ كافة التعديلات محلياً وعلى الخادم بنجاح.', 'warning', 6000);
               addNotification('وضع العمل المحلي نشط', 'تعذر الوصول إلى Supabase حالياً؛ تم حفظ كافة التعديلات محلياً وعلى الخادم.', undefined, 'info', false);
             }
             return;
@@ -5445,14 +5525,23 @@ export default function App() {
         { key: 'audit_logs', data: auditLogs.slice(0, 100), updated_at: new Date().toISOString() },
         { key: 'external_vendors', data: externalVendors, updated_at: new Date().toISOString() },
         { key: 'sla_settings', data: slaSettings, updated_at: new Date().toISOString() },
+        { key: 'epayment_jira_tickets', data: epaymentJiraTicketsRef.current, updated_at: new Date().toISOString() },
       ];
 
       const { error: storeError } = await client.from('system_cloud_store').upsert(systemStorePayload, { onConflict: 'key' });
-      if (storeError && !storeError.message?.includes('does not exist')) {
-        console.warn('Store sync note:', storeError);
+      if (storeError) {
+        if (handleSupabaseFailure(storeError)) {
+          if (!isSilent) {
+            showToast('تعذر الوصول إلى خادم Supabase (DNS/Network). تم حفظ كافة التعديلات محلياً وعلى الخادم بنجاح.', 'warning', 6000);
+          }
+          return;
+        }
+        if (!storeError.message?.includes('does not exist')) {
+          console.warn('Store sync note:', storeError);
+        }
       }
 
-      if (!silent) {
+      if (!isSilent) {
         setSupabaseConfig((prev) => ({
           ...prev,
           connected: true,
@@ -5460,16 +5549,16 @@ export default function App() {
         }));
       }
 
-      if (!silent) {
+      if (!isSilent) {
         showToast(
-          `تمت المزامنة الشاملة بنجاح (${issues.length} تذكرة • ${users.length} مستخدم • ${cabActivities.length} CAB • ${crisisIncidents.length} أزمة • ${personalTasks.length} مهمة)`,
+          `تمت المزامنة الشاملة بنجاح (${issues.length} تذكرة • ${users.length} مستخدم • ${cabActivities.length} CAB • ${crisisIncidents.length} أزمة • ${epaymentJiraTicketsRef.current.length} Jira • ${personalTasks.length} مهمة)`,
           'success',
           5000
         );
       }
-      addAuditLog('مزامنة سحابية شاملة', `تم حفظ وتحديث ${issues.length} تذكرة و ${users.length} مستخدم و ${cabActivities.length} نشاط CAB و ${crisisIncidents.length} سجل أزمة في Supabase`);
+      addAuditLog('مزامنة سحابية شاملة', `تم حفظ وتحديث ${issues.length} تذكرة و ${users.length} مستخدم و ${cabActivities.length} نشاط CAB و ${crisisIncidents.length} سجل أزمة و ${epaymentJiraTicketsRef.current.length} تذكرة Jira في Supabase`);
     } catch (e: any) {
-      if (!silent) {
+      if (!isSilent) {
         showToast(`تنبيه المزامنة: ${e.message || 'تأكد من إنشاء الجداول عبر كود SQL المتاح في المنظومة'}`, 'error', 5000);
       }
     }
@@ -5477,7 +5566,8 @@ export default function App() {
 
   // Full Pull from Supabase (Issues, Users, CAB, Settings)
   const handlePullSupabaseNow = async (silent = false) => {
-    if (!silent) {
+    const isSilent = silent === true;
+    if (!isSilent) {
       resetSupabaseReachability(supabaseConfigRef.current?.url);
     } else if (!isSupabaseUrlReachable(supabaseConfigRef.current?.url)) {
       return;

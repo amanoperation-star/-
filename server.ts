@@ -237,6 +237,7 @@ let state: {
   userPreferences: Record<string, any>;
   supabaseConfig: any;
   deletedIssueIds?: string[];
+  deletedUserIds?: string[];
   notifications?: any[];
   isSeeded?: boolean;
 } = {
@@ -260,6 +261,7 @@ let state: {
   userPreferences: {},
   supabaseConfig: DEFAULT_SUPABASE_CONFIG,
   deletedIssueIds: [],
+  deletedUserIds: [],
   notifications: [],
   isSeeded: false,
 };
@@ -444,6 +446,9 @@ const loadDatabase = () => {
   }
   if (!Array.isArray(state.personalTasks)) {
     state.personalTasks = [];
+  }
+  if (!Array.isArray(state.deletedUserIds)) {
+    state.deletedUserIds = [];
   }
   if (state.supabaseConfig && state.supabaseConfig.url && state.supabaseConfig.url.includes('supabase.co')) {
     // preserve supabase config
@@ -872,25 +877,47 @@ async function syncWithSupabase(force = false) {
     if (usersRes && usersRes.ok) {
       const usersData = await usersRes.json();
       if (Array.isArray(usersData)) {
+        const deletedUserSet = new Set(state.deletedUserIds || []);
+        const mapRemoteUser = (row: any) => ({
+          id: row.id,
+          name: row.name,
+          username: row.username,
+          email: row.email,
+          role: row.role,
+          department: row.department,
+          avatar: row.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces',
+          permissions: Array.isArray(row.permissions) ? row.permissions : [],
+          password: row.password || getDefaultPasswordForRole(row.role),
+        });
+
         if (state.isSeeded && Array.isArray(state.users) && state.users.length > 0) {
-          // Server state is authoritative: clean up orphaned users deleted locally
-          const localUserIds = new Set(state.users.map((u: any) => u.id));
-          const orphans = usersData.filter((row: any) => !localUserIds.has(row.id));
-          for (const orphan of orphans) {
-            deleteUserFromSupabase(orphan.id).catch(() => {});
+          // Only remove remote users that were explicitly deleted; merge any newly created remote users
+          const mergedMap = new Map<string, any>();
+          for (const localUser of state.users) {
+            if (localUser?.id && !deletedUserSet.has(localUser.id)) {
+              mergedMap.set(localUser.id, localUser);
+            }
+          }
+          for (const row of usersData) {
+            if (!row?.id) continue;
+            if (deletedUserSet.has(row.id)) {
+              deleteUserFromSupabase(row.id).catch(() => {});
+              continue;
+            }
+            if (!mergedMap.has(row.id)) {
+              mergedMap.set(row.id, mapRemoteUser(row));
+              changed = true;
+            }
+          }
+          const nextUsers = Array.from(mergedMap.values());
+          if (nextUsers.length !== state.users.length) {
+            state.users = nextUsers;
+            changed = true;
           }
         } else if (usersData.length > 0) {
-          state.users = usersData.map((row: any) => ({
-            id: row.id,
-            name: row.name,
-            username: row.username,
-            email: row.email,
-            role: row.role,
-            department: row.department,
-            avatar: row.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces',
-            permissions: Array.isArray(row.permissions) ? row.permissions : [],
-            password: row.password || getDefaultPasswordForRole(row.role),
-          }));
+          state.users = usersData
+            .filter((row: any) => row?.id && !deletedUserSet.has(row.id))
+            .map(mapRemoteUser);
           changed = true;
         }
       }
@@ -1858,17 +1885,38 @@ app.post('/api/sync-all', (req, res) => {
     }
   }
 
-  if (Array.isArray(payload.users)) {
-    const oldUserIds = (state.users || []).map((u) => u.id);
-    const newUserIds = new Set(payload.users.map((u: any) => u.id));
-    const removedUserIds = oldUserIds.filter((id) => !newUserIds.has(id));
+  if (Array.isArray(payload.deletedUserIds)) {
+    const mergedDeletedUsers = new Set([...(state.deletedUserIds || []), ...payload.deletedUserIds.filter((id: any) => typeof id === 'string' && id.trim())]);
+    state.deletedUserIds = Array.from(mergedDeletedUsers);
+  }
 
-    state.users = payload.users;
-    for (const uid of removedUserIds) {
-      deleteUserFromSupabase(uid).catch(() => {});
+  if (Array.isArray(payload.users)) {
+    const deletedUserSet = new Set(state.deletedUserIds || []);
+    const previousUserIds = new Set((state.users || []).map((u) => u.id));
+    const mergedUsers = new Map<string, any>();
+
+    // Preserve existing server users unless explicitly deleted via deletedUserIds
+    for (const existing of state.users || []) {
+      if (existing?.id && !deletedUserSet.has(existing.id)) {
+        mergedUsers.set(existing.id, existing);
+      }
     }
-    if (payload.users.length > 0) {
-      pushUsersToSupabase(payload.users).catch(() => {});
+    // Apply updates/additions from payload without letting a stale browser wipe other users
+    for (const incoming of payload.users) {
+      if (incoming?.id && !deletedUserSet.has(incoming.id)) {
+        mergedUsers.set(incoming.id, incoming);
+      }
+    }
+
+    state.users = Array.from(mergedUsers.values());
+
+    for (const uid of deletedUserSet) {
+      if (previousUserIds.has(uid)) {
+        deleteUserFromSupabase(uid).catch(() => {});
+      }
+    }
+    if (state.users.length > 0) {
+      pushUsersToSupabase(state.users).catch(() => {});
     }
   }
 
@@ -2868,7 +2916,7 @@ app.get('/api/auth/session', (req, res) => {
 });
 
 // API: Authentication Verification against server state
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   try {
     const { identifier, password } = req.body || {};
     const cleanIdentifier = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
@@ -2883,18 +2931,33 @@ app.post('/api/auth/login', (req, res) => {
       return;
     }
 
-    const registeredUsers = Array.isArray(state.users) ? state.users : [];
+    const findMatchingUser = () =>
+      (Array.isArray(state.users) ? state.users : []).find(
+        (u) =>
+          (typeof u.username === 'string' && u.username.trim().toLowerCase() === cleanIdentifier) ||
+          (typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanIdentifier)
+      );
+
+    let registeredUsers = Array.isArray(state.users) ? state.users : [];
+    let matchedUser = findMatchingUser();
+
+    // If not found locally (e.g. account just created in another browser/instance), sync from Supabase once
+    if (!matchedUser) {
+      try {
+        await Promise.race([
+          syncWithSupabase(false),
+          new Promise((resolve) => setTimeout(resolve, 2500)),
+        ]);
+      } catch {}
+      registeredUsers = Array.isArray(state.users) ? state.users : [];
+      matchedUser = findMatchingUser();
+    }
+
     if (registeredUsers.length === 0) {
       // Server state hasn't been seeded by a client yet — let client check its local/seed users
       res.json({ status: 'client_fallback' });
       return;
     }
-
-    const matchedUser = registeredUsers.find(
-      (u) =>
-        (typeof u.username === 'string' && u.username.trim().toLowerCase() === cleanIdentifier) ||
-        (typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanIdentifier)
-    );
 
     if (!matchedUser) {
       res.status(401).json({

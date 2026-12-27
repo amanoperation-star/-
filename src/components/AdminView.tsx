@@ -2332,12 +2332,29 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={onSyncSupabaseNow}
-                  className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer text-xs"
+                  disabled={isTestingSb}
+                  onClick={async () => {
+                    setIsTestingSb(true);
+                    try {
+                      await Promise.resolve(onSyncSupabaseNow());
+                    } finally {
+                      setIsTestingSb(false);
+                    }
+                  }}
+                  className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white rounded-xl font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer text-xs"
                   title="رفع وحفظ جميع التذاكر والمستخدمين والإعدادات في السحابة"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>رفع ومزامنة الكل سحابياً ⬆</span>
+                  {isTestingSb ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>جارِ الرفع والمزامنة...</span>
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>رفع ومزامنة الكل سحابياً ⬆</span>
+                    </>
+                  )}
                 </button>
 
                 <button
