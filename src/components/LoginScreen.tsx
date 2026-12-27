@@ -741,14 +741,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 systemName={systemName}
                 isEn={isEn}
                 onPrimaryCardClick={() => {
+                  document.getElementById('tool-login-identifier')?.focus();
+                }}
+                onSecondaryCardClick={() => {
                   if (onOpenCustomerPortal) {
                     onOpenCustomerPortal();
                   } else {
                     document.getElementById('tool-login-identifier')?.focus();
                   }
-                }}
-                onSecondaryCardClick={() => {
-                  document.getElementById('tool-login-identifier')?.focus();
                 }}
               />
             </div>
@@ -981,19 +981,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </button>
               </div>
             </div>
-
-            {/* Discreet secondary access to existing Customer Portal when provided */}
-            {onOpenCustomerPortal && (
-              <div className="w-full max-w-[445px] mt-3.5 text-center">
-                <button
-                  type="button"
-                  onClick={onOpenCustomerPortal}
-                  className="inline-flex items-center justify-center px-4 py-1.5 rounded-lg bg-[#041E30]/75 hover:bg-[#041E30]/95 border border-white/20 text-xs font-semibold text-white shadow-sm backdrop-blur-sm transition-colors cursor-pointer"
-                >
-                  {isEn ? 'Customer Portal & Ticket Tracking' : 'بوابة العملاء ومتابعة البلاغات'}
-                </button>
-              </div>
-            )}
           </section>
         </div>
       </main>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { TrendingUp, LayoutGrid } from 'lucide-react';
+import { TrendingUp, Globe } from 'lucide-react';
 import { ToolLogoMark } from './ToolLogoMark';
 
 interface SystemShowcase3DBoxProps {
@@ -105,17 +105,17 @@ export const SystemShowcase3DBox: React.FC<SystemShowcase3DBoxProps> = ({
         </span>
       </button>
 
-      {/* Right Orbiting Floating Card */}
+      {/* Right Orbiting Floating Card - Customer Portal & Ticket Tracking */}
       <button
         type="button"
         onClick={onSecondaryCardClick}
-        className="tool-float-card-b absolute right-0 sm:right-2 bottom-7 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#0B1B32]/92 hover:bg-[#132948] border border-white/15 hover:border-indigo-300/55 shadow-[0_18px_36px_-8px_rgba(2,12,27,0.78)] backdrop-blur-md transition-colors cursor-pointer"
+        className="tool-float-card-b absolute right-0 sm:right-2 bottom-7 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#0B1B32]/92 hover:bg-[#132948] border border-white/15 hover:border-cyan-300/55 shadow-[0_18px_36px_-8px_rgba(2,12,27,0.78)] backdrop-blur-md transition-colors cursor-pointer"
       >
-        <span className="w-7 h-7 rounded-lg bg-violet-500/25 border border-violet-400/35 text-violet-300 flex items-center justify-center shrink-0">
-          <LayoutGrid className="w-3.5 h-3.5" />
+        <span className="w-7 h-7 rounded-lg bg-cyan-500/25 border border-cyan-400/35 text-cyan-300 flex items-center justify-center shrink-0">
+          <Globe className="w-3.5 h-3.5" />
         </span>
         <span className="text-xs font-bold text-white whitespace-nowrap">
-          {isEn ? 'All your modules.' : 'كل أقسام منظومتك'}
+          {isEn ? 'Customer Portal & Ticket Tracking' : 'بوابة العملاء ومتابعة البلاغات'}
         </span>
       </button>
 
