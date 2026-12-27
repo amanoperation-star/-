@@ -35,6 +35,7 @@ export interface RealtimeEventHandlers {
   onExternalVendorsUpdated?: (vendors: ExternalVendor[]) => void;
   onSlaSettingsUpdated?: (slaSettings: any) => void;
   onSupabaseConfigUpdated?: (config: any) => void;
+  onPersonalTasksUpdated?: (personalTasks: any[]) => void;
 }
 
 class RealtimeSyncManager {
@@ -78,6 +79,12 @@ class RealtimeSyncManager {
 
   public isSocketOpen(): boolean {
     return Boolean(this.socket && this.socket.readyState === WebSocket.OPEN);
+  }
+
+  public identifyUserToken(token: string | null) {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.send({ type: 'auth:identify', token: token || null });
+    }
   }
 
   public updateCurrentUser(user: AppUser | null) {

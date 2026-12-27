@@ -55,7 +55,7 @@ import {
 import { AppUser, NotificationItem, SoundSettings, GeneralSettings, Issue } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
 import { hasPermission } from '../utils/permissions';
-import { CloudAlertHub, LiveEventPacket } from './CloudAlertHub';
+
 import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
 import { verifyPassword } from '../utils/password';
@@ -100,8 +100,6 @@ interface HeaderProps {
   hideSecondaryNav?: boolean;
   onOpenSectionsHubModal?: () => void;
   latencyMs?: number;
-  recentPackets?: LiveEventPacket[];
-  hasRecentArrival?: boolean;
   onSendTeamAlert?: (alert: { title: string; desc: string; type?: 'info' | 'warning' | 'danger' | 'success'; ticketId?: string }) => void;
 }
 
@@ -278,8 +276,6 @@ export const Header: React.FC<HeaderProps> = ({
   hideSecondaryNav = false,
   onOpenSectionsHubModal,
   latencyMs = 14,
-  recentPackets = [],
-  hasRecentArrival = false,
   onSendTeamAlert,
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
@@ -686,15 +682,7 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
 
-            {/* Live Cloud Status Pill */}
-            <div
-              onClick={onTriggerDemoToast}
-              className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 dark:text-emerald-400 dark:bg-emerald-500/10 dark:border-emerald-500/20 cursor-pointer select-none whitespace-nowrap"
-              title="السحابة متصلة ومزامنة تلقائياً (انقر لتجربة التنبيه)"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400"></span>
-              <span>السحابة متصلة</span>
-            </div>
+
 
             {/* SLA Alert Badge if breached */}
             {breachedCount > 0 && (
@@ -858,26 +846,6 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               )}
             </div>
-
-            {/* Instant Cloud Alert Icon & Live Radar Hub */}
-            <CloudAlertHub
-              status={realtimeStatus}
-              latencyMs={latencyMs}
-              totalConnections={totalConnections}
-              onlineUsers={onlineUsers}
-              recentPackets={recentPackets}
-              hasRecentArrival={hasRecentArrival}
-              onSendTeamAlert={(alert) => {
-                if (onSendTeamAlert) onSendTeamAlert(alert);
- }}
-              onForceResync={() => {
-                if (onRefreshRealtime) onRefreshRealtime();
- }}
-              onSelectTicket={onSelectTicket}
-              volume={soundSettings.volume}
-              customChimeUrl={soundSettings.customNotificationUrl}
-              isMuted={soundSettings.muted}
-            />
 
             {/* Notifications Badge */}
             <div className={`relative ${showNotifications ? 'z-50' : 'z-20'}`} ref={notifMenuRef}>

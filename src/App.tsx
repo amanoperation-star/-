@@ -571,62 +571,156 @@ export default function App() {
     );
   };
 
-  // Personal Daily Tasks state (scoped per employee via userId)
+  // Personal Daily Tasks state (strictly private & scoped per employee via userId)
+  const getPersonalTasksStorageKey = (userId?: string | null): string =>
+    userId ? `ENTERPRISE_PERSONAL_TASKS_V1_${userId}` : '';
+
   const [personalTasks, setPersonalTasks] = useState<PersonalTask[]>(() => {
     try {
-      const saved = localStorage.getItem('ENTERPRISE_PERSONAL_TASKS_V1');
+      // Remove legacy shared key so employees sharing a browser never see each other's tasks
+      localStorage.removeItem('ENTERPRISE_PERSONAL_TASKS_V1');
+      if (!isAuthenticated || !currentUser?.id) return [];
+      const saved = localStorage.getItem(getPersonalTasksStorageKey(currentUser.id));
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          return parsed.filter((t: any) => t && String(t.userId) === String(currentUser.id));
+        }
       }
     } catch {}
     return [];
   });
 
   useEffect(() => {
+    if (!isAuthenticated || !currentUser?.id) return;
     try {
-      localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(personalTasks));
+      const ownOnly = personalTasks.filter((t) => t && String(t.userId) === String(currentUser.id));
+      localStorage.setItem(getPersonalTasksStorageKey(currentUser.id), JSON.stringify(ownOnly));
     } catch {}
-  }, [personalTasks]);
+  }, [personalTasks, isAuthenticated, currentUser?.id]);
 
   const [dueAlarmTasks, setDueAlarmTasks] = useState<PersonalTask[]>([]);
 
+  const loadMyPersonalTasksFromServer = useCallback(async (uid: string) => {
+    if (!uid) return;
+    try {
+      const res = await authFetch('/api/personal-tasks');
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data && Array.isArray(data.tasks) && isAuthenticatedRef.current && String(currentUserRef.current?.id) === String(uid)) {
+        const ownTasks = data.tasks.filter((t: any) => t && String(t.userId) === String(uid));
+        personalTasksRef.current = ownTasks;
+        setPersonalTasks(ownTasks);
+        try {
+          localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(ownTasks));
+        } catch {}
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser?.id) {
+      personalTasksRef.current = [];
+      setPersonalTasks([]);
+      setDueAlarmTasks([]);
+      return;
+    }
+    const uid = currentUser.id;
+    try {
+      const saved = localStorage.getItem(getPersonalTasksStorageKey(uid));
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const ownCached = parsed.filter((t: any) => t && String(t.userId) === String(uid));
+          personalTasksRef.current = ownCached;
+          setPersonalTasks(ownCached);
+        } else {
+          personalTasksRef.current = [];
+          setPersonalTasks([]);
+        }
+      } else {
+        personalTasksRef.current = [];
+        setPersonalTasks([]);
+      }
+    } catch {
+      personalTasksRef.current = [];
+      setPersonalTasks([]);
+    }
+    loadMyPersonalTasksFromServer(uid);
+  }, [isAuthenticated, currentUser?.id, loadMyPersonalTasksFromServer]);
+
   const handleAddPersonalTask = (task: PersonalTask) => {
-    const next = [task, ...personalTasksRef.current];
+    const uid = currentUser.id;
+    const scopedTask: PersonalTask = {
+      ...task,
+      userId: uid,
+      userName: currentUser.name,
+    };
+    const next = [scopedTask, ...personalTasksRef.current.filter((t) => String(t.userId) === String(uid))];
     personalTasksRef.current = next;
     setPersonalTasks(next);
-    try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
-    syncFullStateToServer({ personalTasks: next });
-    upsertSinglePersonalTaskToSupabase(task).catch(() => {});
+    try { localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(next)); } catch {}
+    authFetch('/api/personal-tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task: scopedTask }),
+    }).catch(() => {});
+    upsertSinglePersonalTaskToSupabase(scopedTask).catch(() => {});
   };
 
   const handleUpdatePersonalTask = (updated: PersonalTask) => {
-    const next = personalTasksRef.current.map((t) => (t.id === updated.id ? updated : t));
+    const uid = currentUser.id;
+    if (updated.userId && String(updated.userId) !== String(uid)) return;
+    const scopedTask: PersonalTask = {
+      ...updated,
+      userId: uid,
+      userName: currentUser.name,
+    };
+    const next = personalTasksRef.current
+      .filter((t) => String(t.userId) === String(uid))
+      .map((t) => (t.id === scopedTask.id ? scopedTask : t));
     personalTasksRef.current = next;
     setPersonalTasks(next);
-    try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
-    syncFullStateToServer({ personalTasks: next });
-    upsertSinglePersonalTaskToSupabase(updated).catch(() => {});
+    try { localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(next)); } catch {}
+    authFetch(`/api/personal-tasks/${encodeURIComponent(scopedTask.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task: scopedTask }),
+    }).catch(() => {});
+    upsertSinglePersonalTaskToSupabase(scopedTask).catch(() => {});
   };
 
   const handleDeletePersonalTask = (id: string) => {
-    const next = personalTasksRef.current.filter((t) => t.id !== id);
+    const uid = currentUser.id;
+    const next = personalTasksRef.current.filter((t) => t.id !== id && String(t.userId) === String(uid));
     personalTasksRef.current = next;
     setPersonalTasks(next);
     setDueAlarmTasks((prev) => prev.filter((t) => t.id !== id));
-    try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
-    syncFullStateToServer({ personalTasks: next });
+    try { localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(next)); } catch {}
+    authFetch(`/api/personal-tasks/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }).catch(() => {});
     deleteSinglePersonalTaskFromSupabase(id).catch(() => {});
   };
 
   const handleBulkAddPersonalTasks = (newTasks: PersonalTask[]) => {
     if (!newTasks.length) return;
-    const next = [...newTasks, ...personalTasksRef.current];
+    const uid = currentUser.id;
+    const scopedTasks = newTasks.map((nt) => ({
+      ...nt,
+      userId: uid,
+      userName: currentUser.name,
+    }));
+    const next = [...scopedTasks, ...personalTasksRef.current.filter((t) => String(t.userId) === String(uid))];
     personalTasksRef.current = next;
     setPersonalTasks(next);
-    try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
-    syncFullStateToServer({ personalTasks: next });
-    for (const nt of newTasks) {
+    try { localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(next)); } catch {}
+    authFetch('/api/personal-tasks/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tasks: scopedTasks }),
+    }).catch(() => {});
+    for (const nt of scopedTasks) {
       upsertSinglePersonalTaskToSupabase(nt).catch(() => {});
     }
   };
@@ -1357,31 +1451,41 @@ export default function App() {
   notificationsRef.current = notifications;
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
   const detailIssueRef = useRef(detailIssue);
   detailIssueRef.current = detailIssue;
   const isApplyingServerStateRef = useRef(false);
 
-  const buildFullSyncPayload = (overrides: Record<string, any> = {}) => ({
-    issues: overrides.issues ?? issuesRef.current,
-    users: overrides.users ?? usersRef.current,
-    categories: overrides.categories ?? categoriesRef.current,
-    tags: overrides.tags ?? tagsRef.current,
-    cannedResponses: overrides.cannedResponses ?? cannedResponsesRef.current,
-    generalSettings: overrides.generalSettings ?? generalSettingsRef.current,
-    soundSettings: overrides.soundSettings ?? soundSettingsRef.current,
-    auditLogs: (overrides.auditLogs ?? auditLogsRef.current).slice(0, 100),
-    externalVendors: overrides.externalVendors ?? externalVendorsRef.current,
-    slaSettings: overrides.slaSettings ?? slaSettingsRef.current,
-    cabActivities: overrides.cabActivities ?? cabActivitiesRef.current,
-    crisisIncidents: overrides.crisisIncidents ?? crisisIncidentsRef.current,
-    managedIssues: overrides.managedIssues ?? managedIssuesRef.current,
-    savedPresentations: overrides.savedPresentations ?? savedPresentationsRef.current,
-    personalTasks: overrides.personalTasks ?? personalTasksRef.current,
-    deletedIssueIds: Array.from(deletedIssueIdsRef.current),
-    notifications: (overrides.notifications ?? notificationsRef.current).slice(0, 50),
-    senderId: realtimeHub.getClientInstanceId(),
-    actor: currentUserRef.current?.name || 'عضو في الفريق',
-  });
+  const buildFullSyncPayload = (overrides: Record<string, any> = {}) => {
+    const uid = currentUserRef.current?.id;
+    const scopedPersonalTasks = isAuthenticatedRef.current && uid
+      ? (overrides.personalTasks ?? personalTasksRef.current).filter(
+          (t: PersonalTask) => t && String(t.userId) === String(uid)
+        )
+      : undefined;
+    return {
+      issues: overrides.issues ?? issuesRef.current,
+      users: overrides.users ?? usersRef.current,
+      categories: overrides.categories ?? categoriesRef.current,
+      tags: overrides.tags ?? tagsRef.current,
+      cannedResponses: overrides.cannedResponses ?? cannedResponsesRef.current,
+      generalSettings: overrides.generalSettings ?? generalSettingsRef.current,
+      soundSettings: overrides.soundSettings ?? soundSettingsRef.current,
+      auditLogs: (overrides.auditLogs ?? auditLogsRef.current).slice(0, 100),
+      externalVendors: overrides.externalVendors ?? externalVendorsRef.current,
+      slaSettings: overrides.slaSettings ?? slaSettingsRef.current,
+      cabActivities: overrides.cabActivities ?? cabActivitiesRef.current,
+      crisisIncidents: overrides.crisisIncidents ?? crisisIncidentsRef.current,
+      managedIssues: overrides.managedIssues ?? managedIssuesRef.current,
+      savedPresentations: overrides.savedPresentations ?? savedPresentationsRef.current,
+      ...(scopedPersonalTasks !== undefined ? { personalTasks: scopedPersonalTasks } : {}),
+      deletedIssueIds: Array.from(deletedIssueIdsRef.current),
+      notifications: (overrides.notifications ?? notificationsRef.current).slice(0, 50),
+      senderId: realtimeHub.getClientInstanceId(),
+      actor: currentUserRef.current?.name || 'عضو في الفريق',
+    };
+  };
 
   const syncFullStateToServer = async (overrides: Record<string, any> = {}) => {
     try {
@@ -1389,7 +1493,7 @@ export default function App() {
     } catch {}
     try {
       const payload = buildFullSyncPayload(overrides);
-      const res = await fetch('/api/sync-all', {
+      const res = await authFetch('/api/sync-all', {
         method: 'POST',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
@@ -1574,11 +1678,19 @@ export default function App() {
             localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(serverState.savedPresentations));
           } catch {}
         }
-        if (Array.isArray(serverState.personalTasks) && (hasAppliedInitialServerStateRef.current || serverState.personalTasks.length > 0)) {
-          personalTasksRef.current = serverState.personalTasks;
-          setPersonalTasks(serverState.personalTasks);
+        if (
+          isAuthenticatedRef.current &&
+          currentUserRef.current?.id &&
+          Array.isArray(serverState.personalTasks) &&
+          (hasAppliedInitialServerStateRef.current || serverState.personalTasks.length > 0)
+        ) {
+          const ownTasks = serverState.personalTasks.filter(
+            (t: any) => t && String(t.userId) === String(currentUserRef.current.id)
+          );
+          personalTasksRef.current = ownTasks;
+          setPersonalTasks(ownTasks);
           try {
-            localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(serverState.personalTasks));
+            localStorage.setItem(getPersonalTasksStorageKey(currentUserRef.current.id), JSON.stringify(ownTasks));
           } catch {}
         }
         if (Array.isArray(serverState.scheduledReports) && (hasAppliedInitialServerStateRef.current || serverState.scheduledReports.length > 0)) {
@@ -1733,7 +1845,9 @@ export default function App() {
       if (!isHydratedRef.current) return;
       try {
         if (localStorage.getItem(STORAGE_KEY + '_PENDING_SYNC') === '1') {
-          const payloadStr = JSON.stringify({ ...buildFullSyncPayload(), skipBroadcast: true });
+          const unloadPayload = { ...buildFullSyncPayload(), skipBroadcast: true };
+          delete (unloadPayload as any).personalTasks;
+          const payloadStr = JSON.stringify(unloadPayload);
           if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
             navigator.sendBeacon('/api/sync-all', new Blob([payloadStr], { type: 'application/json' }));
           }
@@ -1973,28 +2087,32 @@ export default function App() {
   };
 
   const handlePersonalTaskRealtime = (payload: any) => {
-    console.log('[Realtime Event Received - personal_tasks]:', payload);
+    if (!isAuthenticatedRef.current || !currentUserRef.current?.id) return;
+    const uid = String(currentUserRef.current.id);
     if (payload.eventType === 'INSERT' && payload.new) {
       const incoming = mapSingleRowToPersonalTask(payload.new);
+      if (String(incoming.userId) !== uid) return;
       setPersonalTasks((prev) => {
         if (prev.some((item) => item.id === incoming.id)) return prev;
-        const next = [incoming, ...prev];
+        const next = [incoming, ...prev.filter((item) => String(item.userId) === uid)];
         personalTasksRef.current = next;
         try {
-          localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next));
+          localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(next));
         } catch {}
         return next;
       });
     } else if (payload.eventType === 'UPDATE' && payload.new) {
       const updated = mapSingleRowToPersonalTask(payload.new);
+      if (String(updated.userId) !== uid) return;
       setPersonalTasks((prev) => {
-        const exists = prev.some((item) => item.id === updated.id);
+        const ownPrev = prev.filter((item) => String(item.userId) === uid);
+        const exists = ownPrev.some((item) => item.id === updated.id);
         const next = exists
-          ? prev.map((item) => (item.id === updated.id ? updated : item))
-          : [updated, ...prev];
+          ? ownPrev.map((item) => (item.id === updated.id ? updated : item))
+          : [updated, ...ownPrev];
         personalTasksRef.current = next;
         try {
-          localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next));
+          localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -2002,10 +2120,10 @@ export default function App() {
       const oldRow = payload.old;
       if (oldRow && oldRow.id) {
         setPersonalTasks((prev) => {
-          const next = prev.filter((item) => item.id !== oldRow.id);
+          const next = prev.filter((item) => item.id !== oldRow.id && String(item.userId) === uid);
           personalTasksRef.current = next;
           try {
-            localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next));
+            localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(next));
           } catch {}
           return next;
         });
@@ -2227,7 +2345,7 @@ export default function App() {
 
         if (shouldSkipSupabase || !isSupabaseUrlReachable(supabaseConfigRef.current?.url)) {
           if (!hasAppliedInitialServerStateRef.current) {
-            const srvRes = await fetch('/api/state').catch(() => null);
+            const srvRes = await authFetch('/api/state').catch(() => null);
             if (srvRes && srvRes.ok && isMounted) {
               const srvData = await srvRes.json().catch(() => null);
               if (srvData) {
@@ -3015,6 +3133,17 @@ export default function App() {
             }
           }
         },
+
+        onPersonalTasksUpdated: (incomingTasks: any[]) => {
+          if (!isAuthenticatedRef.current || !currentUserRef.current?.id) return;
+          const uid = String(currentUserRef.current.id);
+          const ownTasks = incomingTasks.filter((t: any) => t && String(t.userId) === uid);
+          personalTasksRef.current = ownTasks;
+          setPersonalTasks(ownTasks);
+          try {
+            localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(ownTasks));
+          } catch {}
+        },
       },
       isAuthenticated ? currentUser : null
     );
@@ -3629,14 +3758,16 @@ export default function App() {
 
       if (newlyTriggeredIds.length > 0) {
         const triggerIso = new Date().toISOString();
-        const nextAll = personalTasksRef.current.map((t) =>
-          newlyTriggeredIds.includes(t.id)
-            ? { ...t, reminderTriggeredAt: triggerIso, updatedAt: triggerIso }
-            : t
-        );
+        const nextAll = personalTasksRef.current
+          .filter((t) => String(t.userId) === String(currentUser.id))
+          .map((t) =>
+            newlyTriggeredIds.includes(t.id)
+              ? { ...t, reminderTriggeredAt: triggerIso, updatedAt: triggerIso }
+              : t
+          );
         personalTasksRef.current = nextAll;
         setPersonalTasks(nextAll);
-        try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(nextAll)); } catch {}
+        try { localStorage.setItem(getPersonalTasksStorageKey(currentUser.id), JSON.stringify(nextAll)); } catch {}
         syncFullStateToServer({ personalTasks: nextAll });
 
         if (!soundSettingsRef.current?.muted) {
@@ -4551,10 +4682,13 @@ export default function App() {
   // User Management
   const handleLogin = (user: AppUser, rememberMe?: boolean) => {
     setCurrentUser(user);
+    currentUserRef.current = user;
+    isAuthenticatedRef.current = true;
     tabHistoryRef.current = [];
     setTabHistory([]);
     setCurrentTabState(getFirstAllowedTab(user));
     setIsAuthenticated(true);
+    realtimeSync.identifyUserToken(getSessionToken());
     try {
       sessionStorage.setItem(STORAGE_KEY + '_IS_AUTHENTICATED', 'true');
       sessionStorage.setItem(STORAGE_KEY + '_CURRENT_USER_ID', user.id);
@@ -4569,6 +4703,7 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
+    loadMyPersonalTasksFromServer(user.id);
     addAuditLog('تسجيل دخول', `قام الموظف ${user.name} (${user.role}) بتسجيل الدخول إلى المنظومة.`);
     addNotification(
       `تم تسجيل الدخول 🔐`,
@@ -4584,7 +4719,12 @@ export default function App() {
 
   const handleLogout = () => {
     clearSessionToken();
+    realtimeSync.identifyUserToken(null);
     prefsLoadedForUserRef.current = null;
+    isAuthenticatedRef.current = false;
+    personalTasksRef.current = [];
+    setPersonalTasks([]);
+    setDueAlarmTasks([]);
     setIsAuthenticated(false);
     try {
       sessionStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED');
@@ -4598,12 +4738,17 @@ export default function App() {
 
   const handleSwitchUser = (user: AppUser) => {
     setCurrentUser(user);
+    currentUserRef.current = user;
+    personalTasksRef.current = [];
+    setPersonalTasks([]);
+    setDueAlarmTasks([]);
     if (user.role !== 'Admin' && (currentTab === 'dashboard' || currentTab === 'admin')) {
       setCurrentTab('issues');
     }
     try {
       localStorage.setItem(STORAGE_KEY + '_CURRENT_USER_ID', user.id);
     } catch {}
+    loadMyPersonalTasksFromServer(user.id);
     addAuditLog('تبديل مستخدم', `تم تبديل جلسة العمل إلى ${user.name} (${user.role})`);
     addNotification(
       `تبديل المستخدم 👤`,
@@ -5136,9 +5281,12 @@ export default function App() {
         }
       }
 
-      // 3.6 Upsert personal_tasks if available
-      if (personalTasks && personalTasks.length > 0) {
-        const ptPayload = personalTasks.map((t) => ({
+      // 3.6 Upsert current user's personal_tasks if available
+      const ownSyncTasks = isAuthenticatedRef.current && currentUserRef.current?.id
+        ? (personalTasks || []).filter((t) => String(t.userId) === String(currentUserRef.current.id))
+        : [];
+      if (ownSyncTasks.length > 0) {
+        const ptPayload = ownSyncTasks.map((t) => ({
           id: t.id,
           user_id: t.userId,
           user_name: t.userName || null,
@@ -5310,15 +5458,23 @@ export default function App() {
         pulledCrisis = mappedCrisis.length;
       }
 
-      // 3.6 Pull personal_tasks
-      const { data: ptData, error: ptErr } = await client.from('personal_tasks').select('*');
-      if (!ptErr && ptData && ptData.length > 0) {
-        const mappedPt: PersonalTask[] = ptData.map(mapSingleRowToPersonalTask);
-        personalTasksRef.current = mappedPt;
-        setPersonalTasks(mappedPt);
-        try {
-          localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(mappedPt));
-        } catch {}
+      // 3.6 Pull only the currently authenticated user's personal_tasks
+      if (isAuthenticatedRef.current && currentUserRef.current?.id) {
+        const uid = String(currentUserRef.current.id);
+        const { data: ptData, error: ptErr } = await client
+          .from('personal_tasks')
+          .select('*')
+          .eq('user_id', uid);
+        if (!ptErr && ptData && ptData.length > 0) {
+          const mappedPt: PersonalTask[] = ptData
+            .map(mapSingleRowToPersonalTask)
+            .filter((t) => String(t.userId) === uid);
+          personalTasksRef.current = mappedPt;
+          setPersonalTasks(mappedPt);
+          try {
+            localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(mappedPt));
+          } catch {}
+        }
       }
 
       // 4. Pull system_cloud_store
@@ -5529,11 +5685,14 @@ export default function App() {
         try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(backup.crisisIncidents)); } catch {}
         syncPayload.crisisIncidents = backup.crisisIncidents;
       }
-      if (Array.isArray(backup.personalTasks)) {
-        personalTasksRef.current = backup.personalTasks;
-        setPersonalTasks(backup.personalTasks);
-        try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(backup.personalTasks)); } catch {}
-        syncPayload.personalTasks = backup.personalTasks;
+      if (Array.isArray(backup.personalTasks) && currentUser?.id) {
+        const ownBackupTasks = backup.personalTasks.filter(
+          (t: PersonalTask) => t && String(t.userId) === String(currentUser.id)
+        );
+        personalTasksRef.current = ownBackupTasks;
+        setPersonalTasks(ownBackupTasks);
+        try { localStorage.setItem(getPersonalTasksStorageKey(currentUser.id), JSON.stringify(ownBackupTasks)); } catch {}
+        syncPayload.personalTasks = ownBackupTasks;
       }
       if (Array.isArray(backup.savedPresentations)) {
         savedPresentationsRef.current = backup.savedPresentations;
@@ -5622,11 +5781,14 @@ export default function App() {
         try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(next)); } catch {}
         syncPayload.crisisIncidents = next;
       }
-      if (Array.isArray(backup.personalTasks)) {
-        const next = mergeById(personalTasksRef.current, backup.personalTasks);
+      if (Array.isArray(backup.personalTasks) && currentUser?.id) {
+        const ownBackupTasks = backup.personalTasks.filter(
+          (t: PersonalTask) => t && String(t.userId) === String(currentUser.id)
+        );
+        const next = mergeById(personalTasksRef.current, ownBackupTasks);
         personalTasksRef.current = next;
         setPersonalTasks(next);
-        try { localStorage.setItem('ENTERPRISE_PERSONAL_TASKS_V1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(getPersonalTasksStorageKey(currentUser.id), JSON.stringify(next)); } catch {}
         syncPayload.personalTasks = next;
       }
       if (Array.isArray(backup.savedPresentations)) {
@@ -6155,7 +6317,7 @@ export default function App() {
           issues={issues}
           cabActivities={cabActivities}
           crisisIncidents={crisisIncidents}
-          personalTasks={personalTasks}
+          personalTasks={isAuthenticated ? personalTasks.filter((pt) => String(pt.userId) === String(currentUser.id)) : []}
           breachedCount={breachedCount}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
@@ -6221,8 +6383,6 @@ export default function App() {
             onRefreshRealtime={() => realtimeSync.requestImmediateResync()}
             onTriggerDemoToast={handleTriggerDemoToast}
             latencyMs={latencyMs}
-            recentPackets={recentLivePackets}
-            hasRecentArrival={hasRecentArrival}
             onSendTeamAlert={handleSendTeamAlert}
             onOpenMobileSidebar={() => {
               setIsMobileSidebarOpen(true);
@@ -6476,7 +6636,7 @@ export default function App() {
         {/* Dedicated Personal Employee Daily Tasks View */}
         {hasPermission(currentUser, 'page.my_tasks') && currentTab === 'my-tasks' && (
           <MyDailyTasksView
-            tasks={personalTasks}
+            tasks={personalTasks.filter((pt) => String(pt.userId) === String(currentUser.id))}
             currentUser={currentUser}
             issues={issues}
             onAddTask={handleAddPersonalTask}
@@ -6688,7 +6848,7 @@ export default function App() {
             onNavigateToSla={() => setCurrentTab('sla')}
             cabActivities={cabActivities}
             crisisIncidents={crisisIncidents}
-            personalTasks={personalTasks}
+            personalTasks={personalTasks.filter((pt) => String(pt.userId) === String(currentUser.id))}
             savedPresentations={savedPresentations}
             slaSettings={slaSettings}
           />
