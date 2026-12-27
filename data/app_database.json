@@ -1136,6 +1136,7 @@
   },
   "cabActivities": [],
   "crisisIncidents": [],
+  "epaymentJiraTickets": [],
   "managedIssues": [
     {
       "id": "IM-1001",
@@ -1357,6 +1358,7 @@
     "INC-1061",
     "INC-9999-TEST"
   ],
+  "deletedUserIds": [],
   "notifications": [
     {
       "id": "notif-1798315994552-6r8k",
