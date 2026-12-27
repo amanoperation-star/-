@@ -241,9 +241,6 @@ const SYSTEM_SECTIONS: SectionDefinition[] = [
 export const Header: React.FC<HeaderProps> = ({
   currentTab,
   setCurrentTab,
-  onGoBack,
-  canGoBack = false,
-  previousTab,
   currentUser,
   users,
   issues = [],
@@ -252,47 +249,17 @@ export const Header: React.FC<HeaderProps> = ({
   breachedCount,
   soundSettings,
   onToggleMute,
-  supabaseConnected,
-  onToggleSupabaseConnected,
-  onSyncSupabaseNow,
-  onNavigateToSupabaseSettings,
-  onOpenCloudImportModal,
-  notifications,
-  onClearNotifications,
-  onClearSingleNotification,
   onSelectTicket,
-  onOpenNewTicketModal,
-  theme,
-  onToggleTheme,
-  appSkin = 'standard',
-  onToggleSkin,
   generalSettings,
-  realtimeStatus = 'connected',
-  onlineUsers = [],
-  totalConnections = 1,
-  onRefreshRealtime,
-  onTriggerDemoToast,
   onOpenMobileSidebar,
   onToggleSidebarCollapse,
   isSidebarCollapsed = false,
   hideSecondaryNav = false,
   onOpenSectionsHubModal,
-  latencyMs = 14,
-  onSendTeamAlert,
 }) => {
-  const [showNotifications, setShowNotifications] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [showSectionsHub, setShowSectionsHub] = useState(false);
-  const [selectedDensity, setSelectedDensity] = useState<'compact' | 'micro' | 'standard' | 'horizontal_bar'>(
-    () => generalSettings?.navCardDensity || 'compact'
-  );
-
-  useEffect(() => {
-    if (generalSettings?.navCardDensity) {
-      setSelectedDensity(generalSettings.navCardDensity);
- }
- }, [generalSettings?.navCardDensity]);
 
   const activeTicketsCount = issues?.filter((i) => i.status !== 'Resolved' && i.status !== 'Closed').length ?? 0;
 
@@ -302,17 +269,13 @@ export const Header: React.FC<HeaderProps> = ({
   const [switchPasswordInput, setSwitchPasswordInput] = useState('');
   const [switchPasswordError, setSwitchPasswordError] = useState('');
 
-  const { language, setLanguage, toggleLanguage, t } = useLanguage();
-  const [showSkinDropdown, setShowSkinDropdown] = useState(false);
+  const { language, setLanguage, t } = useLanguage();
   const [showLangDropdown, setShowLangDropdown] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isSyncing, setIsSyncing] = useState(false);
 
-  const skinMenuRef = useRef<HTMLDivElement>(null);
   const langMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
-  const notifMenuRef = useRef<HTMLDivElement>(null);
 
   // Keyboard shortcut: CTRL + K to open search/command
   useEffect(() => {
@@ -320,46 +283,30 @@ export const Header: React.FC<HeaderProps> = ({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsSearchOpen((prev) => !prev);
- }
+      }
       if (e.key === 'Escape') {
         setIsSearchOpen(false);
- }
- };
+        setShowLangDropdown(false);
+        setShowUserDropdown(false);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
- }, []);
-
-  const handleSyncClick = () => {
-    setIsSyncing(true);
-    if (onSyncSupabaseNow) {
-      onSyncSupabaseNow();
- } else if (onOpenCloudImportModal) {
-      onOpenCloudImportModal();
- }
-    setTimeout(() => {
-      setIsSyncing(false);
- }, 1200);
- };
+  }, []);
 
   // Close menus when clicking outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (notifMenuRef.current && !notifMenuRef.current.contains(e.target as Node)) {
-        setShowNotifications(false);
- }
-      if (skinMenuRef.current && !skinMenuRef.current.contains(e.target as Node)) {
-        setShowSkinDropdown(false);
- }
       if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
         setShowLangDropdown(false);
- }
+      }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setShowUserDropdown(false);
- }
- };
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
- }, []);
+  }, []);
 
   const getCardStyle = () => {
     if (soundSettings.alarmStyle === 'amber-warning') {
@@ -437,18 +384,18 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      {/* ==================== NEXT-GEN FLOATING DOCK HEADER ==================== */}
+      {/* ==================== STREAMLINED SINGLE-ROW HEADER ==================== */}
       <header className="w-full max-w-[1700px] mx-auto p-1.5 sm:p-2.5 sticky top-0 z-40 select-none">
-        <div className="floating-nav rounded-2xl px-2.5 sm:px-3 py-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-2 relative overflow-visible w-full max-w-full">
+        <div className="floating-nav rounded-2xl px-2.5 sm:px-3.5 py-2 flex flex-nowrap items-center justify-between gap-2 sm:gap-3 relative overflow-visible w-full max-w-full">
 
-          {/* RIGHT SIDE: BRAND & PRIMARY ACTIONS */}
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+          {/* RIGHT SIDE (RTL START): SIDEBAR TOGGLE + BRAND + HOME */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Mobile Sidebar Hamburger Trigger */}
             {onOpenMobileSidebar && (
               <button
                 type="button"
                 onClick={onOpenMobileSidebar}
-                className="lg:hidden p-1.5 rounded-lg bg-sky-100 hover:bg-sky-200/80 text-sky-800 border border-sky-300 dark:bg-[#0A4A72]/88 dark:hover:bg-[#0E5A88] dark:text-white dark:border-[#38BDF8]/36 transition cursor-pointer"
+                className="lg:hidden p-1.5 rounded-lg bg-sky-100 hover:bg-sky-200/80 text-sky-800 border border-sky-300 dark:bg-[#0A4A72]/88 dark:hover:bg-[#0E5A88] dark:text-white dark:border-[#38BDF8]/36 transition cursor-pointer shrink-0"
                 title="فتح القائمة الجانبية"
               >
                 <i className="fa-solid fa-bars text-xs"></i>
@@ -460,7 +407,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onToggleSidebarCollapse}
-                className="hidden lg:flex p-1.5 rounded-lg bg-sky-100 hover:bg-sky-200/80 text-sky-800 border border-sky-300 dark:bg-[#0A4A72]/88 dark:hover:bg-[#0E5A88] dark:text-white dark:border-[#38BDF8]/36 transition cursor-pointer"
+                className="hidden lg:flex p-1.5 rounded-lg bg-sky-100 hover:bg-sky-200/80 text-sky-800 border border-sky-300 dark:bg-[#0A4A72]/88 dark:hover:bg-[#0E5A88] dark:text-white dark:border-[#38BDF8]/36 transition cursor-pointer shrink-0"
                 title={isSidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
               >
                 <i className={`fa-solid fa-angles-right text-xs transition-transform ${isSidebarCollapsed ? 'rotate-180 text-sky-700 dark:text-[#67E8F9]' : 'text-sky-700 dark:text-slate-100'}`}></i>
@@ -471,7 +418,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => setCurrentTab('home')}
-              className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#094468]/92 dark:hover:bg-[#0C507A] dark:border-[#38BDF8]/40 dark:hover:border-[#67E8F9]/70 transition cursor-pointer shrink-0 active:scale-95"
+              className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#094468]/92 dark:hover:bg-[#0C507A] dark:border-[#38BDF8]/40 dark:hover:border-[#67E8F9]/70 transition cursor-pointer shrink-0 active:scale-95 whitespace-nowrap"
               title={generalSettings?.appSubtitle || 'Track • Optimize • Operate • Lead'}
             >
               {(generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo' ? (
@@ -481,259 +428,46 @@ export const Header: React.FC<HeaderProps> = ({
                   {getLogoIcon()}
                 </span>
               )}
-              <span className="text-sm font-black tracking-[0.06em] text-slate-900 dark:text-white whitespace-nowrap">
+              <span className="text-sm font-black tracking-[0.06em] text-slate-900 dark:text-white whitespace-nowrap hidden sm:inline">
                 {generalSettings?.appName || 'TOOL'}
               </span>
             </button>
 
-            {/* Back Button (الرجوع للصفحة السابقة) */}
-            {onGoBack && (() => {
-              const tabLabels: Record<HeaderProps['currentTab'], { ar: string; en: string }> = {
-                home: { ar: 'الرئيسية', en: 'Home' },
- 'my-tasks': { ar: 'مهامي اليومية', en: 'My Tasks' },
-                issues: { ar: 'بلاغات العملاء', en: 'Client Tickets' },
-                dashboard: { ar: 'لوحة المؤشرات', en: 'Dashboard' },
-                sla: { ar: 'مراقبة SLA', en: 'SLA' },
-                customer: { ar: 'بوابة العملاء', en: 'Customer Portal' },
-                cab: { ar: 'مجلس التغيير CAB', en: 'CAB Board' },
-                crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Center' },
-                'epayment-jira': { ar: 'E-Payment & Acceptance Jira Ticket', en: 'E-Payment Jira' },
-                analytics: { ar: 'تقارير الأداء', en: 'Analytics' },
- 'issue-mgmt': { ar: 'الأعطال التشغيلية', en: 'Service Ops' },
-                presentations: { ar: 'العروض التقديمية', en: 'Presentations' },
-                admin: { ar: 'الإدارة والتحكم', en: 'Admin' },
- };
-              const prevLabel = previousTab
-                ? (language === 'en' ? tabLabels[previousTab].en : tabLabels[previousTab].ar)
-                : '';
-              return (
-                <button
-                  type="button"
-                  onClick={onGoBack}
-                  disabled={!canGoBack}
-                  className="back-btn btn-gradient-pill pill-cyan-turquoise is-compact"
-                  aria-label={language === 'en' ? 'Back' : 'رجوع'}
-                  title={
-                    canGoBack && prevLabel
-                      ? (language === 'en' ? `Back to ${prevLabel}` : `رجوع إلى: ${prevLabel}`)
-                      : (language === 'en' ? 'Back to previous page' : 'رجوع للصفحة السابقة')
- }
-                >
-                  <svg
-                    className="btn-arrow"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    style={language === 'en' ? { transform: 'scaleX(-1)' } : undefined}
-                  >
-                    <path d="M5 12h14" />
-                    <path d="m13 6 6 6-6 6" />
-                  </svg>
-                  <span>{language === 'en' ? 'Back' : 'رجوع'}</span>
-                </button>
-              );
- })()}
-
-            {/* New Ticket Button */}
-            <button
-              type="button"
-              onClick={onOpenNewTicketModal}
-              className="action-btn-glow flex items-center gap-1.5 text-white font-bold text-xs px-3 py-1.5 rounded-xl cursor-pointer active:scale-95 whitespace-nowrap"
-            >
-              <i className="fa-solid fa-plus text-xs"></i>
-              <span>{t('new_ticket')}</span>
-            </button>
-
-            {/* Cloud Data Sync Button */}
-            <button
-              type="button"
-              onClick={handleSyncClick}
-              className="flex items-center gap-1.5 bg-white hover:bg-sky-100 text-slate-700 hover:text-sky-800 border border-sky-300/80 dark:bg-[#0A4A72]/88 dark:hover:bg-[#0E5A88] dark:text-white dark:border-[#38BDF8]/36 px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 whitespace-nowrap shadow-2xs"
-              title={language === 'en' ? 'Fetch and sync cloud data' : 'جلب ومزامنة بيانات السحابة'}
-            >
-              <i className={`fa-solid fa-arrows-rotate text-sky-600 dark:text-[#67E8F9] text-xs ${isSyncing ? 'fa-spin' : ''}`}></i>
-              <span className="hidden sm:inline">{language === 'en' ? 'Sync Data' : 'جلب البيانات'}</span>
-            </button>
-
-            {/* Top Navigation Tabs */}
-            {(hasPermission(currentUser, 'page.home') ||
-              hasPermission(currentUser, 'page.my_tasks') ||
-              hasPermission(currentUser, 'page.issues') ||
-              hasPermission(currentUser, 'page.analytics') ||
-              hasPermission(currentUser, 'page.issue_mgmt') ||
-              hasPermission(currentUser, 'page.crisis_center') ||
-              hasPermission(currentUser, 'page.epayment_jira') ||
-              hasPermission(currentUser, 'page.presentations')) && (
-              <div className="flex flex-wrap items-center gap-0.5 bg-sky-100/80 border border-sky-300/80 dark:bg-[#053554]/92 dark:border-[#38BDF8]/35 p-0.5 rounded-xl max-w-full">
-                {hasPermission(currentUser, 'page.home') && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentTab('home')}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                      currentTab === 'home'
-                        ? 'bg-gradient-to-r from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:to-[#0866FF] text-white shadow-xs'
-                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#002B43]'
- }`}
-                    title={language === 'en' ? 'Home & Welcome Screen' : 'الصفحة الرئيسية وشاشة الترحيب'}
-                  >
-                    <i className={`fa-solid fa-house text-[11px] ${currentTab === 'home' ? 'text-white' : 'text-sky-600 dark:text-[#00B4C7]'}`}></i>
-                    <span className="hidden sm:inline">{t('nav_home')}</span>
-                  </button>
-                )}
-
-                {hasPermission(currentUser, 'page.issues') && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentTab('issues')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                      currentTab === 'issues'
-                        ? 'bg-sky-600 dark:bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/80'
- }`}
-                    title={language === 'en' ? 'Go to Direct Client Tickets' : 'الانتقال إلى بلاغات العملاء المباشرة'}
-                  >
-                    <i className={`fa-solid fa-headset text-[11px] ${currentTab === 'issues' ? 'text-white' : 'text-sky-600 dark:text-sky-400'}`}></i>
-                    <span className="hidden sm:inline">{language === 'en' ? 'Client Tickets' : 'بلاغات العملاء'}</span>
-                  </button>
-                )}
-
-                {hasPermission(currentUser, 'page.analytics') && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentTab('analytics')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap shrink-0 ${
-                      currentTab === 'analytics'
-                        ? 'bg-sky-600 dark:bg-gradient-to-r dark:from-sky-500 dark:to-indigo-600 text-white shadow-xs border border-sky-500/60 dark:border-sky-400/40'
-                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
- }`}
-                    title={language === 'en' ? 'Executive analytics and issue trends' : 'لوحة تحكم تحليلية للمشاكل المسجلة باستخدام مكتبة Recharts'}
-                  >
-                    <i className={`fa-solid fa-chart-pie text-[11px] ${currentTab === 'analytics' ? 'text-white' : 'text-sky-600 dark:text-cyan-400'}`}></i>
-                    <span className="font-bold">{language === 'en' ? 'Analytics' : 'تقارير الأداء'}</span>
-                    {currentTab === 'analytics' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-white dark:bg-cyan-300"></span>
-                    )}
-                  </button>
-                )}
-
-                {hasPermission(currentUser, 'page.issue_mgmt') && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentTab('issue-mgmt')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap shrink-0 ${
-                      currentTab === 'issue-mgmt'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-emerald-700 hover:bg-emerald-50/80 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
- }`}
-                    title={language === 'en' ? 'Operational & Service Issues (Excel)' : 'الأعطال التشغيلية والخدمات واستيراد إكسل'}
-                  >
-                    <i className={`fa-solid fa-screwdriver-wrench text-[11px] ${currentTab === 'issue-mgmt' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`}></i>
-                    <span className="font-bold">{language === 'en' ? 'Service Ops' : 'الأعطال التشغيلية'}</span>
-                  </button>
-                )}
-
-                {hasPermission(currentUser, 'page.presentations') && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentTab('presentations')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
-                      currentTab === 'presentations'
-                        ? 'bg-sky-600 text-white dark:bg-[#00AEC7] dark:text-slate-950 shadow-xs'
-                        : 'text-slate-700 hover:text-sky-800 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
- }`}
-                    title={language === 'en' ? 'Presentation Center (PPTX / PDF)' : 'مركز العروض التقديمية (PPTX / PDF)'}
-                  >
-                    <Presentation className={`w-3.5 h-3.5 ${currentTab === 'presentations' ? 'text-white dark:text-slate-950' : 'text-sky-600 dark:text-[#00AEC7]'}`} />
-                    <span className="font-bold">{language === 'en' ? 'Presentations' : 'العروض التقديمية'}</span>
-                  </button>
-                )}
-
-                {hasPermission(currentUser, 'page.my_tasks') && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentTab('my-tasks')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap shrink-0 ${
-                      currentTab === 'my-tasks'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-indigo-700 hover:bg-indigo-50/80 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
- }`}
-                    title={language === 'en' ? 'My personal daily tasks & follow-ups' : 'مهامي اليومية الشخصية ومتابعة المتبقي والمتعطل'}
-                  >
-                    <CheckSquare className={`w-3.5 h-3.5 ${currentTab === 'my-tasks' ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`} />
-                    <span className="font-bold">{language === 'en' ? 'My Tasks' : 'مهامي اليومية'}</span>
-                  </button>
-                )}
-
-                {hasPermission(currentUser, 'page.crisis_center') && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentTab('crisis')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
-                      currentTab === 'crisis'
-                        ? 'bg-rose-600 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-rose-700 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
- }`}
-                    title="Crisis Management Center"
-                  >
-                    <ShieldAlert className={`w-3.5 h-3.5 ${currentTab === 'crisis' ? 'text-white' : 'text-rose-600 dark:text-rose-400'}`} />
-                    <span className="font-bold">Crisis Center</span>
-                  </button>
-                )}
-
-                {hasPermission(currentUser, 'page.epayment_jira') && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentTab('epayment-jira')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer relative active:scale-95 whitespace-nowrap ${
-                      currentTab === 'epayment-jira'
-                        ? 'bg-cyan-600 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-cyan-700 hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/80'
-                    }`}
-                    title="E-Payment & Acceptance Jira Ticket"
-                  >
-                    <Ticket className={`w-3.5 h-3.5 ${currentTab === 'epayment-jira' ? 'text-white' : 'text-cyan-600 dark:text-cyan-400'}`} />
-                    <span className="font-bold">E-Payment Jira</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-
-
-            {/* SLA Alert Badge if breached */}
-            {breachedCount > 0 && (
+            {/* Primary Home Quick Link */}
+            {hasPermission(currentUser, 'page.home') && (
               <button
                 type="button"
-                onClick={() => setCurrentTab('sla')}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 dark:text-rose-400 dark:bg-rose-500/10 dark:border-rose-500/20 dark:hover:bg-rose-500/20 transition cursor-pointer whitespace-nowrap"
-                title="تذاكر متأخرة عن موعد الـ SLA"
+                onClick={() => setCurrentTab('home')}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
+                  currentTab === 'home'
+                    ? 'bg-gradient-to-r from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:to-[#0866FF] text-white shadow-sm shadow-sky-600/25'
+                    : 'bg-sky-50/80 hover:bg-sky-100 text-slate-700 hover:text-sky-800 border border-sky-200/80 dark:bg-[#053554]/90 dark:text-slate-200 dark:border-[#38BDF8]/30 dark:hover:text-white dark:hover:bg-[#094468]'
+                }`}
+                title={language === 'en' ? 'Home & Welcome Screen' : 'الصفحة الرئيسية وشاشة الترحيب'}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 dark:bg-rose-400"></span>
-                <span>{breachedCount} متأخرة</span>
+                <Home className={`w-3.5 h-3.5 shrink-0 ${currentTab === 'home' ? 'text-white' : 'text-sky-600 dark:text-[#00B4C7]'}`} />
+                <span className="hidden sm:inline">{t('nav_home')}</span>
               </button>
             )}
           </div>
 
-          {/* CENTER: SMART COMMAND / SEARCH BAR */}
-          <div className="flex-1 min-w-[160px] max-w-xl mx-0.5">
-            <div
+          {/* CENTER: TICKET COMMAND SEARCH BAR */}
+          <div className="flex-1 min-w-0 max-w-xl mx-auto">
+            <button
+              type="button"
               onClick={() => setIsSearchOpen(true)}
-              className="command-search rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-slate-500 dark:text-slate-300 text-xs cursor-pointer w-full whitespace-nowrap"
+              className="command-search rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-slate-500 dark:text-slate-300 text-xs cursor-pointer w-full whitespace-nowrap text-right"
             >
               <div className="flex items-center gap-2 min-w-0 overflow-hidden">
                 <i className="fa-solid fa-magnifying-glass text-sky-600 dark:text-[#00B4C7] text-xs shrink-0"></i>
                 <span className="truncate text-slate-600 dark:text-slate-200 text-xs">{t('search_placeholder')}</span>
               </div>
-              <kbd className="bg-white border border-sky-300 text-sky-700 dark:bg-[#00243A] dark:border-[#00B4C7]/30 dark:text-cyan-200 px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0">CTRL + K</kbd>
-            </div>
+              <kbd className="hidden sm:inline-flex bg-white border border-sky-300 text-sky-700 dark:bg-[#00243A] dark:border-[#00B4C7]/30 dark:text-cyan-200 px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0">CTRL + K</kbd>
+            </button>
           </div>
 
-          {/* LEFT SIDE: CONTROLS & USER PROFILE */}
-          <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full ms-auto">
+          {/* LEFT SIDE (RTL END): LANGUAGE & USER SWITCHER */}
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
             {/* Language Switcher: Flag + Language Name */}
             <div className={`relative ${showLangDropdown ? 'z-50' : 'z-20'}`} ref={langMenuRef}>
               <div className="bg-white border border-sky-300/80 hover:border-sky-400 dark:bg-[#0A4A72]/88 dark:border-[#38BDF8]/36 dark:hover:border-[#67E8F9]/68 rounded-xl p-0.5 flex items-center transition shadow-2xs">
@@ -746,7 +480,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="text-sm leading-none" role="img" aria-label="Flag">
                     {language === 'ar' ? '🇸🇦' : '🇬🇧'}
                   </span>
-                  <span className="inline text-[11px] font-bold">
+                  <span className="hidden md:inline text-[11px] font-bold">
                     {language === 'ar' ? 'العربية' : 'English'}
                   </span>
                   <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 transition-transform ${showLangDropdown ? 'rotate-180 text-sky-600 dark:text-emerald-400' : ''}`}></i>
@@ -765,12 +499,12 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={() => {
                       setLanguage('ar');
                       setShowLangDropdown(false);
- }}
+                    }}
                     className={`w-full px-2.5 py-1.5 rounded-lg font-bold flex items-center justify-between transition cursor-pointer ${
                       language === 'ar'
                         ? 'bg-sky-100 text-sky-800 border border-sky-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
                         : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
- }`}
+                    }`}
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-base leading-none">🇸🇦</span>
@@ -784,12 +518,12 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={() => {
                       setLanguage('en');
                       setShowLangDropdown(false);
- }}
+                    }}
                     className={`w-full px-2.5 py-1.5 rounded-lg font-bold flex items-center justify-between transition cursor-pointer ${
                       language === 'en'
                         ? 'bg-sky-100 text-sky-800 border border-sky-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
                         : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
- }`}
+                    }`}
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-base leading-none">🇬🇧</span>
@@ -801,226 +535,12 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {/* Theme & Mode Selector Group */}
-            <div className={`relative ${showSkinDropdown ? 'z-50' : 'z-20'}`} ref={skinMenuRef}>
-              <div className="bg-white border border-sky-300/80 dark:bg-slate-900/80 dark:border-slate-800 rounded-xl p-0.5 flex items-center gap-0.5 shadow-2xs">
-                {/* Theme Dropdown */}
-                <button
-                  type="button"
-                  onClick={() => setShowSkinDropdown(!showSkinDropdown)}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-sky-800 hover:bg-sky-100/80 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
-                >
-                  <i className="fa-solid fa-gem text-sky-600 dark:text-cyan-400 text-[11px]"></i>
-                  <span className="hidden sm:inline">
-                    {appSkin === 'amethyst' && 'الياقوت'}
-                    {appSkin === 'standard' && 'الكلاسيكي'}
-                    {appSkin === 'cyberpunk' && 'السايبربانك'}
-                    {appSkin === 'ocean' && 'المحيط'}
-                  </span>
-                  <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 dark:text-slate-500 transition-transform ${showSkinDropdown ? 'rotate-180 text-sky-600 dark:text-cyan-400' : ''}`}></i>
-                </button>
-
-                <div className="h-3.5 w-[1px] bg-sky-200 dark:bg-slate-800"></div>
-
-                {/* Day Mode Toggle */}
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                    theme === 'dark' ? 'text-amber-400 hover:bg-amber-400/10' : 'text-sky-700 hover:bg-sky-100'
- }`}
-                  title={theme === 'dark' ? 'التحويل إلى الوضع النهاري' : 'التحويل إلى الوضع الليلي'}
-                >
-                  <i className={`fa-solid ${theme === 'dark' ? 'fa-sun text-[11px]' : 'fa-moon text-[11px]'}`}></i>
-                  <span className="hidden md:inline">{theme === 'dark' ? 'النهاري' : 'الليلي'}</span>
-                </button>
-              </div>
-
-              {/* Skin Dropdown Popover */}
-              {showSkinDropdown && (
-                <div className="absolute left-0 top-full mt-2 w-48 bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-1 backdrop-blur-xl">
-                  <div className="px-3 py-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">اختر مظهر المنظومة:</div>
-                  {[
-                    { id: 'amethyst', label: 'الياقوت النيون', color: 'text-sky-700 dark:text-cyan-400' },
-                    { id: 'standard', label: 'الكلاسيكي', color: 'text-slate-700 dark:text-slate-200' },
-                    { id: 'cyberpunk', label: 'السايبربانك', color: 'text-rose-600 dark:text-pink-400' },
-                    { id: 'ocean', label: 'المحيط الهادئ', color: 'text-sky-700 dark:text-sky-400' },
-                  ].map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => {
-                        onToggleSkin && onToggleSkin(s.id as any);
-                        setShowSkinDropdown(false);
- }}
-                      className={`w-full text-right px-3 py-1.5 rounded-lg font-bold flex items-center justify-between transition cursor-pointer ${
-                        appSkin === s.id
-                          ? 'bg-sky-100 text-sky-800 border border-sky-300 dark:bg-indigo-500/20 dark:text-cyan-300 dark:border-indigo-500/40'
-                          : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
- }`}
-                    >
-                      <span className={s.color}>{s.label}</span>
-                      {appSkin === s.id && <span className="w-1.5 h-1.5 rounded-full bg-sky-600 dark:bg-cyan-400"></span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Notifications Badge */}
-            <div className={`relative ${showNotifications ? 'z-50' : 'z-20'}`} ref={notifMenuRef}>
-              <button
-                type="button"
-                onClick={() => setShowNotifications(!showNotifications)}
-                className={`h-8 rounded-xl bg-white border border-sky-300/80 text-slate-700 hover:text-sky-800 hover:bg-sky-100/80 dark:bg-slate-900/80 dark:border-slate-800 dark:text-slate-300 dark:hover:text-white flex items-center justify-center transition relative cursor-pointer active:scale-95 shadow-2xs ${
-                  notifications.length > 0 ? 'px-2.5 gap-1.5' : 'w-8'
- }`}
-                title="الإشعارات والتنبيهات المباشرة"
-              >
-                <i className={`fa-regular fa-bell text-xs ${notifications.length > 0 ? 'text-sky-600 dark:text-cyan-300' : ''}`}></i>
-                {notifications.length > 0 ? (
-                  <span className="bg-gradient-to-r from-sky-500 to-sky-600 dark:from-cyan-500 dark:to-indigo-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-xs">
-                    {notifications.length > 99 ? '99+' : notifications.length}
-                  </span>
-                ) : (
-                  <span className="absolute top-2 left-2 w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-600"></span>
-                )}
-              </button>
-
-              {showNotifications && (
-                <div className="absolute left-0 top-full mt-2 w-80 sm:w-84 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-800 rounded-2xl shadow-2xl p-3 z-50 text-xs space-y-2 backdrop-blur-xl">
-                  <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2">
-                    <span className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <i className="fa-regular fa-bell text-sky-600 dark:text-indigo-400"></i>
-                      <span>التنبيهات المباشرة ({notifications.length})</span>
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {onTriggerDemoToast && (
-                        <button
-                          type="button"
-                          onClick={onTriggerDemoToast}
-                          className="text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-transparent hover:bg-emerald-100 dark:hover:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/40 px-2 py-0.5 rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
-                          title="تجربة ظهور التنبيه السحابي الفوري"
-                        >
-                          <i className="fa-solid fa-signal text-emerald-600 dark:text-emerald-400"></i>
-                          <span>تجربة التنبيه</span>
-                        </button>
-                      )}
-                      {notifications.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={onClearNotifications}
-                          className="text-rose-600 dark:text-rose-400 hover:underline text-[10px] font-bold cursor-pointer"
-                        >
-                          مسح الكل
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="max-h-80 overflow-y-auto space-y-2 pr-0.5 custom-scrollbar">
-                    {notifications.length === 0 ? (
-                      <div className="py-8 px-3 text-center space-y-2.5">
-                        <div className="w-12 h-12 mx-auto rounded-2xl bg-sky-100 dark:bg-slate-800/60 border border-sky-200 dark:border-transparent flex items-center justify-center text-sky-600 dark:text-slate-400 shadow-inner">
-                          <i className="fa-regular fa-bell-slash text-lg"></i>
-                        </div>
-                        <div className="space-y-1">
-                          <p className="font-bold text-slate-800 dark:text-slate-200 text-xs">لا توجد إشعارات حالياً</p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed max-w-[240px] mx-auto">
-                            ستظهر هنا التنبيهات الفورية تلقائياً لأي نشاط أو تعديل تجريه في المنظومة وبلاغات التيم المباشرة.
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      notifications.map((n) => {
-                        const ticketMatch = n.ticketId || n.title.match(/(INC-\d+)/i)?.[1] || n.desc.match(/(INC-\d+)/i)?.[1];
-                        return (
-                          <div
-                            key={n.id}
-                            onClick={() => {
-                              if (ticketMatch && onSelectTicket) {
-                                onSelectTicket(ticketMatch);
-                                setShowNotifications(false);
- }
- }}
-                            className={`p-2.5 rounded-xl border space-y-1.5 transition-all duration-150 relative ${
-                              ticketMatch
-                                ? 'cursor-pointer hover:border-sky-500 hover:bg-sky-100/80 dark:hover:border-indigo-400 dark:hover:bg-slate-800/80 hover:shadow-xs group'
-                                : ''
- } ${
-                              n.type === 'danger'
-                                ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60'
-                                : n.type === 'warning'
-                                ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60'
-                                : n.type === 'success'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
-                                : 'bg-sky-100/55 dark:bg-slate-800/50 border-sky-200 dark:border-slate-700/60'
- }`}
-                          >
-                            <div className="flex justify-between items-start gap-2">
-                              <span
-                                className={`font-bold flex items-center gap-1.5 text-xs leading-snug ${
-                                  n.type === 'danger'
-                                    ? 'text-rose-700 dark:text-rose-400'
-                                    : n.type === 'warning'
-                                    ? 'text-amber-700 dark:text-amber-400'
-                                    : n.type === 'success'
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-sky-800 dark:text-indigo-400'
- }`}
-                              >
-                                {ticketMatch && (
-                                  <span className="w-2 h-2 rounded-full bg-sky-600 dark:bg-indigo-500 inline-block shrink-0"></span>
-                                )}
-                                <span>{n.title}</span>
-                              </span>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent px-1.5 py-0.5 rounded">{n.time}</span>
-                                {onClearSingleNotification && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onClearSingleNotification(n.id);
- }}
-                                    className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-md transition cursor-pointer"
-                                    title="مسح هذا التنبيه"
-                                  >
-                                    <i className="fa-solid fa-xmark text-xs"></i>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                            <p className="text-slate-600 dark:text-slate-300 text-[11px] leading-relaxed">
-                              {n.desc}
-                            </p>
-
-                            {/* Ticket Quick Link Badge */}
-                            {ticketMatch && (
-                              <div className="pt-1.5 mt-1 border-t border-sky-200 dark:border-slate-700/60 flex items-center justify-between text-[10px]">
-                                <span className="font-mono font-bold bg-sky-100 dark:bg-indigo-950/80 text-sky-800 dark:text-indigo-300 px-1.5 py-0.5 rounded border border-sky-300 dark:border-indigo-800">
-                                  {ticketMatch}
-                                </span>
-                                <span className="text-sky-700 dark:text-indigo-400 font-bold group-hover:underline flex items-center gap-1">
-                                  <span>انقر لفتح التذكرة مباشرة</span>
-                                  <i className="fa-solid fa-arrow-left text-[10px]"></i>
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        );
- })
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Profile Card */}
+            {/* Profile Card & User Switcher */}
             <div className={`relative ${showUserDropdown ? 'z-50' : 'z-20'}`} ref={userMenuRef}>
               <button
                 type="button"
                 onClick={() => setShowUserDropdown(!showUserDropdown)}
-                className="flex items-center gap-1.5 bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#0A4A72]/88 dark:border-[#38BDF8]/36 dark:hover:border-[#67E8F9]/68 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95"
+                className="flex items-center gap-1.5 bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#0A4A72]/88 dark:border-[#38BDF8]/36 dark:hover:border-[#67E8F9]/68 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95 whitespace-nowrap"
                 title={language === 'en' ? 'Switch user or log out' : 'تبديل المستخدم أو تسجيل الخروج'}
               >
                 <UserAvatar
@@ -1030,7 +550,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="w-6 h-6 rounded-lg bg-gradient-to-tr from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:via-[#0866FF] dark:to-[#8B24FF] text-white font-extrabold text-[11px] flex items-center justify-center shrink-0"
                 />
                 <div className="hidden sm:flex flex-col text-right pl-0.5">
-                  <span className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate max-w-[85px]">{currentUser.name || 'أحمد العتيبي'}</span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate max-w-[110px]">{currentUser.name || 'أحمد العتيبي'}</span>
                   <span className="text-[8px] text-sky-700 dark:text-[#38DFF2] font-bold leading-tight uppercase">{currentUser.role || 'Admin'}</span>
                 </div>
                 <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 px-0.5 transition-transform duration-150 ${showUserDropdown ? 'rotate-180 text-sky-600 dark:text-[#00B4C7]' : ''}`}></i>

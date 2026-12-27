@@ -22,7 +22,14 @@ import { MyDailyTasksView, getLocalDateKey, parseLocalDateTime, toLocalDateTimeI
 import { TaskReminderAlarmModal } from './components/TaskReminderAlarmModal';
 import { ToastHost } from './components/ToastHost';
 import { showToast } from './utils/toast';
-import { installAuthFetchInterceptor, getSessionToken, clearSessionToken, authFetch } from './utils/authSession';
+import {
+  installAuthFetchInterceptor,
+  getSessionToken,
+  clearSessionToken,
+  authFetch,
+  isRateLimitPaused,
+  recordRateLimitHit,
+} from './utils/authSession';
 import { getDefaultPasswordForRole, hashPassword, isHashedPassword } from './utils/password';
 import { AdminAnalyticsDashboard } from './components/AdminAnalyticsDashboard';
 import { CloudSyncImportModal } from './components/CloudSyncImportModal';
@@ -922,9 +929,13 @@ export default function App() {
 
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id) return;
+    if (isRateLimitPaused()) {
+      prefsLoadedForUserRef.current = currentUser.id;
+      return;
+    }
     let active = true;
     prefsLoadedForUserRef.current = null;
-    fetch(`/api/user-preferences/${encodeURIComponent(currentUser.id)}`)
+    authFetch(`/api/user-preferences/${encodeURIComponent(currentUser.id)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active) return;
@@ -973,9 +984,10 @@ export default function App() {
     if (!isAuthenticated || !currentUser?.id) return;
     if (prefsLoadedForUserRef.current !== currentUser.id) return;
     if (prefsApplyingRef.current) return;
-    if (!getSessionToken()) return;
+    if (!getSessionToken() || isRateLimitPaused()) return;
 
     const timer = window.setTimeout(() => {
+      if (isRateLimitPaused()) return;
       authFetch(`/api/user-preferences/${encodeURIComponent(currentUser.id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1617,6 +1629,34 @@ export default function App() {
   const detailIssueRef = useRef(detailIssue);
   detailIssueRef.current = detailIssue;
   const isApplyingServerStateRef = useRef(false);
+  const suppressAutoSyncUntilRef = useRef<number>(0);
+  const lastSyncedStateFingerprintRef = useRef<string>('');
+  const lastSupabaseSyncedFingerprintRef = useRef<string>('');
+  const pendingAutoSaveTimersRef = useRef<{ server?: ReturnType<typeof setTimeout>; supabase?: ReturnType<typeof setTimeout> }>({});
+  const healthCheckPromiseRef = useRef<{ ts: number; promise: Promise<any> } | null>(null);
+  const hasMountedSupabaseConfigRef = useRef(false);
+
+  const getCachedServerHealth = useCallback(async () => {
+    const now = Date.now();
+    if (healthCheckPromiseRef.current && now - healthCheckPromiseRef.current.ts < 20_000) {
+      return healthCheckPromiseRef.current.promise;
+    }
+    if (isRateLimitPaused()) return null;
+    const promise = authFetch('/api/health')
+      .then((res) => (res && res.ok ? res.json().catch(() => null) : null))
+      .catch(() => null);
+    healthCheckPromiseRef.current = { ts: now, promise };
+    return promise;
+  }, []);
+
+  const computeSyncFingerprint = (payload: Record<string, any>): string => {
+    try {
+      const { senderId: _s, actor: _a, skipBroadcast: _b, ...rest } = payload;
+      return JSON.stringify(rest);
+    } catch {
+      return String(Date.now());
+    }
+  };
 
   const buildFullSyncPayload = (overrides: Record<string, any> = {}) => {
     const uid = currentUserRef.current?.id;
@@ -1651,11 +1691,30 @@ export default function App() {
   };
 
   const syncFullStateToServer = async (overrides: Record<string, any> = {}) => {
+    const hasExplicitOverrides = Object.keys(overrides).length > 0;
+    if (hasExplicitOverrides && pendingAutoSaveTimersRef.current.server) {
+      clearTimeout(pendingAutoSaveTimersRef.current.server);
+      pendingAutoSaveTimersRef.current.server = undefined;
+    }
+
+    const payload = buildFullSyncPayload(overrides);
+    const fingerprint = computeSyncFingerprint(payload);
+    if (!hasExplicitOverrides && fingerprint === lastSyncedStateFingerprintRef.current) {
+      try {
+        localStorage.removeItem(STORAGE_KEY + '_PENDING_SYNC');
+      } catch {}
+      return;
+    }
+
     try {
       localStorage.setItem(STORAGE_KEY + '_PENDING_SYNC', '1');
     } catch {}
+
+    if (isRateLimitPaused()) {
+      return;
+    }
+
     try {
-      const payload = buildFullSyncPayload(overrides);
       const res = await authFetch('/api/sync-all', {
         method: 'POST',
         keepalive: true,
@@ -1663,6 +1722,7 @@ export default function App() {
         body: JSON.stringify(payload),
       });
       if (res.ok) {
+        lastSyncedStateFingerprintRef.current = fingerprint;
         try {
           localStorage.removeItem(STORAGE_KEY + '_PENDING_SYNC');
         } catch {}
@@ -1906,17 +1966,19 @@ export default function App() {
       }
 
       if (serverState.supabaseConfig && serverState.supabaseConfig.url) {
-        const oldUrl = supabaseConfigRef.current?.url;
-        const oldKey = supabaseConfigRef.current?.key;
-        const sameTarget = serverState.supabaseConfig.url === oldUrl && serverState.supabaseConfig.key === oldKey;
+        const oldUrl = (supabaseConfigRef.current?.url || '').trim().replace(/\/+$/, '');
+        const oldKey = (supabaseConfigRef.current?.key || '').trim();
+        const incomingUrl = String(serverState.supabaseConfig.url || '').trim().replace(/\/+$/, '');
+        const incomingKey = String(serverState.supabaseConfig.key || '').trim();
+        const sameTarget = incomingUrl === oldUrl && incomingKey === oldKey;
         const nextSupabaseConfig = sameTarget && supabaseConfigRef.current?.connected
-          ? { ...serverState.supabaseConfig, connected: true }
-          : serverState.supabaseConfig;
+          ? { ...serverState.supabaseConfig, url: incomingUrl, key: incomingKey, connected: true }
+          : { ...serverState.supabaseConfig, url: incomingUrl, key: incomingKey };
         setSupabaseConfig(nextSupabaseConfig);
         try {
           localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(nextSupabaseConfig));
         } catch {}
-        if (!sameTarget) {
+        if (!sameTarget && oldUrl && incomingUrl) {
           setTimeout(() => {
             window.location.reload();
           }, 500);
@@ -1925,10 +1987,19 @@ export default function App() {
 
       hasAppliedInitialServerStateRef.current = true;
       isHydratedRef.current = true;
+      suppressAutoSyncUntilRef.current = Date.now() + 2000;
+      if (!preserveLocalPending) {
+        const fp = computeSyncFingerprint(buildFullSyncPayload());
+        lastSyncedStateFingerprintRef.current = fp;
+        lastSupabaseSyncedFingerprintRef.current = fp;
+        try {
+          localStorage.removeItem(STORAGE_KEY + '_PENDING_SYNC');
+        } catch {}
+      }
     } finally {
       setTimeout(() => {
         isApplyingServerStateRef.current = false;
-      }, 0);
+      }, 250);
     }
   };
 
@@ -2007,29 +2078,58 @@ export default function App() {
   // Continuous Local Server + Supabase Auto-Save
   // Guarantees every change across tickets, users, settings, CAB, issue-mgmt & presentations persists on disk before page close
   useEffect(() => {
-    if (!isHydratedRef.current || isApplyingServerStateRef.current || !isAuthenticatedRef.current) return;
+    if (
+      !isHydratedRef.current ||
+      isApplyingServerStateRef.current ||
+      !isAuthenticatedRef.current ||
+      Date.now() < suppressAutoSyncUntilRef.current
+    ) {
+      return;
+    }
+
+    const currentFp = computeSyncFingerprint(buildFullSyncPayload());
+    if (
+      currentFp === lastSyncedStateFingerprintRef.current &&
+      currentFp === lastSupabaseSyncedFingerprintRef.current
+    ) {
+      return;
+    }
 
     try {
       localStorage.setItem(STORAGE_KEY + '_PENDING_SYNC', '1');
     } catch {}
 
     const serverTimer = setTimeout(() => {
+      pendingAutoSaveTimersRef.current.server = undefined;
       syncFullStateToServer();
-    }, 300);
+    }, 1200);
+    pendingAutoSaveTimersRef.current.server = serverTimer;
 
     const supabaseTimer = setTimeout(async () => {
+      pendingAutoSaveTimersRef.current.supabase = undefined;
       try {
-        if (supabaseRef.current && isSupabaseUrlReachable(supabaseConfigRef.current?.url)) {
-          await handleSyncSupabaseNow(true);
+        if (
+          !isRateLimitPaused() &&
+          supabaseRef.current &&
+          isSupabaseUrlReachable(supabaseConfigRef.current?.url)
+        ) {
+          const fpNow = computeSyncFingerprint(buildFullSyncPayload());
+          if (fpNow !== lastSupabaseSyncedFingerprintRef.current) {
+            await handleSyncSupabaseNow(true);
+            lastSupabaseSyncedFingerprintRef.current = fpNow;
+          }
         }
       } catch (err) {
         handleSupabaseFailure(err);
       }
-    }, 500);
+    }, 2500);
+    pendingAutoSaveTimersRef.current.supabase = supabaseTimer;
 
     return () => {
       clearTimeout(serverTimer);
       clearTimeout(supabaseTimer);
+      pendingAutoSaveTimersRef.current.server = undefined;
+      pendingAutoSaveTimersRef.current.supabase = undefined;
     };
   }, [
     issues,
@@ -2039,7 +2139,6 @@ export default function App() {
     cannedResponses,
     generalSettings,
     soundSettings,
-    auditLogs,
     externalVendors,
     slaSettings,
     cabActivities,
@@ -2053,7 +2152,7 @@ export default function App() {
   // Flush any unconfirmed local state immediately via sendBeacon when tab/browser closes or hides
   useEffect(() => {
     const flushOnUnload = () => {
-      if (!isHydratedRef.current || !isAuthenticatedRef.current) return;
+      if (!isHydratedRef.current || !isAuthenticatedRef.current || isRateLimitPaused()) return;
       try {
         if (localStorage.getItem(STORAGE_KEY + '_PENDING_SYNC') === '1') {
           const unloadPayload = { ...buildFullSyncPayload(), skipBroadcast: true };
@@ -2083,27 +2182,31 @@ export default function App() {
     };
   }, []);
 
-  // Initialize Supabase and pull data on load (after verifying reachability via server health)
+  // Initialize Supabase channel once health is verified; only re-pull when credentials change after mount
   useEffect(() => {
+    const isInitialMount = !hasMountedSupabaseConfigRef.current;
+    hasMountedSupabaseConfigRef.current = true;
+
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch('/api/health').catch(() => null);
-        if (res && res.ok) {
-          const health = await res.json().catch(() => null);
-          if (health && health.supabaseReachable === false && (!health.supabaseUrl || health.supabaseUrl === supabaseConfigRef.current?.url)) {
+        const health = await getCachedServerHealth();
+        if (health) {
+          if (health.supabaseReachable === false && (!health.supabaseUrl || health.supabaseUrl === supabaseConfigRef.current?.url)) {
             markSupabaseUrlUnreachable(supabaseConfigRef.current?.url);
             setSupabaseConfig((prev) => (prev.connected ? { ...prev, connected: false } : prev));
             return;
           }
-          if (health?.supabaseReachable) {
+          if (health.supabaseReachable) {
             realtimeHub.initSupabaseChannel();
           }
         }
       } catch {}
-      handlePullSupabaseNow(true);
-    }, 400);
+      if (!isInitialMount) {
+        handlePullSupabaseNow(true);
+      }
+    }, isInitialMount ? 600 : 250);
     return () => clearTimeout(timer);
-  }, [supabaseConfig.url, supabaseConfig.key]);
+  }, [supabaseConfig.url, supabaseConfig.key, getCachedServerHealth]);
 
   const mapSingleRowToUser = (row: any): AppUser => {
     return {
@@ -2411,14 +2514,11 @@ export default function App() {
 
     const startRealtimeSubscription = async () => {
       try {
-        const healthRes = await fetch('/api/health').catch(() => null);
+        const health = await getCachedServerHealth();
         if (cancelled) return;
-        if (healthRes && healthRes.ok) {
-          const health = await healthRes.json().catch(() => null);
-          if (health && health.supabaseReachable === false) {
-            markSupabaseUrlUnreachable(supabaseConfig.url);
-            return;
-          }
+        if (health && health.supabaseReachable === false) {
+          markSupabaseUrlUnreachable(supabaseConfig.url);
+          return;
         }
       } catch {}
 
@@ -2793,6 +2893,10 @@ export default function App() {
       } catch (err) {
         console.warn('[Cloud] Immediate state fetch error:', err);
       } finally {
+        suppressAutoSyncUntilRef.current = Date.now() + 2000;
+        const fp = computeSyncFingerprint(buildFullSyncPayload());
+        lastSyncedStateFingerprintRef.current = fp;
+        lastSupabaseSyncedFingerprintRef.current = fp;
         isHydratedRef.current = true;
       }
     };
@@ -3440,13 +3544,16 @@ export default function App() {
 
         onSupabaseConfigUpdated: (newConfig: any) => {
           if (newConfig && newConfig.url) {
-            const oldUrl = supabaseConfig.url;
-            const oldKey = supabaseConfig.key;
-            setSupabaseConfig(newConfig);
+            const oldUrl = (supabaseConfigRef.current?.url || '').trim().replace(/\/+$/, '');
+            const oldKey = (supabaseConfigRef.current?.key || '').trim();
+            const incomingUrl = String(newConfig.url || '').trim().replace(/\/+$/, '');
+            const incomingKey = String(newConfig.key || '').trim();
+            const normalizedCfg = { ...newConfig, url: incomingUrl, key: incomingKey };
+            setSupabaseConfig(normalizedCfg);
             try {
-              localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(newConfig));
+              localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(normalizedCfg));
             } catch {}
-            if (newConfig.url !== oldUrl || newConfig.key !== oldKey) {
+            if ((incomingUrl !== oldUrl || incomingKey !== oldKey) && oldUrl && incomingUrl) {
               setTimeout(() => {
                 window.location.reload();
               }, 500);
@@ -3468,14 +3575,22 @@ export default function App() {
       isAuthenticated ? currentUser : null
     );
 
-    // 3. Degraded-WebSocket HTTP fallback poller for team cloud alerts (active only when WS is not open)
+    // 3. Degraded-WebSocket HTTP fallback poller for team cloud alerts (active only when authenticated, visible & WS is closed)
     const alertFallbackPoller = setInterval(async () => {
-      if (realtimeSync.isSocketOpen() || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      if (
+        !isAuthenticatedRef.current ||
+        realtimeSync.isSocketOpen() ||
+        isRateLimitPaused() ||
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        return;
+      }
       try {
-        const res = await fetch('/api/notifications');
+        const res = await authFetch('/api/notifications');
         if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data.notifications)) {
+        const data = await res.json().catch(() => null);
+        if (data && Array.isArray(data.notifications)) {
           const now = Date.now();
           data.notifications.forEach((n: any) => {
             if (
@@ -3490,7 +3605,7 @@ export default function App() {
           });
         }
       } catch {}
-    }, 6000);
+    }, 25000);
 
     return () => {
       clearInterval(alertFallbackPoller);
@@ -3499,11 +3614,17 @@ export default function App() {
     };
   }, []);
 
-  // Real-Time Intelligent Poller Fallback (every 4 seconds)
-  // Guarantees all team members receive new tickets and updates without needing page refresh
+  // Real-Time Intelligent Poller Fallback (every 20 seconds when authenticated & visible)
   useEffect(() => {
     const poller = setInterval(async () => {
-      if (!isSupabaseSyncActive()) return;
+      if (
+        !isAuthenticatedRef.current ||
+        !isSupabaseSyncActive() ||
+        isRateLimitPaused() ||
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+      ) {
+        return;
+      }
       try {
         const client = supabaseRef.current || supabase;
         if (!client) return;
@@ -3514,6 +3635,10 @@ export default function App() {
           .limit(20);
 
         if (error) {
+          if (String((error as any)?.status) === '429' || /rate\s*exceeded|too\s*many/i.test(error.message || '')) {
+            recordRateLimitHit();
+            return;
+          }
           handleSupabaseFailure(error);
           return;
         }
@@ -3556,7 +3681,7 @@ export default function App() {
           });
         }
       } catch {}
-    }, 4000);
+    }, 20000);
 
     return () => clearInterval(poller);
   }, []);
@@ -4198,7 +4323,6 @@ export default function App() {
 
       // Immediately save/upsert to Supabase Table Editor!
       upsertSingleIssueToSupabase(updatedIssue);
-      setTimeout(() => handleSyncSupabaseNow(true), 200);
 
       addAuditLog('تعديل تذكرة', `تم تحديث بيانات التذكرة ${editingIssue.id}`);
       addNotification(
@@ -6067,7 +6191,13 @@ export default function App() {
         message: `${pulledIssues} تذكرة • ${pulledUsers} مستخدم • ${pulledCab} CAB • ${pulledCrisis} أزمة`,
       });
 
-      addAuditLog('استيراد سحابي شامل', `تم استيراد ${pulledIssues} تذكرة و ${pulledUsers} مستخدم و ${pulledCab} نشاط CAB و ${pulledCrisis} سجل أزمة من Supabase`);
+      if (!isSilent) {
+        addAuditLog('استيراد سحابي شامل', `تم استيراد ${pulledIssues} تذكرة و ${pulledUsers} مستخدم و ${pulledCab} نشاط CAB و ${pulledCrisis} سجل أزمة من Supabase`);
+      }
+      suppressAutoSyncUntilRef.current = Date.now() + 2000;
+      const fp = computeSyncFingerprint(buildFullSyncPayload());
+      lastSupabaseSyncedFingerprintRef.current = fp;
+      lastSyncedStateFingerprintRef.current = fp;
     } catch (e: any) {
       recordCloudSyncEvent({
         target: 'Supabase',
@@ -6866,6 +6996,9 @@ export default function App() {
         <Sidebar
           currentTab={currentTab}
           setCurrentTab={setCurrentTab}
+          onGoBack={handleGoBack}
+          canGoBack={canGoBack}
+          previousTab={previousTab}
           currentUser={currentUser}
           users={users}
           onSwitchUser={handleSwitchUser}
@@ -6886,6 +7019,13 @@ export default function App() {
             setEditingIssue(null);
             setShowIssueModal(true);
           }}
+          onSyncSupabaseNow={handleSyncSupabaseNow}
+          onOpenCloudImportModal={() => setIsGlobalCloudImportModalOpen(true)}
+          notifications={notifications}
+          onClearNotifications={() => handleClearAllNotifications(true)}
+          onClearSingleNotification={(id) => handleClearSingleNotification(id, true)}
+          onSelectTicket={handleSelectTicketById}
+          onTriggerDemoToast={handleTriggerDemoToast}
           theme={theme}
           onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
           realtimeStatus={realtimeStatus}
@@ -6893,6 +7033,7 @@ export default function App() {
           totalConnections={totalConnections}
           generalSettings={generalSettings}
           appSkin={appSkin}
+          onToggleSkin={setAppSkin}
         />
 
         {/* Workspace Canvas (Fluid responsive container with right margin for the sidebar) */}

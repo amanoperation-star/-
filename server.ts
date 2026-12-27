@@ -848,7 +848,7 @@ async function pushSystemStoreToSupabase(keyName: string, data: any) {
 let lastSupabaseSync = 0;
 async function syncWithSupabase(force = false) {
   const now = Date.now();
-  if (!force && now - lastSupabaseSync < 3000) {
+  if (!force && now - lastSupabaseSync < 15000) {
     return;
   }
   const creds = getSupabaseCredentials();
@@ -1183,6 +1183,7 @@ syncWithSupabase(true).catch(() => {});
 
 // Express app setup
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '20mb' }));
 app.use(express.text({ type: 'text/plain', limit: '20mb' }));
 app.use((err: any, _req: any, res: any, next: any) => {
@@ -1360,7 +1361,7 @@ app.get('/api/health', (_req, res) => {
 // API: Get complete state
 app.get('/api/state', async (req, res) => {
   try {
-    await syncWithSupabase(req.query.fresh === '1' || !state.issues || state.issues.length === 0);
+    await syncWithSupabase(req.query.fresh === '1' || (!state.isSeeded && (!state.issues || state.issues.length === 0)));
   } catch {}
   res.json({
     status: 'ok',
@@ -1887,7 +1888,7 @@ app.post('/api/system/reset-production', requireAdmin, async (req, res) => {
 
   broadcast({
     type: 'state:synced',
-    state,
+    state: sanitizeStateForClient(state),
     actor: actor || 'مدير النظام',
   });
 
@@ -2340,7 +2341,7 @@ Do not invent people or dates not present in the image.`;
     };
 
     const callGeminiWithRetry = async () => {
-      const delays = [0, 800, 1800];
+      const delays = [0, 1500, 3500];
       let lastErr: any = null;
       for (let attempt = 0; attempt < delays.length; attempt++) {
         if (delays[attempt] > 0) {
@@ -2372,7 +2373,8 @@ Do not invent people or dates not present in the image.`;
         } catch (err: any) {
           lastErr = err;
           const status = err?.status || err?.code;
-          if (status && Number(status) < 500 && Number(status) !== 429) {
+          const isRateErr = Number(status) === 429 || /rate\s*exceeded|resource_exhausted|too\s*many\s*requests/i.test(String(err?.message || ''));
+          if (status && Number(status) < 500 && !isRateErr) {
             throw err;
           }
         }
@@ -2426,9 +2428,13 @@ Do not invent people or dates not present in the image.`;
     res.json({ status: 'ok', activities: normalized });
   } catch (err: any) {
     console.error('[CAB-Image-Extract] Error:', err?.message || err);
-    const statusCode = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+    const rawMsg = String(err?.message || '');
+    const isRateLimit = Number(err?.status) === 429 || /rate\s*exceeded|resource_exhausted|too\s*many\s*requests/i.test(rawMsg);
+    const statusCode = isRateLimit ? 429 : (Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500);
     res.status(statusCode).json({
-      error: err?.message || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات الـ CAB.',
+      error: isRateLimit
+        ? 'تم تجاوز حد الطلبات المؤقت لخدمة الذكاء الاصطناعي، يرجى الانتظار قليلاً والمحاولة مجدداً.'
+        : (rawMsg || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات الـ CAB.'),
     });
   }
 });
@@ -2506,7 +2512,7 @@ Extraction rules:
     };
 
     const callGeminiWithRetry = async () => {
-      const delays = [0, 800, 1800];
+      const delays = [0, 1500, 3500];
       let lastErr: any = null;
       for (let attempt = 0; attempt < delays.length; attempt++) {
         if (delays[attempt] > 0) {
@@ -2538,7 +2544,8 @@ Extraction rules:
         } catch (err: any) {
           lastErr = err;
           const status = err?.status || err?.code;
-          if (status && Number(status) < 500 && Number(status) !== 429) {
+          const isRateErr = Number(status) === 429 || /rate\s*exceeded|resource_exhausted|too\s*many\s*requests/i.test(String(err?.message || ''));
+          if (status && Number(status) < 500 && !isRateErr) {
             throw err;
           }
         }
@@ -2576,9 +2583,13 @@ Extraction rules:
     res.json({ status: 'ok', incidents: normalized });
   } catch (err: any) {
     console.error('[Crisis-Image-Extract] Error:', err?.message || err);
-    const statusCode = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+    const rawMsg = String(err?.message || '');
+    const isRateLimit = Number(err?.status) === 429 || /rate\s*exceeded|resource_exhausted|too\s*many\s*requests/i.test(rawMsg);
+    const statusCode = isRateLimit ? 429 : (Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500);
     res.status(statusCode).json({
-      error: err?.message || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات الأزمة.',
+      error: isRateLimit
+        ? 'تم تجاوز حد الطلبات المؤقت لخدمة الذكاء الاصطناعي، يرجى الانتظار قليلاً والمحاولة مجدداً.'
+        : (rawMsg || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات الأزمة.'),
     });
   }
 });
@@ -2678,7 +2689,7 @@ Extraction rules:
     };
 
     const callGeminiWithRetry = async () => {
-      const delays = [0, 800, 1800];
+      const delays = [0, 1500, 3500];
       let lastErr: any = null;
       for (let attempt = 0; attempt < delays.length; attempt++) {
         if (delays[attempt] > 0) {
@@ -2710,7 +2721,8 @@ Extraction rules:
         } catch (err: any) {
           lastErr = err;
           const status = err?.status || err?.code;
-          if (status && Number(status) < 500 && Number(status) !== 429) {
+          const isRateErr = Number(status) === 429 || /rate\s*exceeded|resource_exhausted|too\s*many\s*requests/i.test(String(err?.message || ''));
+          if (status && Number(status) < 500 && !isRateErr) {
             throw err;
           }
         }
@@ -2763,9 +2775,13 @@ Extraction rules:
     res.json({ status: 'ok', tickets: normalized });
   } catch (err: any) {
     console.error('[Epayment-Jira-Image-Extract] Error:', err?.message || err);
-    const statusCode = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+    const rawMsg = String(err?.message || '');
+    const isRateLimit = Number(err?.status) === 429 || /rate\s*exceeded|resource_exhausted|too\s*many\s*requests/i.test(rawMsg);
+    const statusCode = isRateLimit ? 429 : (Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500);
     res.status(statusCode).json({
-      error: err?.message || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات تذاكر Jira.',
+      error: isRateLimit
+        ? 'تم تجاوز حد الطلبات المؤقت لخدمة الذكاء الاصطناعي، يرجى الانتظار قليلاً والمحاولة مجدداً.'
+        : (rawMsg || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات تذاكر Jira.'),
     });
   }
 });
@@ -3398,7 +3414,7 @@ wss.on('connection', (ws, request) => {
   ws.send(
     JSON.stringify({
       type: 'init',
-      state,
+      state: sanitizeStateForClient(state),
       activeUsers: getActiveUsersList(),
       totalConnections: connectedClients.size,
       collisions: getCollisionsMap(),
@@ -3676,7 +3692,7 @@ wss.on('connection', (ws, request) => {
           });
           broadcast({
             type: 'state:synced',
-            state,
+            state: sanitizeStateForClient(state),
             actor: actor || clientInfo.name || 'مدير النظام',
           });
           break;
@@ -3720,7 +3736,7 @@ wss.on('connection', (ws, request) => {
           ws.send(
             JSON.stringify({
               type: 'state:synced',
-              state,
+              state: sanitizeStateForClient(state),
               activeUsers: getActiveUsersList(),
               totalConnections: connectedClients.size,
               collisions: getCollisionsMap(),

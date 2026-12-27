@@ -24,7 +24,11 @@ import {
 import { AppUser, GeneralSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { verifyPassword, getDefaultPasswordForRole } from '../utils/password';
-import { setSessionToken } from '../utils/authSession';
+import {
+  setSessionToken,
+  recordRateLimitHit,
+  isRateLimitResponse,
+} from '../utils/authSession';
 import {
   supabase,
   isSupabaseUrlReachable,
@@ -280,6 +284,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         }),
       });
 
+      if (response.status === 429) {
+        recordRateLimitHit(response.headers.get('Retry-After'));
+        setNotice({
+          type: 'connection',
+          text: isEn
+            ? 'Too many requests in a short time. Please wait a few seconds and try again.'
+            : 'تم إرسال عدة طلبات متتالية، يرجى الانتظار قليلاً ثم المحاولة مجدداً.',
+        });
+        setIsLoading(false);
+        return;
+      }
+
       if (response.status >= 500) {
         setNotice({
           type: 'connection',
@@ -469,6 +485,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setIsMsLoading(true);
     try {
       const res = await fetch('/api/auth/microsoft/status');
+      if (isRateLimitResponse(res)) {
+        recordRateLimitHit(res.headers.get('Retry-After'));
+        setNotice({
+          type: 'connection',
+          text: isEn
+            ? 'Too many requests in a short time. Please wait a few seconds and try again.'
+            : 'تم إرسال عدة طلبات متتالية، يرجى الانتظار قليلاً ثم المحاولة مجدداً.',
+        });
+        return;
+      }
       if (!res.ok) {
         throw new Error('Status check failed');
       }
@@ -534,6 +560,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: clean }),
       });
+
+      if (isRateLimitResponse(res)) {
+        recordRateLimitHit(res.headers.get('Retry-After'));
+        const errData = await res.json().catch(() => null);
+        setForgotFeedback({
+          type: 'error',
+          text:
+            errData?.error ||
+            (isEn
+              ? 'Too many requests in a short time. Please wait a few seconds and try again.'
+              : 'تم إرسال عدة طلبات متتالية، يرجى الانتظار قليلاً ثم المحاولة مجدداً.'),
+        });
+        return;
+      }
 
       if (!res.ok) {
         throw new Error('Failed');

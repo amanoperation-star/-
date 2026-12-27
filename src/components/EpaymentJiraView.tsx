@@ -55,7 +55,7 @@ import {
 } from '../utils/epaymentJira';
 import { useLanguage } from '../context/LanguageContext';
 import { ConfirmActionModal } from './ConfirmActionModal';
-import { authFetch } from '../utils/authSession';
+import { authFetch, isRateLimitResponse, recordRateLimitHit } from '../utils/authSession';
 
 interface EpaymentJiraViewProps {
   tickets: EpaymentJiraTicket[];
@@ -673,6 +673,7 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
         try {
           let resp: Response | null = null;
           let result: any = null;
+          let rateLimited = false;
           try {
             resp = await authFetch('/api/epayment-jira/extract-from-image', {
               method: 'POST',
@@ -682,9 +683,15 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
                 mimeType: file.type,
               }),
             });
-            const ct = resp.headers.get('content-type') || '';
-            if (ct.includes('application/json')) {
-              result = await resp.json();
+            const rawBody = await resp.text().catch(() => '');
+            try {
+              result = rawBody ? JSON.parse(rawBody) : null;
+            } catch {
+              result = null;
+            }
+            if (isRateLimitResponse(resp, rawBody)) {
+              rateLimited = true;
+              recordRateLimitHit(resp.headers.get('Retry-After'));
             }
           } catch (netErr) {
             console.warn('[EpaymentJira Image API] Network error, falling back to OCR:', netErr);
@@ -704,6 +711,16 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
           }
 
           if (rawList.length === 0) {
+            if (rateLimited) {
+              setImageError(
+                result?.error && !/rate\s*exceeded/i.test(result.error)
+                  ? result.error
+                  : isEn
+                    ? 'Too many requests in a short time. Please wait a few seconds and try again, or paste the text directly.'
+                    : 'تم تجاوز حد الطلبات المؤقت، يرجى الانتظار قليلاً والمحاولة مجدداً أو استخدام تبويب لصق النص.'
+              );
+              return;
+            }
             setImageError(
               result?.error ||
                 (isEn

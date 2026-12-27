@@ -43,6 +43,7 @@ import {
   toDateTimeLocalInput,
 } from '../utils/crisisSeed';
 import { useLanguage } from '../context/LanguageContext';
+import { authFetch, isRateLimitResponse, recordRateLimitHit } from '../utils/authSession';
 
 interface CrisisManagementViewProps {
   incidents: CrisisIncident[];
@@ -331,13 +332,14 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
         let resp: Response | null = null;
         let rawBody = '';
         let result: any = {};
+        let rateLimited = false;
 
         for (let attempt = 0; attempt < 2; attempt++) {
           if (attempt > 0) {
             await new Promise((r) => setTimeout(r, 900));
           }
           try {
-            resp = await fetch('/api/crisis/extract-from-image', {
+            resp = await authFetch('/api/crisis/extract-from-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: payloadBody,
@@ -347,6 +349,11 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
               result = rawBody ? JSON.parse(rawBody) : {};
             } catch {
               result = {};
+            }
+            if (isRateLimitResponse(resp, rawBody)) {
+              rateLimited = true;
+              recordRateLimitHit(resp.headers.get('Retry-After'));
+              break;
             }
             if (resp.ok && Array.isArray(result?.incidents)) break;
             if ([404, 405, 501].includes(resp.status)) break;
@@ -371,6 +378,15 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
         }
 
         if (extractedList.length === 0) {
+          if (rateLimited) {
+            throw new Error(
+              result?.error && !/rate\s*exceeded/i.test(result.error)
+                ? result.error
+                : isEn
+                  ? 'Too many requests in a short time. Please wait a few seconds and try again, or paste the text directly.'
+                  : 'تم تجاوز حد الطلبات المؤقت، يرجى الانتظار قليلاً والمحاولة مجدداً أو تجربة تبويب "من نص منسوخ".'
+            );
+          }
           const statusInfo = resp && !resp.ok ? ` (HTTP ${resp.status})` : '';
           throw new Error(
             result?.error ||

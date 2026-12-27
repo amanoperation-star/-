@@ -42,11 +42,50 @@ export const withAuthHeaders = (headersInit?: HeadersInit): Headers => {
   return headers;
 };
 
-export const authFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-  const token = inMemoryToken;
-  if (!token) {
-    return window.fetch(input, init);
+// Shared HTTP 429 / "Rate exceeded." exponential backoff coordinator
+let rateLimitUntilMs = 0;
+let consecutiveRateLimits = 0;
+
+export const isRateLimitPaused = (): boolean => Date.now() < rateLimitUntilMs;
+
+export const getRateLimitRemainingMs = (): number => Math.max(0, rateLimitUntilMs - Date.now());
+
+export const recordRateLimitHit = (retryAfterHeader?: string | null): number => {
+  consecutiveRateLimits = Math.min(consecutiveRateLimits + 1, 5);
+  let retryMs = 0;
+  if (retryAfterHeader) {
+    const parsedSec = Number(retryAfterHeader);
+    if (Number.isFinite(parsedSec) && parsedSec > 0) {
+      retryMs = parsedSec * 1000;
+    } else {
+      const parsedDate = Date.parse(retryAfterHeader);
+      if (Number.isFinite(parsedDate)) {
+        retryMs = Math.max(0, parsedDate - Date.now());
+      }
+    }
   }
+  const expBackoffMs = Math.min(15_000 * Math.pow(2, consecutiveRateLimits - 1), 120_000);
+  const waitMs = Math.max(retryMs, expBackoffMs);
+  rateLimitUntilMs = Math.max(rateLimitUntilMs, Date.now() + waitMs);
+  return waitMs;
+};
+
+export const recordRequestSuccess = (): void => {
+  if (Date.now() >= rateLimitUntilMs) {
+    consecutiveRateLimits = 0;
+  }
+};
+
+export const isRateLimitResponse = (res?: Response | null, bodyText?: string): boolean => {
+  if (res && res.status === 429) return true;
+  if (bodyText && /rate\s*exceeded|too\s*many\s*requests|resource_exhausted/i.test(bodyText)) {
+    return true;
+  }
+  return false;
+};
+
+export const authFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const token = inMemoryToken;
 
   let urlStr = '';
   if (typeof input === 'string') {
@@ -63,16 +102,25 @@ export const authFetch = (input: RequestInfo | URL, init?: RequestInit): Promise
       urlStr.startsWith(window.location.origin) &&
       urlStr.includes('/api/'));
 
-  if (!isSameOriginApi) {
-    return window.fetch(input, init);
-  }
+  const performFetch = async (): Promise<Response> => {
+    if (!token || !isSameOriginApi) {
+      return window.fetch(input, init);
+    }
+    const baseHeaders = init?.headers || (input instanceof Request ? input.headers : undefined);
+    const headers = withAuthHeaders(baseHeaders);
+    return window.fetch(input, {
+      ...init,
+      headers,
+    });
+  };
 
-  const baseHeaders = init?.headers || (input instanceof Request ? input.headers : undefined);
-  const headers = withAuthHeaders(baseHeaders);
-  return window.fetch(input, {
-    ...init,
-    headers,
-  });
+  const res = await performFetch();
+  if (res.status === 429) {
+    recordRateLimitHit(res.headers.get('Retry-After'));
+  } else if (res.ok) {
+    recordRequestSuccess();
+  }
+  return res;
 };
 
 export const installAuthFetchInterceptor = (): void => {
@@ -80,3 +128,4 @@ export const installAuthFetchInterceptor = (): void => {
   // browser-locked/getter-only window.fetch properties.
   interceptorInstalled = true;
 };
+

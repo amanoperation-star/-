@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { showToast } from '../utils/toast';
-import { authFetch } from '../utils/authSession';
+import { authFetch, isRateLimitPaused } from '../utils/authSession';
 import {
   Calendar,
   Clock,
@@ -106,8 +106,9 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
   const [sendingScheduleId, setSendingScheduleId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isRateLimitPaused()) return;
     let active = true;
-    fetch('/api/scheduled-reports')
+    authFetch('/api/scheduled-reports')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data) return;

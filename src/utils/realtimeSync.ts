@@ -1,5 +1,5 @@
 import { Issue, AppUser, CabBusinessActivity, ExternalVendor, SlaSettings } from '../types';
-import { authFetch } from './authSession';
+import { authFetch, isRateLimitPaused, getRateLimitRemainingMs } from './authSession';
 
 export type SyncConnectionStatus = 'connected' | 'connecting' | 'disconnected' | 'offline';
 
@@ -46,8 +46,9 @@ class RealtimeSyncManager {
   private reconnectTimer: any = null;
   private connectTimer: any = null;
   private heartbeatTimer: any = null;
+  private stableOpenTimer: any = null;
   private reconnectAttempts = 0;
-  private maxReconnectAttempts = 30;
+  private maxReconnectAttempts = 10;
   private messageQueue: string[] = [];
   private isDestroyed = false;
   private lastPongTime = Date.now();
@@ -64,6 +65,9 @@ class RealtimeSyncManager {
     if (typeof window !== 'undefined') {
       window.addEventListener('online', this.handleOnline);
       window.addEventListener('offline', this.handleOffline);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', this.handleVisibilityChange);
+      }
     }
 
     if (this.connectTimer) {
@@ -74,7 +78,7 @@ class RealtimeSyncManager {
       if (!this.isDestroyed) {
         this.connect();
       }
-    }, 60);
+    }, 120);
   }
 
   public isSocketOpen(): boolean {
@@ -109,8 +113,11 @@ class RealtimeSyncManager {
 
   private handleOnline = () => {
     console.log('[RealtimeSync] Network back online');
+    this.reconnectAttempts = 0;
     this.setStatus('connected');
-    this.connect();
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      this.connect();
+    }
   };
 
   private handleOffline = () => {
@@ -119,8 +126,29 @@ class RealtimeSyncManager {
     this.closeSocket();
   };
 
+  private handleVisibilityChange = () => {
+    if (this.isDestroyed || typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (!this.isSocketOpen() && !this.reconnectTimer && !isRateLimitPaused()) {
+      this.reconnectAttempts = Math.min(this.reconnectAttempts, 2);
+      this.connect();
+    }
+  };
+
   private connect() {
     if (this.isDestroyed || typeof window === 'undefined') return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (isRateLimitPaused()) {
+      this.scheduleReconnect();
+      return;
+    }
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       this.setStatus('offline');
@@ -141,7 +169,11 @@ class RealtimeSyncManager {
           return;
         }
         console.log('[RealtimeSync] WebSocket connected successfully to', wsUrl);
-        this.reconnectAttempts = 0;
+        if (this.stableOpenTimer) clearTimeout(this.stableOpenTimer);
+        this.stableOpenTimer = setTimeout(() => {
+          this.reconnectAttempts = 0;
+          this.stableOpenTimer = null;
+        }, 5000);
         this.setStatus('connected');
         this.lastPongTime = Date.now();
 
@@ -453,17 +485,18 @@ class RealtimeSyncManager {
   private startHeartbeat() {
     this.stopHeartbeat();
     this.heartbeatTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (this.socket && this.socket.readyState === WebSocket.OPEN) {
         // Send Ping with client timestamp for latency tracking
         this.lastPingSentTime = Date.now();
         this.send({ type: 'ping', clientTimestamp: this.lastPingSentTime });
-        // Check if pong was missed for more than 40s
-        if (Date.now() - this.lastPongTime > 40000) {
+        // Check if pong was missed for more than 75s
+        if (Date.now() - this.lastPongTime > 75000) {
           console.warn('[RealtimeSync] Ping timeout, reconnecting...');
           this.connect();
         }
       }
-    }, 15000);
+    }, 30000);
   }
 
   private stopHeartbeat() {
@@ -475,8 +508,13 @@ class RealtimeSyncManager {
 
   private scheduleReconnect() {
     if (this.reconnectTimer || this.isDestroyed) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      return;
+    }
     this.reconnectAttempts++;
-    const delay = Math.min(1000 * Math.pow(1.5, Math.min(this.reconnectAttempts, 8)), 12000);
+    const expDelay = Math.min(2000 * Math.pow(2, Math.min(this.reconnectAttempts - 1, 5)), 60000);
+    const delay = Math.max(expDelay, getRateLimitRemainingMs());
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
@@ -488,6 +526,10 @@ class RealtimeSyncManager {
 
   private closeSocket() {
     this.stopHeartbeat();
+    if (this.stableOpenTimer) {
+      clearTimeout(this.stableOpenTimer);
+      this.stableOpenTimer = null;
+    }
     if (this.connectTimer) {
       clearTimeout(this.connectTimer);
       this.connectTimer = null;
@@ -553,7 +595,7 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch('/api/issues', {
+      await authFetch('/api/issues', {
         method: 'POST',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
@@ -574,7 +616,7 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch(`/api/issues/${encodeURIComponent(issue.id)}`, {
+      await authFetch(`/api/issues/${encodeURIComponent(issue.id)}`, {
         method: 'PUT',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
@@ -594,7 +636,7 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch(`/api/issues/${encodeURIComponent(issueId)}/comments`, {
+      await authFetch(`/api/issues/${encodeURIComponent(issueId)}/comments`, {
         method: 'POST',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
@@ -613,7 +655,7 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch(`/api/issues/${encodeURIComponent(issueId)}?actor=${encodeURIComponent(actor || '')}`, {
+      await authFetch(`/api/issues/${encodeURIComponent(issueId)}?actor=${encodeURIComponent(actor || '')}`, {
         method: 'DELETE',
         keepalive: true,
       });
@@ -682,7 +724,7 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch('/api/cab-activities', {
+      await authFetch('/api/cab-activities', {
         method: 'POST',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
@@ -702,7 +744,7 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch(`/api/cab-activities/${encodeURIComponent(activity.id)}`, {
+      await authFetch(`/api/cab-activities/${encodeURIComponent(activity.id)}`, {
         method: 'PUT',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
@@ -721,7 +763,7 @@ class RealtimeSyncManager {
       return;
     }
     try {
-      await fetch(`/api/cab-activities/${encodeURIComponent(activityId)}?author=${encodeURIComponent(author || '')}`, {
+      await authFetch(`/api/cab-activities/${encodeURIComponent(activityId)}?author=${encodeURIComponent(author || '')}`, {
         method: 'DELETE',
         keepalive: true,
       });
@@ -729,12 +771,15 @@ class RealtimeSyncManager {
   }
 
   public async broadcastClearNotifications(actor: string) {
-    this.send({
-      type: 'notifications:clear_all',
-      actor,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'notifications:clear_all',
+        actor,
+      });
+      return;
+    }
     try {
-      await fetch('/api/notifications', {
+      await authFetch('/api/notifications', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ actor }),
@@ -743,13 +788,16 @@ class RealtimeSyncManager {
   }
 
   public async broadcastClearSingleNotification(id: string, actor: string) {
-    this.send({
-      type: 'notification:clear_single',
-      id,
-      actor,
-    });
+    if (this.isSocketOpen()) {
+      this.send({
+        type: 'notification:clear_single',
+        id,
+        actor,
+      });
+      return;
+    }
     try {
-      await fetch(`/api/notifications/${encodeURIComponent(id)}`, {
+      await authFetch(`/api/notifications/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ actor }),
@@ -766,8 +814,9 @@ class RealtimeSyncManager {
       });
       return;
     }
+    if (isRateLimitPaused()) return;
     try {
-      await fetch('/api/notifications', {
+      await authFetch('/api/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notification, actor }),
@@ -806,7 +855,7 @@ class RealtimeSyncManager {
 
     // Fallback to HTTP POST when WebSocket is not open so the alert still persists & reaches all connected team sockets
     try {
-      await fetch('/api/team-alert', {
+      await authFetch('/api/team-alert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ alert: alertPayload, actor }),
@@ -847,12 +896,13 @@ class RealtimeSyncManager {
   }
 
   public async fetchServerState() {
+    if (isRateLimitPaused()) return null;
     try {
-      const res = await fetch('/api/state');
+      const res = await authFetch('/api/state');
       if (res.ok) {
         const fullState = await res.json();
-        if (this.handlers) {
-          this.handlers.onStateSynced(fullState);
+        if (this.handlers && fullState) {
+          this.handlers.onStateSynced(fullState.state || fullState);
         }
         return fullState;
       }
@@ -863,6 +913,7 @@ class RealtimeSyncManager {
   }
 
   public async seedInitialServerData(data: any) {
+    if (isRateLimitPaused()) return;
     try {
       await authFetch('/api/init-seed', {
         method: 'POST',
@@ -879,6 +930,9 @@ class RealtimeSyncManager {
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.handleOnline);
       window.removeEventListener('offline', this.handleOffline);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      }
     }
     this.closeSocket();
   }

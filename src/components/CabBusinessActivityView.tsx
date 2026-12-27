@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import { CabBusinessActivity, AppUser, CabAuditLog, CabDesignStyle } from '../types';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { authFetch, isRateLimitResponse, recordRateLimitHit } from '../utils/authSession';
 
 interface CollisionResult {
   hasCollision: boolean;
@@ -404,19 +405,35 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
           const dataUrl = await readFileAsDataUrl(file);
           if (idx === 0) setImagePreviewUrl(dataUrl);
 
-          const resp = await fetch('/api/cab-activities/extract-from-image', {
+          const resp = await authFetch('/api/cab-activities/extract-from-image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               imageBase64: dataUrl,
               mimeType: file.type || 'image/png',
- }),
- });
+            }),
+          });
 
-          const result = await resp.json().catch(() => ({}));
+          const rawBody = await resp.text().catch(() => '');
+          let result: any = {};
+          try {
+            result = rawBody ? JSON.parse(rawBody) : {};
+          } catch {
+            result = {};
+          }
+
+          if (isRateLimitResponse(resp, rawBody)) {
+            recordRateLimitHit(resp.headers.get('Retry-After'));
+            throw new Error(
+              result?.error && !/rate\s*exceeded/i.test(result.error)
+                ? result.error
+                : 'تم إرسال عدة طلبات متتالية، يرجى الانتظار قليلاً ثم إعادة رفع الصورة.'
+            );
+          }
+
           if (!resp.ok) {
             throw new Error(result?.error || 'تعذر استخراج بيانات الـ CAB من الصورة.');
- }
+          }
 
           const items = Array.isArray(result?.activities) ? result.activities : [];
           const nowIso = new Date().toISOString();
