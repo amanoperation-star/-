@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { 
   User, 
   Clock, 
@@ -182,9 +183,11 @@ export const UserLoginHistoryModal: React.FC<UserLoginHistoryModalProps> = ({
         {/* Modal Header */}
         <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-5 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-600 to-emerald-500 text-white font-black flex items-center justify-center text-base shadow-lg shadow-indigo-600/30 ring-2 ring-indigo-400/30">
-              {user.avatar || user.name.charAt(0)}
-            </div>
+            <UserAvatar
+              avatar={user.avatar}
+              name={user.name}
+              className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-600 to-emerald-500 text-white font-black flex items-center justify-center text-base shadow-lg shadow-indigo-600/30 ring-2 ring-indigo-400/30"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-black text-white">{user.name}</h3>

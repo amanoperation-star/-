@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import supabaseSchemaSql from '../data/supabase_schema.sql?raw';
+import { CloudSyncLogEntry, subscribeCloudSyncLogs, clearCloudSyncLogs } from '../utils/cloudSyncLog';
 import {
   UsersSheetImportModal,
   BulkImportUserPayload,
@@ -60,7 +61,10 @@ import {
   Paperclip,
   BarChart3,
   Edit3,
+  Camera,
 } from 'lucide-react';
+import { UserAvatar, compressAvatarToDataUrl, isAvatarImageUrl } from './UserAvatar';
+import { uploadAttachmentToSupabaseStorage } from '../utils/cloudSyncLog';
 import { AppUser, CategoryRule, SoundSettings, SupabaseConfig, AuditLog, Issue, Priority, GeneralSettings, SystemBackupData, ExternalVendor, CabBusinessActivity, CrisisIncident, PersonalTask, SlaSettings } from '../types';
 import { SyncConnectionStatus, ActiveUserPresence } from '../utils/realtimeSync';
 import { exportTicketsToCSV, exportTicketsToJSON } from '../utils/export';
@@ -76,7 +80,8 @@ import { CloudSyncImportModal } from './CloudSyncImportModal';
 import { TableEditorTab } from './TableEditorTab';
 import { UserLoginHistoryModal } from './UserLoginHistoryModal';
 import { EmployeeLoginHistoryTab } from './EmployeeLoginHistoryTab';
-import { getDefaultPasswordForRole, hashPassword, maskPasswordDisplay } from '../utils/password';
+import { getDefaultPasswordForRole, hashPassword, maskPasswordDisplay, verifyPassword } from '../utils/password';
+import { authFetch } from '../utils/authSession';
 import { showToast } from '../utils/toast';
 
 interface AdminViewProps {
@@ -210,6 +215,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
  }
  }, [initialTab]);
 
+  const [cloudSyncLogs, setCloudSyncLogs] = useState<CloudSyncLogEntry[]>([]);
+  useEffect(() => {
+    return subscribeCloudSyncLogs(setCloudSyncLogs);
+  }, []);
+
   // External Vendors State
   const [showVendorModal, setShowVendorModal] = useState(false);
   const [editingVendor, setEditingVendor] = useState<ExternalVendor | null>(null);
@@ -283,6 +293,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [newUserName, setNewUserName] = useState('');
   const [newUserUsername, setNewUserUsername] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserAvatar, setNewUserAvatar] = useState('');
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [newUserPassword, setNewUserPassword] = useState('123');
   const [showNewUserPassword, setShowNewUserPassword] = useState(false);
   const [newUserRole, setNewUserRole] = useState<'Admin' | 'Supervisor' | 'Agent'>('Agent');
@@ -300,6 +312,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [passwordModalUser, setPasswordModalUser] = useState<AppUser | null>(null);
   const [editPasswordInput, setEditPasswordInput] = useState('');
   const [showEditPassword, setShowEditPassword] = useState(false);
+  const [oldPasswordCheckInput, setOldPasswordCheckInput] = useState('');
+  const [showOldPasswordCheck, setShowOldPasswordCheck] = useState(false);
+  const [isCheckingOldPassword, setIsCheckingOldPassword] = useState(false);
+  const [oldPasswordCheckResult, setOldPasswordCheckResult] = useState<'valid' | 'invalid' | null>(null);
 
   // Edit Full Employee Data Modal
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
@@ -370,12 +386,45 @@ export const AdminView: React.FC<AdminViewProps> = ({
     showToast('تم حفظ إعدادات الصوت والشكل بنجاح!', 'success');
  };
 
+  const handleEmployeeAvatarUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    onResult: (value: string) => void
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('يرجى اختيار ملف صورة صالح (PNG, JPG, WebP)!', 'warning');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('الحد الأقصى لحجم صورة الموظف هو 5 ميجابايت!', 'warning');
+      return;
+    }
+    setIsUploadingAvatar(true);
+    try {
+      const uploaded = await uploadAttachmentToSupabaseStorage(file, 'avatars');
+      if (uploaded?.url) {
+        onResult(uploaded.url);
+        showToast('تم رفع صورة الموظف سحابياً بنجاح', 'success');
+        return;
+      }
+      const compressed = await compressAvatarToDataUrl(file, 256);
+      onResult(compressed);
+      showToast('تم تجهيز صورة الموظف وحفظها محلياً', 'success');
+    } catch {
+      showToast('تعذر معالجة الصورة، يرجى المحاولة مرة أخرى', 'error');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUserName.trim() || !newUserUsername.trim() || !newUserEmail.trim()) {
-      showToast('يرجى ملء جميع بيانات المستخدم!', 'warning');
+    if (!newUserName.trim() || !newUserUsername.trim()) {
+      showToast('يرجى إدخال اسم الموظف واسم المستخدم للدخول!', 'warning');
       return;
- }
+    }
     const rawPassword = newUserPassword.trim() || getDefaultPasswordForRole(newUserRole);
     const hashedPassword = await hashPassword(rawPassword);
     onAddUser({
@@ -384,17 +433,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
       email: newUserEmail.trim(),
       role: newUserRole,
       department: newUserDept,
-      avatar: newUserName.trim().charAt(0),
+      avatar: newUserAvatar.trim() || newUserName.trim().charAt(0),
       permissions: selectedPermissions,
       password: hashedPassword,
- });
+    });
     setNewUserName('');
     setNewUserUsername('');
     setNewUserEmail('');
+    setNewUserAvatar('');
     setNewUserPassword('123');
     setSelectedPermissions(getDefaultPermissionsForRole('Agent'));
     setShowAddUserModal(false);
- };
+  };
 
   const handleSaveUserPermissions = () => {
     if (!permissionModalUser) return;
@@ -403,6 +453,40 @@ export const AdminView: React.FC<AdminViewProps> = ({
  }
     setPermissionModalUser(null);
  };
+
+  const handleVerifyOldPassword = async () => {
+    if (!passwordModalUser || !oldPasswordCheckInput.trim()) {
+      showToast('أدخل كلمة المرور القديمة أولاً للتحقق منها.', 'warning');
+      return;
+    }
+    setIsCheckingOldPassword(true);
+    setOldPasswordCheckResult(null);
+    try {
+      const res = await authFetch('/api/auth/verify-user-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: passwordModalUser.id,
+          candidatePassword: oldPasswordCheckInput.trim(),
+        }),
+      }).catch(() => null);
+
+      if (res && res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setOldPasswordCheckResult(data.valid ? 'valid' : 'invalid');
+        return;
+      }
+
+      const fallbackValid = await verifyPassword(
+        oldPasswordCheckInput.trim(),
+        passwordModalUser.password,
+        passwordModalUser.role
+      );
+      setOldPasswordCheckResult(fallbackValid ? 'valid' : 'invalid');
+    } finally {
+      setIsCheckingOldPassword(false);
+    }
+  };
 
   const handleSaveUserPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -416,6 +500,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
       onUpdateUserPassword(passwordModalUser.id, hashedPassword);
  }
     setPasswordModalUser(null);
+    setOldPasswordCheckInput('');
+    setOldPasswordCheckResult(null);
  };
 
   const handleOpenEditUser = (u: AppUser) => {
@@ -443,10 +529,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const trimmedAvatar = editEmpAvatar.trim() || trimmedName.charAt(0);
     const trimmedPassword = editEmpPassword.trim();
 
-    if (!trimmedName || !trimmedUsername || !trimmedEmail) {
-      setEditEmpError('يرجى تعبئة الاسم الكامل، اسم المستخدم، والبريد الإلكتروني.');
+    if (!trimmedName || !trimmedUsername) {
+      setEditEmpError('يرجى تعبئة الاسم الكامل واسم المستخدم.');
       return;
- }
+    }
 
     const duplicateUsername = users.some(
       (u) => u.id !== editingUser.id && u.username.trim().toLowerCase() === trimmedUsername.toLowerCase()
@@ -454,15 +540,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (duplicateUsername) {
       setEditEmpError('اسم المستخدم مسجل مسبقاً لموظف آخر، يرجى اختيار اسم مستخدم مختلف.');
       return;
- }
+    }
 
-    const duplicateEmail = users.some(
-      (u) => u.id !== editingUser.id && u.email.trim().toLowerCase() === trimmedEmail.toLowerCase()
-    );
-    if (duplicateEmail) {
-      setEditEmpError('البريد الإلكتروني مسجل مسبقاً لموظف آخر.');
-      return;
- }
+    if (trimmedEmail) {
+      const duplicateEmail = users.some(
+        (u) => u.id !== editingUser.id && (u.email || '').trim().toLowerCase() === trimmedEmail.toLowerCase()
+      );
+      if (duplicateEmail) {
+        setEditEmpError('البريد الإلكتروني مسجل مسبقاً لموظف آخر.');
+        return;
+      }
+    }
 
     const updates: Partial<AppUser> = {
       name: trimmedName,
@@ -1356,10 +1444,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 {users.map((u) => (
                   <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/30 transition">
                     <td className="p-3.5">
-                      <div className="flex items-center gap-2">
-                        <span className="w-7 h-7 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-xs">
-                          {u.avatar}
-                        </span>
+                      <div className="flex items-center gap-2.5">
+                        <UserAvatar
+                          avatar={u.avatar}
+                          name={u.name}
+                          className="w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-xs shadow-xs"
+                        />
                         <span className="font-bold text-slate-900 dark:text-white">{u.name}</span>
                       </div>
                     </td>
@@ -1375,6 +1465,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             setPasswordModalUser(u);
                             setEditPasswordInput('');
                             setShowEditPassword(false);
+                            setOldPasswordCheckInput('');
+                            setShowOldPasswordCheck(false);
+                            setOldPasswordCheckResult(null);
  }}
                           className="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-400 rounded-lg text-[10px] font-bold border border-indigo-200 dark:border-indigo-800 transition flex items-center gap-1 cursor-pointer"
                           title="تعديل أو إعادة ضبط كلمة المرور"
@@ -1384,7 +1477,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         </button>
                       </div>
                     </td>
-                    <td className="p-3.5 text-slate-500 dark:text-slate-400">{u.email}</td>
+                    <td className="p-3.5 text-slate-500 dark:text-slate-400">{u.email || '—'}</td>
                     <td className="p-3.5 text-slate-700 dark:text-slate-300">{u.department}</td>
                     <td className="p-3.5">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -2272,9 +2365,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     >
                       <div className="flex items-center gap-2.5">
                         <div className="relative">
-                          <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-sm">
-                            {u.name.charAt(0)}
-                          </div>
+                          <UserAvatar
+                            avatar={users.find((x) => x.name === u.name || x.id === (u as any).id)?.avatar}
+                            name={u.name}
+                            className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-sm"
+                          />
                           <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900"></span>
                         </div>
                         <div>
@@ -2688,6 +2783,81 @@ export const AdminView: React.FC<AdminViewProps> = ({
               )}
             </div>
           </div>
+
+          {/* Cloud Sync Error & Status Log */}
+          <div className="bg-white dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4 max-w-3xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-indigo-500" />
+                <h5 className="font-black text-sm text-slate-900 dark:text-white">
+                  سجل حالة وأخطاء المزامنة السحابية ({cloudSyncLogs.length})
+                </h5>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setIsTestingSb(true);
+                    try {
+                      await Promise.resolve(onSyncSupabaseNow());
+                    } finally {
+                      setIsTestingSb(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isTestingSb ? 'animate-spin' : ''}`} />
+                  <span>إعادة المحاولة الآن</span>
+                </button>
+                {cloudSyncLogs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => clearCloudSyncLogs()}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-[11px] font-bold transition cursor-pointer"
+                  >
+                    مسح السجل
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {cloudSyncLogs.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-4">
+                لا توجد أحداث مزامنة مسجلة بعد. سيظهر هنا كل نجاح أو خطأ مع السبب الدقيق.
+              </p>
+            ) : (
+              <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                {cloudSyncLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className={`p-3 rounded-xl border text-xs flex flex-wrap items-start justify-between gap-2 ${
+                      log.status === 'ok'
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60'
+                        : 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60'
+                    }`}
+                  >
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                            log.status === 'ok'
+                              ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {log.status === 'ok' ? 'نجاح' : 'خطأ'}
+                        </span>
+                        <span className="font-bold text-slate-900 dark:text-white">{log.action}</span>
+                        <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{log.target}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 break-words">{log.message}</p>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-400 shrink-0">{log.timestamp}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -2806,6 +2976,41 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
 
             <form onSubmit={handleCreateUser} className="space-y-4 overflow-y-auto pr-1 flex-grow">
+              {/* Employee Avatar Picker */}
+              <div className="flex flex-wrap items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70">
+                <UserAvatar
+                  avatar={newUserAvatar}
+                  name={newUserName || 'م'}
+                  className="w-12 h-12 rounded-2xl bg-indigo-600 text-white font-black text-base flex items-center justify-center shadow-sm"
+                />
+                <div className="flex-1 min-w-[160px] space-y-1">
+                  <p className="font-bold text-slate-800 dark:text-slate-100 text-xs">صورة الموظف (اختياري)</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">تظهر بجانب اسم الموظف في النظام بالكامل</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer transition">
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{isUploadingAvatar ? 'جارٍ الرفع...' : newUserAvatar ? 'تغيير الصورة' : 'رفع صورة'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={isUploadingAvatar}
+                      onChange={(e) => handleEmployeeAvatarUpload(e, setNewUserAvatar)}
+                    />
+                  </label>
+                  {newUserAvatar && (
+                    <button
+                      type="button"
+                      onClick={() => setNewUserAvatar('')}
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-[11px] cursor-pointer transition"
+                    >
+                      إزالة
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* Personal Info Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -2831,13 +3036,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">البريد الإلكتروني</label>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">البريد الإلكتروني (اختياري)</label>
                   <input
                     type="email"
-                    required
                     value={newUserEmail}
                     onChange={(e) => setNewUserEmail(e.target.value)}
-                    placeholder="khaled@company.com"
+                    placeholder="اختياري — مثال: khaled@company.com"
                     className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
@@ -3066,9 +3270,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-2xl rounded-2xl shadow-xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col">
             <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-600/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
-                  {permissionModalUser.avatar}
-                </div>
+                <UserAvatar
+                  avatar={permissionModalUser.avatar}
+                  name={permissionModalUser.name}
+                  className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-600/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold"
+                />
                 <div>
                   <h3 className="font-bold text-sm text-slate-900 dark:text-white">
                     تعديل صلاحيات الموظف: {permissionModalUser.name}
@@ -3243,6 +3449,64 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
 
             <form onSubmit={handleSaveUserPassword} className="space-y-4">
+              {/* Current / Old Password Status & Verification Box */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>كلمة المرور الحالية (القديمة):</span>
+                  </span>
+                  <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                    {maskPasswordDisplay(passwordModalUser.password)} • مشفرة على الخادم
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  لحماية الحسابات، تُخزَّن كلمات المرور بتشفير أحادي لا يمكن فكّه لعرضها كنص صريح؛ يمكنك التحقق من كلمة المرور القديمة أدناه أو تعيين كلمة جديدة مباشرة:
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <input
+                      type={showOldPasswordCheck ? 'text' : 'password'}
+                      value={oldPasswordCheckInput}
+                      onChange={(e) => {
+                        setOldPasswordCheckInput(e.target.value);
+                        if (oldPasswordCheckResult) setOldPasswordCheckResult(null);
+                      }}
+                      placeholder="اختبر كلمة المرور القديمة للتأكد منها (اختياري)"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 pl-8 text-slate-900 dark:text-white font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowOldPasswordCheck(!showOldPasswordCheck)}
+                      className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      title={showOldPasswordCheck ? 'إخفاء' : 'إظهار'}
+                    >
+                      {showOldPasswordCheck ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isCheckingOldPassword || !oldPasswordCheckInput.trim()}
+                    onClick={handleVerifyOldPassword}
+                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white font-bold text-[11px] transition cursor-pointer shrink-0"
+                  >
+                    {isCheckingOldPassword ? 'جارٍ الفحص...' : 'تحقق'}
+                  </button>
+                </div>
+                {oldPasswordCheckResult === 'valid' && (
+                  <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>كلمة المرور القديمة المدخلة صحيحة ومتطابقة مع الحساب.</span>
+                  </p>
+                )}
+                {oldPasswordCheckResult === 'invalid' && (
+                  <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>كلمة المرور المدخلة غير مطابقة لكلمة المرور الحالية.</span>
+                  </p>
+                )}
+              </div>
+
               <div>
                 <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
                   كلمة المرور الجديدة:
@@ -3312,9 +3576,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-xl rounded-2xl shadow-xl p-5 sm:p-6 space-y-4 text-xs text-slate-900 dark:text-white my-auto max-h-[92vh] flex flex-col animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-sm shadow">
-                  {editEmpAvatar.trim() || editEmpName.trim().charAt(0) || editingUser.avatar}
-                </div>
+                <UserAvatar
+                  avatar={editEmpAvatar.trim() || editingUser.avatar}
+                  name={editEmpName.trim() || editingUser.name}
+                  className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-sm shadow"
+                />
                 <div>
                   <h3 className="font-bold text-sm text-slate-900 dark:text-white">
                     تعديل بيانات الموظف: {editingUser.name}
@@ -3371,16 +3637,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">البريد الإلكتروني</label>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">البريد الإلكتروني (اختياري)</label>
                   <input
                     type="email"
-                    required
                     value={editEmpEmail}
                     onChange={(e) => {
                       setEditEmpEmail(e.target.value);
                       if (editEmpError) setEditEmpError('');
- }}
-                    placeholder="user@company.com"
+                    }}
+                    placeholder="اختياري — user@company.com"
                     className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
@@ -3395,15 +3660,38 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">الرمز التعريفي (Avatar)</label>
-                  <input
-                    type="text"
-                    maxLength={4}
-                    value={editEmpAvatar}
-                    onChange={(e) => setEditEmpAvatar(e.target.value)}
-                    placeholder="حرف أو رمز"
-                    className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-bold text-center focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">صورة الموظف أو الرمز التعريفي</label>
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{isUploadingAvatar ? 'جارٍ الرفع...' : isAvatarImageUrl(editEmpAvatar) ? 'تغيير الصورة' : 'رفع صورة'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={isUploadingAvatar}
+                        onChange={(e) => handleEmployeeAvatarUpload(e, setEditEmpAvatar)}
+                      />
+                    </label>
+                    {isAvatarImageUrl(editEmpAvatar) ? (
+                      <button
+                        type="button"
+                        onClick={() => setEditEmpAvatar(editEmpName.trim().charAt(0) || 'م')}
+                        className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold text-[11px] cursor-pointer"
+                      >
+                        إزالة
+                      </button>
+                    ) : (
+                      <input
+                        type="text"
+                        maxLength={4}
+                        value={editEmpAvatar}
+                        onChange={(e) => setEditEmpAvatar(e.target.value)}
+                        placeholder="حرف"
+                        className="w-16 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-2 text-slate-900 dark:text-white font-bold text-center focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">كلمة المرور الجديدة (اختياري)</label>

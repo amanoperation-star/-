@@ -153,7 +153,7 @@
         "ui.quick_actions",
         "ui.category_filter"
       ],
-      "password": "123456"
+      "password": "scrypt$93c4f165a0e717c9539590597c051649$d211f497979026d765c6467133eeba68fd02f4fed18ed034835141d0ef27a699"
     },
     {
       "id": "usr-1790256968066",
@@ -190,7 +190,7 @@
         "ui.bulk_actions",
         "ui.export_tools"
       ],
-      "password": "123456"
+      "password": "scrypt$8360153e9afeca773fbd6132c13375a7$cc4e77088d48c33172d205c05a973d201b9266bd77ff112f7fe67dde75b9c79a"
     },
     {
       "id": "usr-1790553494732",
@@ -217,7 +217,7 @@
         "ui.quick_actions",
         "ui.category_filter"
       ],
-      "password": "Emp@9576"
+      "password": "scrypt$28f35983ba433538e22745da8d81efce$0a22d9ce34623753bc80cf7fd6ca5d014b89fb662d64657f95f9a226332e3e45"
     },
     {
       "id": "usr-1",
@@ -257,7 +257,7 @@
         "ui.bulk_actions",
         "ui.export_tools"
       ],
-      "password": "123456"
+      "password": "scrypt$ba5e44c99b5375076e74a7f8058f2267$60a292d1c11e0f6169bc2a28ac79607ca9ec1ce7d8048cd16cbb75582e4b1022"
     },
     {
       "id": "usr-2",
@@ -284,7 +284,7 @@
         "ui.quick_actions",
         "ui.category_filter"
       ],
-      "password": "123456"
+      "password": "scrypt$c8f8bd2b7435b43142f938986ba9ee18$02565a0787f22105cf867ffab513cffc9659de19560e767d5c5a7ea8ec2a53a3"
     },
     {
       "id": "usr-3",
@@ -321,7 +321,77 @@
         "ui.bulk_actions",
         "ui.export_tools"
       ],
-      "password": "123456"
+      "password": "scrypt$1b7d8674fd179140590649b8d8aafd1d$edf9f00b2f7a9825a91dab6f7ed5e9f3e2ad3392dc5d2a7d312f025510142f14"
+    },
+    {
+      "id": "usr-1796739424726",
+      "name": "Mohamed Ramadan",
+      "username": "Mohamed.abbas",
+      "email": "mohamed.abbas@aman.eg",
+      "role": "Admin",
+      "department": "الدعم الفني والعمليات",
+      "avatar": "M",
+      "permissions": [
+        "tickets.create",
+        "tickets.edit",
+        "tickets.assign",
+        "tickets.resolve",
+        "tickets.delete",
+        "timer.manage",
+        "tickets.comment",
+        "reports.export",
+        "admin.users",
+        "admin.sla_settings",
+        "page.dashboard",
+        "page.sections_hub",
+        "page.cab_board",
+        "page.knowledge_base",
+        "page.audit_logs",
+        "ui.stats_cards",
+        "ui.timer_widget",
+        "ui.quick_actions",
+        "ui.category_filter",
+        "ui.bulk_actions",
+        "ui.export_tools"
+      ],
+      "password": "sha256$58066137a82d7b54203f1a1d$31d334a724d58e72251ba17dd0f71ac09c0121a77fe924b47885a251482d4862"
+    },
+    {
+      "id": "usr-1798381167258",
+      "name": "محمد فاروق",
+      "username": "Farok",
+      "email": "Mohamed.abbas@aman.eg",
+      "role": "Agent",
+      "department": "الدعم الفني والعمليات",
+      "avatar": "م",
+      "permissions": [
+        "tickets.create",
+        "tickets.edit",
+        "tickets.resolve",
+        "timer.manage",
+        "tickets.comment",
+        "page.home",
+        "page.my_tasks",
+        "page.issues",
+        "page.sla",
+        "page.customer",
+        "page.epayment_jira",
+        "page.sections_hub",
+        "page.knowledge_base",
+        "ui.stats_cards",
+        "ui.timer_widget",
+        "ui.quick_actions",
+        "ui.category_filter",
+        "ui.bulk_actions",
+        "ui.export_tools",
+        "tickets.delete",
+        "page.issue_mgmt",
+        "page.presentations",
+        "page.analytics",
+        "page.crisis_center",
+        "page.cab_board"
+      ],
+      "password": "sha256$5eb73040e071e0567f849110$162c859b527fa94d58bb7aec32b7b93e63b51892e8739763351977636949d015"
     }
   ],
   "tags": [

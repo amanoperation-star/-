@@ -105,6 +105,15 @@ const sanitizeUserForAuthResponse = (user: any) => {
   return safe;
 };
 
+const sanitizeStateForClient = (rawState: any) => {
+  if (!rawState || typeof rawState !== 'object') return rawState;
+  return {
+    ...rawState,
+    users: Array.isArray(rawState.users) ? rawState.users.map(sanitizeUserForAuthResponse) : [],
+    personalTasks: [],
+  };
+};
+
 const escapeHtml = (input: unknown): string =>
   String(input ?? '')
     .replace(/&/g, '&amp;')
@@ -159,6 +168,18 @@ const getDefaultPasswordForRole = (role?: string): string =>
 
 const verifyStoredPassword = (candidate: string, stored?: string | null, role?: string): boolean => {
   const expected = stored && stored.trim() ? stored.trim() : getDefaultPasswordForRole(role);
+  if (expected.startsWith('scrypt$')) {
+    const parts = expected.slice('scrypt$'.length).split('$');
+    if (parts.length !== 2) return false;
+    const [salt, expectedHex] = parts;
+    try {
+      const derived = crypto.scryptSync(candidate.trim(), salt, 32);
+      const expectedBuf = Buffer.from(expectedHex, 'hex');
+      return derived.length === expectedBuf.length && crypto.timingSafeEqual(derived, expectedBuf);
+    } catch {
+      return false;
+    }
+  }
   if (expected.startsWith('sha256$')) {
     const parts = expected.slice('sha256$'.length).split('$');
     if (parts.length !== 2) return false;
@@ -177,10 +198,10 @@ const verifyStoredPassword = (candidate: string, stored?: string | null, role?: 
 
 const hashServerPassword = (plain: string): string => {
   const clean = String(plain || '').trim();
-  if (!clean || clean.startsWith('sha256$')) return clean;
-  const salt = crypto.randomBytes(12).toString('hex');
-  const digest = crypto.createHash('sha256').update(`${salt}:${clean}`).digest('hex');
-  return `sha256$${salt}$${digest}`;
+  if (!clean || clean.startsWith('scrypt$') || clean.startsWith('sha256$')) return clean;
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(clean, salt, 32).toString('hex');
+  return `scrypt$${salt}$${derived}`;
 };
 
 const getGeminiClient = () => {
@@ -449,6 +470,25 @@ const loadDatabase = () => {
   }
   if (!Array.isArray(state.deletedUserIds)) {
     state.deletedUserIds = [];
+  }
+  // Automatically hash any legacy plaintext user passwords at rest using scrypt
+  let migratedPasswords = false;
+  if (Array.isArray(state.users)) {
+    state.users = state.users.map((u: any) => {
+      if (!u || typeof u !== 'object') return u;
+      const raw = typeof u.password === 'string' && u.password.trim() ? u.password.trim() : getDefaultPasswordForRole(u.role);
+      if (!raw.startsWith('scrypt$') && !raw.startsWith('sha256$')) {
+        migratedPasswords = true;
+        return { ...u, password: hashServerPassword(raw) };
+      }
+      return u;
+    });
+  }
+  if (migratedPasswords) {
+    try {
+      performAtomicSave(state);
+      console.log('[Security] Migrated legacy plaintext passwords to scrypt hashes.');
+    } catch {}
   }
   if (state.supabaseConfig && state.supabaseConfig.url && state.supabaseConfig.url.includes('supabase.co')) {
     // preserve supabase config
@@ -1324,16 +1364,16 @@ app.get('/api/state', async (req, res) => {
   } catch {}
   res.json({
     status: 'ok',
-    state,
+    state: sanitizeStateForClient(state),
     activeUsers: getActiveUsersList(),
     totalConnections: connectedClients.size,
     collisions: getCollisionsMap(),
   });
 });
 
-app.get('/api/reload-db', (_req, res) => {
+app.get('/api/reload-db', requireAdmin, (_req, res) => {
   loadDatabase();
-  res.json({ status: 'ok', count: state.issues?.length || 0, state });
+  res.json({ status: 'ok', count: state.issues?.length || 0, state: sanitizeStateForClient(state) });
 });
 
 // API: Get active ticket collisions
@@ -1725,7 +1765,7 @@ app.delete('/api/issues/all', requireAdmin, async (req, res) => {
 });
 
 // API: Delete a single ticket
-app.delete('/api/issues/:id', (req, res) => {
+app.delete('/api/issues/:id', requireAuth, (req, res) => {
   const { id } = req.params;
   const { actor } = req.query;
 
@@ -1857,8 +1897,10 @@ app.post('/api/system/reset-production', requireAdmin, async (req, res) => {
   });
 });
 
-// API: Bulk sync / full or partial state persist (supports JSON & sendBeacon text/plain)
-app.post('/api/sync-all', (req, res) => {
+// API: Bulk sync / full or partial state persist (authenticated; admin-only for users & global config)
+app.post('/api/sync-all', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const isAdmin = authUser?.role === 'Admin';
   const payload = typeof req.body === 'string' ? safeParseJson(req.body) : req.body;
   if (!payload || typeof payload !== 'object') {
     res.status(400).json({ error: 'Invalid sync payload' });
@@ -1882,12 +1924,12 @@ app.post('/api/sync-all', (req, res) => {
     }
   }
 
-  if (Array.isArray(payload.deletedUserIds)) {
+  if (isAdmin && Array.isArray(payload.deletedUserIds)) {
     const mergedDeletedUsers = new Set([...(state.deletedUserIds || []), ...payload.deletedUserIds.filter((id: any) => typeof id === 'string' && id.trim())]);
     state.deletedUserIds = Array.from(mergedDeletedUsers);
   }
 
-  if (Array.isArray(payload.users)) {
+  if (isAdmin && Array.isArray(payload.users)) {
     const deletedUserSet = new Set(state.deletedUserIds || []);
     const previousUserIds = new Set((state.users || []).map((u) => u.id));
     const mergedUsers = new Map<string, any>();
@@ -1898,11 +1940,17 @@ app.post('/api/sync-all', (req, res) => {
         mergedUsers.set(existing.id, existing);
       }
     }
-    // Apply updates/additions from payload without letting a stale browser wipe other users
+    // Apply updates/additions while preserving existing hashed password when client sends sanitized user objects
     for (const incoming of payload.users) {
-      if (incoming?.id && !deletedUserSet.has(incoming.id)) {
-        mergedUsers.set(incoming.id, incoming);
+      if (!incoming?.id || deletedUserSet.has(incoming.id)) continue;
+      const existing = mergedUsers.get(incoming.id);
+      let resolvedPassword = incoming.password;
+      if (!resolvedPassword || typeof resolvedPassword !== 'string' || !resolvedPassword.trim()) {
+        resolvedPassword = existing?.password || hashServerPassword(getDefaultPasswordForRole(incoming.role));
+      } else if (!resolvedPassword.startsWith('scrypt$') && !resolvedPassword.startsWith('sha256$')) {
+        resolvedPassword = hashServerPassword(resolvedPassword);
       }
+      mergedUsers.set(incoming.id, { ...existing, ...incoming, password: resolvedPassword });
     }
 
     state.users = Array.from(mergedUsers.values());
@@ -1932,7 +1980,7 @@ app.post('/api/sync-all', (req, res) => {
     pushSystemStoreToSupabase('canned_responses', payload.cannedResponses).catch(() => {});
   }
 
-  if (payload.generalSettings) {
+  if (isAdmin && payload.generalSettings) {
     state.generalSettings = payload.generalSettings;
     pushSystemStoreToSupabase('general_settings', payload.generalSettings).catch(() => {});
   }
@@ -1947,12 +1995,12 @@ app.post('/api/sync-all', (req, res) => {
     pushSystemStoreToSupabase('audit_logs', payload.auditLogs.slice(0, 100)).catch(() => {});
   }
 
-  if (Array.isArray(payload.externalVendors)) {
+  if (isAdmin && Array.isArray(payload.externalVendors)) {
     state.externalVendors = payload.externalVendors;
     pushSystemStoreToSupabase('external_vendors', payload.externalVendors).catch(() => {});
   }
 
-  if (payload.slaSettings) {
+  if (isAdmin && payload.slaSettings) {
     state.slaSettings = payload.slaSettings;
     pushSystemStoreToSupabase('sla_settings', payload.slaSettings).catch(() => {});
   }
@@ -1992,23 +2040,31 @@ app.post('/api/sync-all', (req, res) => {
 
   if (Array.isArray(payload.managedIssues)) {
     state.managedIssues = payload.managedIssues;
+    pushSystemStoreToSupabase('managed_issues', payload.managedIssues).catch(() => {});
   }
 
   if (Array.isArray(payload.savedPresentations)) {
     state.savedPresentations = payload.savedPresentations;
+    pushSystemStoreToSupabase('saved_presentations', payload.savedPresentations).catch(() => {});
   }
 
   if (Array.isArray(payload.personalTasks)) {
-    const oldIds = (state.personalTasks || []).map((t: any) => t.id);
-    const newIds = new Set(payload.personalTasks.map((t: any) => t.id));
-    const removedIds = oldIds.filter((id: string) => !newIds.has(id));
+    // Strictly isolate personal tasks to the authenticated owner
+    const uid = String(authUser.userId);
+    const otherUsersTasks = (state.personalTasks || []).filter((t: any) => String(t?.userId) !== uid);
+    const ownIncoming = payload.personalTasks.filter((t: any) => t && String(t.userId) === uid);
+    const oldOwnIds = (state.personalTasks || [])
+      .filter((t: any) => String(t?.userId) === uid)
+      .map((t: any) => t.id);
+    const newOwnIds = new Set(ownIncoming.map((t: any) => t.id));
+    const removedIds = oldOwnIds.filter((id: string) => !newOwnIds.has(id));
 
-    state.personalTasks = payload.personalTasks;
+    state.personalTasks = [...otherUsersTasks, ...ownIncoming];
     for (const tid of removedIds) {
       deletePersonalTaskFromSupabase(tid).catch(() => {});
     }
-    if (payload.personalTasks.length > 0) {
-      pushPersonalTasksToSupabase(payload.personalTasks).catch(() => {});
+    if (ownIncoming.length > 0) {
+      pushPersonalTasksToSupabase(ownIncoming).catch(() => {});
     }
   }
 
@@ -2021,14 +2077,14 @@ app.post('/api/sync-all', (req, res) => {
     state.notifications = payload.notifications.slice(0, 50);
   }
 
-  if (payload.supabaseConfig) state.supabaseConfig = payload.supabaseConfig;
+  if (isAdmin && payload.supabaseConfig) state.supabaseConfig = payload.supabaseConfig;
 
   saveDatabase();
 
   if (!payload.skipBroadcast) {
     broadcast({
       type: 'state:synced',
-      state,
+      state: sanitizeStateForClient(state),
       senderId: payload.senderId || undefined,
       actor: payload.actor || 'مدير النظام',
     });
@@ -2042,7 +2098,7 @@ app.get('/api/external-vendors', (_req, res) => {
   res.json({ status: 'ok', externalVendors: state.externalVendors || [] });
 });
 
-app.post('/api/external-vendors', (req, res) => {
+app.post('/api/external-vendors', requireAdmin, (req, res) => {
   const vendor = req.body;
   if (!vendor || !vendor.name) {
     res.status(400).json({ error: 'Name is required' });
@@ -2071,7 +2127,7 @@ app.post('/api/external-vendors', (req, res) => {
   res.json({ status: 'ok', vendor: newVendor, externalVendors: state.externalVendors });
 });
 
-app.put('/api/external-vendors/:id', (req, res) => {
+app.put('/api/external-vendors/:id', requireAdmin, (req, res) => {
   const { id } = req.params;
   const updates = req.body;
   state.externalVendors = (state.externalVendors || []).map((v) => (v.id === id ? { ...v, ...updates } : v));
@@ -2086,7 +2142,7 @@ app.put('/api/external-vendors/:id', (req, res) => {
   res.json({ status: 'ok', externalVendors: state.externalVendors });
 });
 
-app.delete('/api/external-vendors/:id', (req, res) => {
+app.delete('/api/external-vendors/:id', requireAdmin, (req, res) => {
   const { id } = req.params;
   state.externalVendors = (state.externalVendors || []).filter((v) => v.id !== id);
   saveDatabase();
@@ -2105,7 +2161,7 @@ app.get('/api/sla-settings', (_req, res) => {
   res.json({ status: 'ok', slaSettings: state.slaSettings || DEFAULT_SLA_SETTINGS });
 });
 
-app.post('/api/sla-settings', (req, res) => {
+app.post('/api/sla-settings', requireAdmin, (req, res) => {
   const newSettings = req.body;
   state.slaSettings = { ...DEFAULT_SLA_SETTINGS, ...newSettings };
   saveDatabase();
@@ -2994,11 +3050,76 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
-// API: Forgot Password Request (dispatches an Admin alert & audit log)
+// In-memory rate limit for old-password verification checks (max 10 attempts per 10 minutes per IP)
+const verifyPwdAttempts = new Map<string, number[]>();
+
+// API: Verify a user's current/old password without ever returning plaintext or hash
+app.post('/api/auth/verify-user-password', requireAuth, (req, res) => {
+  try {
+    const authUser = (req as any).authUser as AuthSessionPayload;
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const now = Date.now();
+    const recent = (verifyPwdAttempts.get(clientIp) || []).filter((t) => now - t < 10 * 60 * 1000);
+    if (recent.length >= 10) {
+      res.status(429).json({
+        status: 'error',
+        error: 'تم تجاوز عدد محاولات التحقق المسموح بها مؤقتاً. يرجى المحاولة لاحقاً.',
+      });
+      return;
+    }
+    recent.push(now);
+    verifyPwdAttempts.set(clientIp, recent);
+
+    const { userId, candidatePassword } = req.body || {};
+    const cleanTargetId = typeof userId === 'string' ? userId.trim() : '';
+    const cleanCandidate = typeof candidatePassword === 'string' ? candidatePassword.trim() : '';
+
+    if (!cleanTargetId || !cleanCandidate) {
+      res.status(400).json({ status: 'error', error: 'يرجى تحديد الموظف وإدخال كلمة المرور للتحقق.' });
+      return;
+    }
+
+    if (authUser.role !== 'Admin' && authUser.userId !== cleanTargetId) {
+      res.status(403).json({ status: 'error', error: 'غير مصرح لك بالتحقق من كلمة مرور هذا الحساب.' });
+      return;
+    }
+
+    const targetUser = (Array.isArray(state.users) ? state.users : []).find((u) => u.id === cleanTargetId);
+    if (!targetUser) {
+      res.status(404).json({ status: 'error', error: 'لم يتم العثور على الحساب.' });
+      return;
+    }
+
+    const valid = verifyStoredPassword(cleanCandidate, targetUser.password, targetUser.role);
+    res.json({ status: 'ok', valid });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', error: err?.message || 'تعذر التحقق من كلمة المرور.' });
+  }
+});
+
+// Basic in-memory rate limit for forgot-password requests (max 5 per 10 minutes per IP)
+const forgotPwdAttempts = new Map<string, number[]>();
+const FORGOT_PWD_WINDOW_MS = 10 * 60 * 1000;
+const FORGOT_PWD_MAX_ATTEMPTS = 5;
+
+// API: Forgot Password Request (dispatches an Admin alert & audit log without leaking account existence)
 app.post('/api/auth/forgot-password', (req, res) => {
   try {
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const now = Date.now();
+    const recent = (forgotPwdAttempts.get(clientIp) || []).filter((t) => now - t < FORGOT_PWD_WINDOW_MS);
+    if (recent.length >= FORGOT_PWD_MAX_ATTEMPTS) {
+      res.status(429).json({
+        status: 'error',
+        error: 'تم إرسال عدة طلبات متتالية. يرجى الانتظار قليلاً قبل المحاولة مجدداً.',
+      });
+      return;
+    }
+    recent.push(now);
+    forgotPwdAttempts.set(clientIp, recent);
+
     const { identifier } = req.body || {};
-    const cleanIdentifier = typeof identifier === 'string' ? identifier.trim() : '';
+    const cleanIdentifier = typeof identifier === 'string' ? identifier.trim().slice(0, 120) : '';
     if (!cleanIdentifier) {
       res.status(400).json({
         status: 'error',
@@ -3036,8 +3157,7 @@ app.post('/api/auth/forgot-password', (req, res) => {
     saveDatabase();
     res.json({
       status: 'ok',
-      matched: Boolean(matchedUser),
-      message: 'Password reset request logged for system administrators.',
+      message: 'تم إرسال طلب إعادة تعيين كلمة المرور لمسؤول النظام.',
     });
   } catch (err: any) {
     res.status(500).json({

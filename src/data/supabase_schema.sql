@@ -235,10 +235,100 @@ EXCEPTION WHEN OTHERS THEN
   NULL;
 END $$;
 
+-- 8. جدول تذاكر الدفع الإلكتروني والقبول (epayment_jira_tickets)
+CREATE TABLE IF NOT EXISTS public.epayment_jira_tickets (
+  id TEXT PRIMARY KEY,
+  ticket_key TEXT,
+  stream TEXT,
+  summary TEXT NOT NULL DEFAULT '',
+  status TEXT DEFAULT 'Open',
+  priority TEXT DEFAULT 'Medium',
+  assignee TEXT,
+  reporter TEXT,
+  created_date TEXT,
+  updated_date TEXT,
+  due_date TEXT,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- 9. جدول المشاكل المُدارة (managed_issues)
+CREATE TABLE IF NOT EXISTS public.managed_issues (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  status TEXT DEFAULT 'Open',
+  priority TEXT DEFAULT 'Medium',
+  owner TEXT,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- 10. جدول العروض التقديمية المحفوظة (saved_presentations)
+CREATE TABLE IF NOT EXISTS public.saved_presentations (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- تفعيل RLS على الجداول الجديدة
+ALTER TABLE public.epayment_jira_tickets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.managed_issues ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.saved_presentations ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public full access on epayment_jira_tickets" ON public.epayment_jira_tickets;
+DROP POLICY IF EXISTS "Allow public full access on managed_issues" ON public.managed_issues;
+DROP POLICY IF EXISTS "Allow public full access on saved_presentations" ON public.saved_presentations;
+
+CREATE POLICY "Allow public full access on epayment_jira_tickets" ON public.epayment_jira_tickets FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public full access on managed_issues" ON public.managed_issues FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public full access on saved_presentations" ON public.saved_presentations FOR ALL USING (true) WITH CHECK (true);
+
+-- فهارس الأداء للجداول الجديدة
+CREATE INDEX IF NOT EXISTS idx_epayment_jira_key ON public.epayment_jira_tickets(ticket_key);
+CREATE INDEX IF NOT EXISTS idx_epayment_jira_status ON public.epayment_jira_tickets(status);
+CREATE INDEX IF NOT EXISTS idx_epayment_jira_stream ON public.epayment_jira_tickets(stream);
+CREATE INDEX IF NOT EXISTS idx_managed_issues_status ON public.managed_issues(status);
+CREATE INDEX IF NOT EXISTS idx_saved_presentations_updated ON public.saved_presentations(updated_at);
+
+-- تفعيل Realtime للجداول الجديدة
+DO $$
+DECLARE tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY['epayment_jira_tickets', 'managed_issues', 'saved_presentations'] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = tbl
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+    END IF;
+  END LOOP;
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
+
 -- =========================================================================
--- (اختياري موصى به للإنتاج بعد تفعيل Supabase Auth)
+-- تخزين المرفقات السحابي (Supabase Storage Bucket: issue-attachments)
+-- =========================================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('issue-attachments', 'issue-attachments', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public read issue-attachments" ON storage.objects;
+DROP POLICY IF EXISTS "Allow upload issue-attachments" ON storage.objects;
+CREATE POLICY "Public read issue-attachments"
+  ON storage.objects FOR SELECT USING (bucket_id = 'issue-attachments');
+CREATE POLICY "Allow upload issue-attachments"
+  ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'issue-attachments');
+
+-- =========================================================================
+-- (موصى به للإنتاج بعد تفعيل Supabase Auth)
 -- تقييد صلاحيات جدول المهام الشخصية بحيث يرى كل موظف مهامه فقط:
 --   DROP POLICY IF EXISTS "Allow public full access on personal_tasks" ON public.personal_tasks;
 --   CREATE POLICY "Users manage own personal tasks" ON public.personal_tasks
 --     FOR ALL USING (auth.uid()::text = user_id) WITH CHECK (auth.uid()::text = user_id);
+-- ويفضّل استبدال سياسات USING (true) بسياسات تعتمد على auth.role() = 'authenticated'
+-- وتقييد التعديل الإداري على حسابات Admin فقط.
 -- =========================================================================
+

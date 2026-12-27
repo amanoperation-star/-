@@ -22,7 +22,8 @@ import {
   Globe,
   Building,
   Mail,
-  Sparkles
+  Sparkles,
+  Link2
 } from 'lucide-react';
 import { Issue, AppUser } from '../types';
 import { formatSecondsToHMS, isTicketSlaBreached, getRemainingTimeFormatted, generateExternalTicketRef, calculateEffectiveWorkTime } from '../utils/sla';
@@ -31,6 +32,7 @@ import { CircularSlaGauge } from './CircularSlaGauge';
 import { collisionManager, useTicketCollision } from '../utils/collisionDetector';
 import { CollisionAlertBanner } from './CollisionAlertBanner';
 import { WhatsAppChatModal } from './WhatsAppChatModal';
+import { uploadAttachmentToSupabaseStorage } from '../utils/cloudSyncLog';
 
 interface DetailsModalProps {
   isOpen: boolean;
@@ -148,24 +150,46 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     setTempCommentAttachment(undefined);
  };
 
-  const handleCommentFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCopyTicketLink = () => {
+    try {
+      const url = `${window.location.origin}${window.location.pathname}?ticket=${encodeURIComponent(issue.id)}`;
+      navigator.clipboard.writeText(url);
+      showToast('تم نسخ رابط التذكرة بنجاح', 'success');
+    } catch {
+      showToast('تعذر نسخ الرابط، يرجى المحاولة مرة أخرى', 'warning');
+    }
+  };
+
+  const handleCommentFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 2 * 1024 * 1024) {
-      showToast('الحد الأقصى للمرفق هو 2 ميجابايت!', 'warning');
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('الحد الأقصى للمرفق هو 5 ميجابايت!', 'warning');
       return;
- }
+    }
+
+    const uploaded = await uploadAttachmentToSupabaseStorage(file, 'comments');
+    if (uploaded) {
+      setTempCommentAttachment({ name: file.name, url: uploaded.url });
+      showToast('تم رفع المرفق سحابياً بنجاح', 'success');
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('التخزين السحابي غير متاح حالياً؛ الحد الأقصى للحفظ المحلي 2 ميجابايت', 'warning');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
       setTempCommentAttachment({
         name: file.name,
         url: event.target?.result as string,
- });
- };
+      });
+    };
     reader.readAsDataURL(file);
- };
+  };
 
   const handleCopyVendorRef = () => {
     if (issue?.externalOwnerDetails?.externalTicketId) {
@@ -250,6 +274,14 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                 <span className="hidden sm:inline">دمج التذكرة</span>
               </button>
             )}
+            <button
+              onClick={handleCopyTicketLink}
+              className="bg-indigo-600/80 hover:bg-indigo-500 text-white px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border border-indigo-400/40 shadow-md cursor-pointer"
+              title="نسخ رابط مباشر لهذه التذكرة للمشاركة"
+            >
+              <Link2 className="w-4 h-4 text-indigo-100 shrink-0" />
+              <span className="hidden sm:inline">نسخ الرابط</span>
+            </button>
             <button
               onClick={handlePrint}
               className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border border-slate-600 shadow-md cursor-pointer"

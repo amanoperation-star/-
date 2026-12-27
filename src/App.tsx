@@ -83,6 +83,7 @@ import { PresentationCenterView } from './components/Presentation/PresentationCe
 import { INITIAL_CRISIS_INCIDENTS } from './utils/crisisSeed';
 import { ImportedTicketDraft } from './components/IssuesSheetImportModal';
 import toolBgImage from './assets/tool-bg.jpg';
+import { recordCloudSyncEvent, isMissingTableError } from './utils/cloudSyncLog';
 
 const STORAGE_KEY = 'ENTERPRISE_ISSUE_TRACKER_PRO_V9';
 
@@ -1309,6 +1310,16 @@ export default function App() {
   const [editingIssue, setEditingIssue] = useState<Issue | null>(null);
   const [isClientSubmission, setIsClientSubmission] = useState(false);
   const [showPublicCustomerPortalModal, setShowPublicCustomerPortalModal] = useState(false);
+  const [deepLinkedTicketId, setDeepLinkedTicketId] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get('ticket');
+      return t ? t.trim() : null;
+    } catch {
+      return null;
+    }
+  });
+  const handledDeepLinkRef = useRef(false);
 
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [detailIssue, setDetailIssue] = useState<Issue | null>(null);
@@ -2048,8 +2059,13 @@ export default function App() {
           const unloadPayload = { ...buildFullSyncPayload(), skipBroadcast: true };
           delete (unloadPayload as any).personalTasks;
           const payloadStr = JSON.stringify(unloadPayload);
-          if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-            navigator.sendBeacon('/api/sync-all', new Blob([payloadStr], { type: 'application/json' }));
+          if (typeof fetch === 'function' && getSessionToken()) {
+            authFetch('/api/sync-all', {
+              method: 'POST',
+              keepalive: true,
+              headers: { 'Content-Type': 'application/json' },
+              body: payloadStr,
+            }).catch(() => {});
           }
         }
       } catch {}
@@ -2547,11 +2563,14 @@ export default function App() {
         const client = supabase;
 
         // Fetch direct Supabase tables in parallel
-        const [sbIssuesRes, sbUsersRes, sbCabRes, sbCrisisRes, sbStoreRes] = await Promise.all([
+        const [sbIssuesRes, sbUsersRes, sbCabRes, sbCrisisRes, sbJiraRes, sbManagedRes, sbPresRes, sbStoreRes] = await Promise.all([
           Promise.resolve(client.from('issues').select('*').order('created_at', { ascending: false })).catch(() => null),
           Promise.resolve(client.from('app_users').select('*')).catch(() => null),
           Promise.resolve(client.from('cab_activities').select('*')).catch(() => null),
           Promise.resolve(client.from('crisis_incidents').select('*')).catch(() => null),
+          Promise.resolve(client.from('epayment_jira_tickets').select('*')).catch(() => null),
+          Promise.resolve(client.from('managed_issues').select('*')).catch(() => null),
+          Promise.resolve(client.from('saved_presentations').select('*')).catch(() => null),
           Promise.resolve(client.from('system_cloud_store').select('*')).catch(() => null),
         ]);
 
@@ -2678,6 +2697,32 @@ export default function App() {
           } catch {}
         }
 
+        // 3.6 Dedicated Supabase tables (fallback to system_cloud_store if not created yet)
+        let loadedJiraFromTable = false;
+        if (sbJiraRes && !sbJiraRes.error && Array.isArray(sbJiraRes.data) && sbJiraRes.data.length > 0) {
+          const mappedJira = sbJiraRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+          epaymentJiraTicketsRef.current = mappedJira;
+          setEpaymentJiraTickets(mappedJira);
+          try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(mappedJira)); } catch {}
+          loadedJiraFromTable = true;
+        }
+        let loadedManagedFromTable = false;
+        if (sbManagedRes && !sbManagedRes.error && Array.isArray(sbManagedRes.data) && sbManagedRes.data.length > 0) {
+          const mappedManaged = sbManagedRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+          managedIssuesRef.current = mappedManaged;
+          setManagedIssues(mappedManaged);
+          try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(mappedManaged)); } catch {}
+          loadedManagedFromTable = true;
+        }
+        let loadedPresFromTable = false;
+        if (sbPresRes && !sbPresRes.error && Array.isArray(sbPresRes.data) && sbPresRes.data.length > 0) {
+          const mappedPres = sbPresRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+          savedPresentationsRef.current = mappedPres;
+          setSavedPresentations(mappedPres);
+          try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(mappedPres)); } catch {}
+          loadedPresFromTable = true;
+        }
+
         // 4. system_cloud_store integration for settings, categories, tags, canned responses, etc.
         if (sbStoreRes && !sbStoreRes.error && Array.isArray(sbStoreRes.data)) {
           for (const row of sbStoreRes.data) {
@@ -2706,15 +2751,15 @@ export default function App() {
             } else if (row.key === 'sla_settings' && row.data && typeof row.data === 'object') {
               setSlaSettings(row.data);
               try { localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'epayment_jira_tickets' && Array.isArray(row.data)) {
+            } else if (!loadedJiraFromTable && row.key === 'epayment_jira_tickets' && Array.isArray(row.data)) {
               epaymentJiraTicketsRef.current = row.data;
               setEpaymentJiraTickets(row.data);
               try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'managed_issues' && Array.isArray(row.data)) {
+            } else if (!loadedManagedFromTable && row.key === 'managed_issues' && Array.isArray(row.data)) {
               managedIssuesRef.current = row.data;
               setManagedIssues(row.data);
               try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'saved_presentations' && Array.isArray(row.data)) {
+            } else if (!loadedPresFromTable && row.key === 'saved_presentations' && Array.isArray(row.data)) {
               savedPresentationsRef.current = row.data;
               setSavedPresentations(row.data);
               try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(row.data)); } catch {}
@@ -2727,6 +2772,9 @@ export default function App() {
           (sbUsersRes && !sbUsersRes.error) ||
           (sbCabRes && !sbCabRes.error) ||
           (sbCrisisRes && !sbCrisisRes.error) ||
+          (sbJiraRes && !sbJiraRes.error) ||
+          (sbManagedRes && !sbManagedRes.error) ||
+          (sbPresRes && !sbPresRes.error) ||
           (sbStoreRes && !sbStoreRes.error)
         );
         if (anySupabaseOk && isMounted) {
@@ -2735,6 +2783,12 @@ export default function App() {
             connected: true,
             lastSync: new Date().toLocaleTimeString('ar-EG'),
           }));
+          recordCloudSyncEvent({
+            target: 'Supabase',
+            action: 'تحميل تلقائي عند الفتح',
+            status: 'ok',
+            message: 'تم استرجاع البيانات من السحابة بنجاح',
+          });
         }
       } catch (err) {
         console.warn('[Cloud] Immediate state fetch error:', err);
@@ -2755,6 +2809,32 @@ export default function App() {
       if (updated) setDetailIssue(updated);
     }
   }, [issues]);
+
+  // Direct ticket deep link (?ticket=INC-XXXX)
+  useEffect(() => {
+    if (!deepLinkedTicketId || handledDeepLinkRef.current) return;
+    if (!isAuthenticated) {
+      setShowPublicCustomerPortalModal(true);
+      handledDeepLinkRef.current = true;
+      return;
+    }
+    const found = issues.find(
+      (i) => i.id.toLowerCase() === deepLinkedTicketId.toLowerCase()
+    );
+    if (found) {
+      setCurrentTab('issues');
+      setDetailIssue(found);
+      setShowDetailsModal(true);
+      handledDeepLinkRef.current = true;
+      try {
+        const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', cleanUrl);
+      } catch {}
+    } else if (issues.length > 0 && isHydratedRef.current) {
+      showToast(`لم يتم العثور على التذكرة ${deepLinkedTicketId}`, 'warning');
+      handledDeepLinkRef.current = true;
+    }
+  }, [deepLinkedTicketId, isAuthenticated, issues]);
 
   // SLA Alarm Watcher
   useEffect(() => {
@@ -3798,7 +3878,7 @@ export default function App() {
   const upsertSingleUserToSupabase = async (user: AppUser) => {
     if (!supabaseRef.current || !isSupabaseUrlReachable(supabaseConfigRef.current?.url)) return;
     try {
-      const payload = {
+      const basePayload = {
         id: user.id,
         name: user.name,
         username: user.username,
@@ -3807,12 +3887,20 @@ export default function App() {
         department: user.department,
         avatar: user.avatar,
         permissions: user.permissions || [],
-        password: user.password || getDefaultPasswordForRole(user.role),
       };
-      const { error } = await supabaseRef.current.from('app_users').upsert(payload, { onConflict: 'id' });
+      const res = user.password
+        ? await supabaseRef.current.from('app_users').upsert({ ...basePayload, password: user.password }, { onConflict: 'id' })
+        : await supabaseRef.current.from('app_users').update(basePayload).eq('id', user.id);
+      const { error } = res;
       if (error) {
         if (!handleSupabaseFailure(error)) {
           console.warn('[Supabase] User auto-upsert error:', error.message || error);
+          recordCloudSyncEvent({
+            target: 'app_users',
+            action: `حفظ المستخدم (${user.username})`,
+            status: 'error',
+            message: error.message || 'تعذر حفظ المستخدم في Supabase',
+          });
           showToast(`تعذر رفع حساب "${user.username}" إلى Supabase: ${error.message || 'تأكد من جدول app_users'}`, 'warning', 6000);
         }
       } else if (!supabaseConfigRef.current?.connected) {
@@ -5480,30 +5568,54 @@ export default function App() {
         }
       }
 
-      // 2. Upsert app_users
-      const usersPayload = liveUsers.map((u) => ({
-        id: u.id,
-        name: u.name,
-        username: u.username,
-        email: u.email,
-        role: u.role,
-        department: u.department,
-        avatar: u.avatar,
-        permissions: u.permissions || [],
-        password: u.password || getDefaultPasswordForRole(u.role),
-      }));
+      // 2. Upsert app_users (never overwrite an existing password when omitted/sanitized from server)
+      const usersWithPassword = liveUsers.filter((u) => Boolean(u.password));
+      const usersWithoutPassword = liveUsers.filter((u) => !u.password);
 
-      if (usersPayload.length > 0) {
-        const { error: usersError } = await client.from('app_users').upsert(usersPayload, { onConflict: 'id' });
+      if (usersWithPassword.length > 0) {
+        const payload = usersWithPassword.map((u) => ({
+          id: u.id,
+          name: u.name,
+          username: u.username,
+          email: u.email,
+          role: u.role,
+          department: u.department,
+          avatar: u.avatar,
+          permissions: u.permissions || [],
+          password: u.password,
+        }));
+        const { error: usersError } = await client.from('app_users').upsert(payload, { onConflict: 'id' });
         if (usersError) {
           if (handleSupabaseFailure(usersError)) {
+            recordCloudSyncEvent({ target: 'app_users', action: 'رفع المستخدمين', status: 'error', message: usersError.message || 'تعذر الوصول إلى Supabase' });
             if (!isSilent) {
               showToast('تعذر الوصول إلى خادم Supabase (DNS/Network). تم حفظ كافة التعديلات محلياً وعلى الخادم بنجاح.', 'warning', 6000);
             }
             return;
           }
-          if (!usersError.message?.includes('does not exist')) {
+          if (!isMissingTableError(usersError)) {
+            recordCloudSyncEvent({ target: 'app_users', action: 'رفع المستخدمين', status: 'error', message: usersError.message || 'خطأ في مزامنة المستخدمين' });
             console.warn('Users sync note:', usersError);
+          }
+        }
+      }
+
+      if (usersWithoutPassword.length > 0) {
+        for (const u of usersWithoutPassword) {
+          const { error: updErr } = await client
+            .from('app_users')
+            .update({
+              name: u.name,
+              username: u.username,
+              email: u.email,
+              role: u.role,
+              department: u.department,
+              avatar: u.avatar,
+              permissions: u.permissions || [],
+            })
+            .eq('id', u.id);
+          if (updErr && handleSupabaseFailure(updErr)) {
+            break;
           }
         }
       }
@@ -5596,8 +5708,63 @@ export default function App() {
         }
       }
 
-      // 4. Upsert system_cloud_store (all shared modules & settings)
+      // 3.7 Upsert dedicated tables: epayment_jira_tickets, managed_issues, saved_presentations
       const nowIso = new Date().toISOString();
+      if (liveJira.length > 0) {
+        const jiraRows = liveJira.map((t: any) => ({
+          id: String(t.id),
+          ticket_key: t.ticketKey || null,
+          stream: t.stream || null,
+          summary: t.summary || '',
+          status: t.status || 'Open',
+          priority: t.priority || 'Medium',
+          assignee: t.assignee || null,
+          reporter: t.reporter || null,
+          created_date: t.createdDate || null,
+          updated_date: t.updatedDate || null,
+          due_date: t.dueDate || null,
+          payload: t,
+          updated_at: nowIso,
+        }));
+        const { error: jiraErr } = await client.from('epayment_jira_tickets').upsert(jiraRows, { onConflict: 'id' });
+        if (jiraErr) {
+          if (!isMissingTableError(jiraErr)) {
+            recordCloudSyncEvent({ target: 'epayment_jira_tickets', action: 'رفع تذاكر Jira', status: 'error', message: jiraErr.message || 'خطأ في جدول Jira' });
+          }
+        }
+      }
+
+      if (liveManagedIssues.length > 0) {
+        const managedRows = liveManagedIssues.map((m: any) => ({
+          id: String(m.id),
+          title: m.serviceName || m.description || '',
+          status: m.status || 'Open',
+          priority: 'Medium',
+          owner: m.lastHandler || null,
+          payload: m,
+          updated_at: nowIso,
+        }));
+        const { error: managedErr } = await client.from('managed_issues').upsert(managedRows, { onConflict: 'id' });
+        if (managedErr && !isMissingTableError(managedErr)) {
+          recordCloudSyncEvent({ target: 'managed_issues', action: 'رفع المشاكل المُدارة', status: 'error', message: managedErr.message || 'خطأ في جدول managed_issues' });
+        }
+      }
+
+      if (livePresentations.length > 0) {
+        const presRows = livePresentations.map((p: any) => ({
+          id: String(p.id),
+          title: p.title || '',
+          created_by: p.createdBy || null,
+          payload: p,
+          updated_at: nowIso,
+        }));
+        const { error: presErr } = await client.from('saved_presentations').upsert(presRows, { onConflict: 'id' });
+        if (presErr && !isMissingTableError(presErr)) {
+          recordCloudSyncEvent({ target: 'saved_presentations', action: 'رفع العروض التقديمية', status: 'error', message: presErr.message || 'خطأ في جدول saved_presentations' });
+        }
+      }
+
+      // 4. Upsert system_cloud_store (all shared modules & settings + fallback copy)
       const systemStorePayload = [
         { key: 'categories', data: liveCategories, updated_at: nowIso },
         { key: 'tags', data: liveTags, updated_at: nowIso },
@@ -5615,12 +5782,14 @@ export default function App() {
       const { error: storeError } = await client.from('system_cloud_store').upsert(systemStorePayload, { onConflict: 'key' });
       if (storeError) {
         if (handleSupabaseFailure(storeError)) {
+          recordCloudSyncEvent({ target: 'system_cloud_store', action: 'رفع الإعدادات', status: 'error', message: storeError.message || 'تعذر الوصول إلى Supabase' });
           if (!isSilent) {
             showToast('تعذر الوصول إلى خادم Supabase (DNS/Network). تم حفظ كافة التعديلات محلياً وعلى الخادم بنجاح.', 'warning', 6000);
           }
           return;
         }
-        if (!storeError.message?.includes('does not exist')) {
+        if (!isMissingTableError(storeError)) {
+          recordCloudSyncEvent({ target: 'system_cloud_store', action: 'رفع الإعدادات', status: 'error', message: storeError.message || 'خطأ في حفظ الإعدادات' });
           console.warn('Store sync note:', storeError);
         }
       }
@@ -5631,6 +5800,13 @@ export default function App() {
         lastSync: new Date().toLocaleTimeString('ar-EG'),
       }));
 
+      recordCloudSyncEvent({
+        target: 'Supabase',
+        action: isSilent ? 'مزامنة تلقائية' : 'مزامنة يدوية شاملة',
+        status: 'ok',
+        message: `${liveIssues.length} تذكرة • ${liveUsers.length} مستخدم • ${liveJira.length} Jira • ${liveManagedIssues.length} مشكلة مُدارة`,
+      });
+
       if (!isSilent) {
         showToast(
           `تمت المزامنة الشاملة بنجاح (${liveIssues.length} تذكرة • ${liveUsers.length} مستخدم • ${liveCab.length} CAB • ${liveCrisis.length} أزمة • ${liveJira.length} Jira • ${ownSyncTasks.length} مهمة)`,
@@ -5640,6 +5816,12 @@ export default function App() {
         addAuditLog('مزامنة سحابية شاملة', `تم حفظ وتحديث ${liveIssues.length} تذكرة و ${liveUsers.length} مستخدم و ${liveCab.length} نشاط CAB و ${liveCrisis.length} سجل أزمة و ${liveJira.length} تذكرة Jira في Supabase`);
       }
     } catch (e: any) {
+      recordCloudSyncEvent({
+        target: 'Supabase',
+        action: isSilent ? 'مزامنة تلقائية' : 'مزامنة يدوية شاملة',
+        status: 'error',
+        message: e?.message || 'حدث خطأ غير متوقع أثناء المزامنة',
+      });
       if (!isSilent) {
         showToast(`تنبيه المزامنة: ${e.message || 'تأكد من إنشاء الجداول عبر كود SQL المتاح في المنظومة'}`, 'error', 5000);
       }
@@ -5773,6 +5955,37 @@ export default function App() {
         }
       }
 
+      // 3.7 Pull dedicated tables (with fallback to system_cloud_store below)
+      let pulledJiraFromTable = false;
+      const { data: jiraTableData, error: jiraTableErr } = await client.from('epayment_jira_tickets').select('*');
+      if (!jiraTableErr && Array.isArray(jiraTableData) && jiraTableData.length > 0) {
+        const mappedJira = jiraTableData.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+        epaymentJiraTicketsRef.current = mappedJira;
+        setEpaymentJiraTickets(mappedJira);
+        try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(mappedJira)); } catch {}
+        pulledJiraFromTable = true;
+      }
+
+      let pulledManagedFromTable = false;
+      const { data: managedTableData, error: managedTableErr } = await client.from('managed_issues').select('*');
+      if (!managedTableErr && Array.isArray(managedTableData) && managedTableData.length > 0) {
+        const mappedManaged = managedTableData.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+        managedIssuesRef.current = mappedManaged;
+        setManagedIssues(mappedManaged);
+        try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(mappedManaged)); } catch {}
+        pulledManagedFromTable = true;
+      }
+
+      let pulledPresFromTable = false;
+      const { data: presTableData, error: presTableErr } = await client.from('saved_presentations').select('*');
+      if (!presTableErr && Array.isArray(presTableData) && presTableData.length > 0) {
+        const mappedPres = presTableData.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+        savedPresentationsRef.current = mappedPres;
+        setSavedPresentations(mappedPres);
+        try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(mappedPres)); } catch {}
+        pulledPresFromTable = true;
+      }
+
       // 4. Pull system_cloud_store
       const { data: storeData, error: storeErr } = await client.from('system_cloud_store').select('*');
       if (!storeErr && storeData) {
@@ -5819,19 +6032,19 @@ export default function App() {
             try {
               localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(row.data));
             } catch {}
-          } else if (row.key === 'epayment_jira_tickets' && Array.isArray(row.data)) {
+          } else if (!pulledJiraFromTable && row.key === 'epayment_jira_tickets' && Array.isArray(row.data)) {
             epaymentJiraTicketsRef.current = row.data;
             setEpaymentJiraTickets(row.data);
             try {
               localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(row.data));
             } catch {}
-          } else if (row.key === 'managed_issues' && Array.isArray(row.data)) {
+          } else if (!pulledManagedFromTable && row.key === 'managed_issues' && Array.isArray(row.data)) {
             managedIssuesRef.current = row.data;
             setManagedIssues(row.data);
             try {
               localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(row.data));
             } catch {}
-          } else if (row.key === 'saved_presentations' && Array.isArray(row.data)) {
+          } else if (!pulledPresFromTable && row.key === 'saved_presentations' && Array.isArray(row.data)) {
             savedPresentationsRef.current = row.data;
             setSavedPresentations(row.data);
             try {
@@ -5847,8 +6060,21 @@ export default function App() {
         lastSync: new Date().toLocaleTimeString('ar-EG'),
       }));
 
+      recordCloudSyncEvent({
+        target: 'Supabase',
+        action: isSilent ? 'استيراد تلقائي' : 'استيراد يدوي شامل',
+        status: 'ok',
+        message: `${pulledIssues} تذكرة • ${pulledUsers} مستخدم • ${pulledCab} CAB • ${pulledCrisis} أزمة`,
+      });
+
       addAuditLog('استيراد سحابي شامل', `تم استيراد ${pulledIssues} تذكرة و ${pulledUsers} مستخدم و ${pulledCab} نشاط CAB و ${pulledCrisis} سجل أزمة من Supabase`);
     } catch (e: any) {
+      recordCloudSyncEvent({
+        target: 'Supabase',
+        action: isSilent ? 'استيراد تلقائي' : 'استيراد يدوي شامل',
+        status: 'error',
+        message: e?.message || 'تعذر الاستيراد من السحابة',
+      });
       console.warn('Pull cloud error:', e);
     }
   };
@@ -6467,6 +6693,7 @@ export default function App() {
           <div className="flex-1 overflow-y-auto">
             <CustomerPortalView
               issues={issues}
+              initialTicketId={deepLinkedTicketId}
               onSelectTicket={handleSelectTicketById}
               onUpdateIssue={handleUpdateIssue}
               onAddComment={handleAddComment}
@@ -7042,6 +7269,7 @@ export default function App() {
         {hasPermission(currentUser, 'page.customer') && currentTab === 'customer' && (
           <CustomerPortalView
             issues={issues}
+            initialTicketId={deepLinkedTicketId}
             onSelectTicket={handleSelectTicketById}
             onUpdateIssue={handleUpdateIssue}
             onAddComment={handleAddComment}

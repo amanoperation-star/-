@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { 
   Home,
   LayoutDashboard, 
@@ -762,10 +763,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setShowUserDropdown(!showUserDropdown)}
-                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-sky-600 dark:from-indigo-600 dark:to-purple-600 text-white font-bold flex items-center justify-center text-xs shadow-md shrink-0 cursor-pointer hover:opacity-90 transition active:scale-95"
+                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-sky-600 dark:from-indigo-600 dark:to-purple-600 text-white font-bold flex items-center justify-center text-xs shadow-md shrink-0 cursor-pointer hover:opacity-90 transition active:scale-95 overflow-hidden"
                 title="تبديل المستخدم"
               >
-                {currentUser.avatar}
+                <UserAvatar avatar={currentUser.avatar} name={currentUser.name} className="w-full h-full flex items-center justify-center" />
               </button>
               {!isCollapsed && (
                 <div className="min-w-0 flex-1 text-right">
@@ -836,9 +837,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
  }`}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]">
-                        {u.avatar}
-                      </span>
+                      <UserAvatar
+                        avatar={u.avatar}
+                        name={u.name}
+                        className="w-6 h-6 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]"
+                      />
                       <span className="font-bold">{u.name}</span>
                     </div>
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
@@ -871,9 +874,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
 
             <div className="text-center py-2 space-y-2">
-              <span className="w-14 h-14 rounded-2xl bg-indigo-600 text-white font-bold flex items-center justify-center text-xl mx-auto shadow-lg">
-                {targetUser.avatar}
-              </span>
+              <UserAvatar
+                avatar={targetUser.avatar}
+                name={targetUser.name}
+                className="w-14 h-14 rounded-2xl bg-indigo-600 text-white font-bold flex items-center justify-center text-xl mx-auto shadow-lg"
+              />
               <div>
                 <p className="font-black text-sm text-slate-900 dark:text-white">{targetUser.name}</p>
                 <p className="text-xs text-slate-500">{targetUser.role} • {targetUser.department}</p>

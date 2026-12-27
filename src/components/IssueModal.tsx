@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { showToast } from '../utils/toast';
+import { uploadAttachmentToSupabaseStorage } from '../utils/cloudSyncLog';
 import {
   X,
   Paperclip,
@@ -266,14 +267,30 @@ export const IssueModal: React.FC<IssueModalProps> = ({
  }
  };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 2 * 1024 * 1024) {
-      showToast('حجم الملف المرفق يتجاوز الحد المسموح به (2 ميجابايت)!', 'warning');
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('حجم الملف المرفق يتجاوز الحد المسموح به (5 ميجابايت)!', 'warning');
       return;
- }
+    }
+
+    const uploaded = await uploadAttachmentToSupabaseStorage(file, 'tickets');
+    if (uploaded) {
+      setAttachment({
+        name: file.name,
+        url: uploaded.url,
+        size: `${(file.size / 1024).toFixed(1)} KB`,
+      });
+      showToast('تم رفع المرفق إلى التخزين السحابي بنجاح', 'success');
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('التخزين السحابي غير متاح حالياً؛ الحد الأقصى للحفظ المحلي هو 2 ميجابايت!', 'warning');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -281,10 +298,10 @@ export const IssueModal: React.FC<IssueModalProps> = ({
         name: file.name,
         url: event.target?.result as string,
         size: `${(file.size / 1024).toFixed(1)} KB`,
- });
- };
+      });
+    };
     reader.readAsDataURL(file);
- };
+  };
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();

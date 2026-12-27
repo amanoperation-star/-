@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Search, 
   Clock, 
@@ -16,7 +16,9 @@ import {
   Tag, 
   Star, 
   RefreshCw, 
-  ChevronRight, 
+  ChevronRight,
+  ChevronDown,
+  BookOpen,
   Globe, 
   HelpCircle,
   CheckCircle,
@@ -29,6 +31,7 @@ import { PriorityBadge } from './Badges';
 
 interface CustomerPortalViewProps {
   issues: Issue[];
+  initialTicketId?: string | null;
   onSelectTicket?: (ticketId: string) => void;
   onUpdateIssue?: (issueId: string, updates: Partial<Issue>) => void;
   onAddComment?: (issueId: string, commentText: string, attachment?: { name: string; url: string }) => void;
@@ -36,8 +39,44 @@ interface CustomerPortalViewProps {
   onOpenNewTicketModal: () => void;
 }
 
+const FAQ_CATEGORIES = ['الكل', 'الدفع الإلكتروني', 'التذاكر والمتابعة'] as const;
+
+const FAQ_ITEMS: { id: string; category: Exclude<(typeof FAQ_CATEGORIES)[number], 'الكل'>; question: string; answer: string }[] = [
+  {
+    id: 'faq-1',
+    category: 'التذاكر والمتابعة',
+    question: 'كيف أتابع حالة بلاغي لحظة بلحظة؟',
+    answer: 'أدخل رقم البلاغ (مثال: INC-1001) أو رقم الهاتف أو اسم العميل في شريط البحث أعلاه، ثم انقر على التذكرة للاطلاع على الحالة، المسؤول، عداد اتفاقية مستوى الخدمة (SLA)، وسجل التحديثات.',
+  },
+  {
+    id: 'faq-2',
+    category: 'التذاكر والمتابعة',
+    question: 'هل يمكنني مشاركة رابط مباشر لتذكرة محددة مع زميلي أو العميل؟',
+    answer: 'نعم، افتح تفاصيل التذكرة واضغط على زر "نسخ الرابط" في الشريط العلوي لنسخ رابط مباشر يفتح نفس التذكرة تلقائياً عند مشاركته.',
+  },
+  {
+    id: 'faq-3',
+    category: 'الدفع الإلكتروني',
+    question: 'ماذا أفعل عند تأخر تسوية أو فشل عملية دفع إلكتروني؟',
+    answer: 'يرجى تسجيل بلاغ مع إرفاق رقم العملية (Reference / RRN) وتاريخها واسم التاجر، ليتم تحويله مباشرة لفريق الدفع الإلكتروني والقبول ومطابقته مع البوابة أو البنك.',
+  },
+  {
+    id: 'faq-4',
+    category: 'الدفع الإلكتروني',
+    question: 'ما هي المدة المعتادة لحل بلاغات بوابات الدفع وأجهزة POS؟',
+    answer: 'تُصنف بلاغات التوقف الكلي كحالة حرجة (Critical) وتُعالج فوراً وفق أولوية قصوى، بينما تُعالج الاستفسارات وطلبات التسوية خلال نافذة العمل المعتمدة حسب مستوى الأولوية.',
+  },
+  {
+    id: 'faq-8',
+    category: 'التذاكر والمتابعة',
+    question: 'كيف أقيم جودة الخدمة بعد إغلاق البلاغ؟',
+    answer: 'بعد تحول حالة التذكرة إلى "منجز" أو "مغلق"، يظهر قسم تقييم رضا العملاء (CSAT) داخل تفاصيل التذكرة حيث يمكنك اختيار التقييم من 1 إلى 5 نجوم وإضافة ملاحظتك.',
+  },
+];
+
 export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   issues,
+  initialTicketId,
   onSelectTicket,
   onUpdateIssue,
   onAddComment,
@@ -45,11 +84,33 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   onOpenNewTicketModal,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(initialTicketId || null);
   const [clientCommentInput, setClientCommentInput] = useState('');
   const [selectedRating, setSelectedRating] = useState<number>(5);
   const [ratingComment, setRatingComment] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('All');
+  const [faqQuery, setFaqQuery] = useState('');
+  const [faqCategory, setFaqCategory] = useState<(typeof FAQ_CATEGORIES)[number]>('الكل');
+  const [openFaqId, setOpenFaqId] = useState<string | null>('faq-1');
+
+  useEffect(() => {
+    if (!initialTicketId) return;
+    setSearchTerm(initialTicketId);
+    const matched = issues.find((i) => i.id.toLowerCase() === initialTicketId.toLowerCase());
+    if (matched) {
+      setSelectedTicketId(matched.id);
+    } else {
+      setSelectedTicketId(initialTicketId);
+    }
+  }, [initialTicketId, issues]);
+
+  const filteredFaqs = FAQ_ITEMS.filter((item) => {
+    const matchCat = faqCategory === 'الكل' || item.category === faqCategory;
+    if (!matchCat) return false;
+    if (!faqQuery.trim()) return true;
+    const q = faqQuery.toLowerCase();
+    return item.question.toLowerCase().includes(q) || item.answer.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
+  });
 
   // Find matching tickets by search term (Ticket ID, Phone, Client name, Email)
   const filteredIssues = issues.filter((i) => {
@@ -422,6 +483,89 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Knowledge Base / FAQ Section */}
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
+          <div className="space-y-1">
+            <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <BookOpen className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              <span>قاعدة المعرفة والأسئلة الشائعة</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              إجابات سريعة لأكثر الاستفسارات شيوعاً حول متابعة البلاغات، الدفع الإلكتروني، واتفاقيات مستوى الخدمة.
+            </p>
+          </div>
+          <div className="relative w-full md:w-80">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={faqQuery}
+              onChange={(e) => setFaqQuery(e.target.value)}
+              placeholder="ابحث في الأسئلة الشائعة..."
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pr-10 pl-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {FAQ_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setFaqCategory(cat)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                faqCategory === cat
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        {filteredFaqs.length === 0 ? (
+          <div className="text-center py-8 text-xs text-slate-500 dark:text-slate-400">
+            لا توجد أسئلة مطابقة لبحثك. يمكنك فتح بلاغ جديد ليتواصل معك فريق الدعم مباشرة.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredFaqs.map((faq) => {
+              const isOpen = openFaqId === faq.id;
+              return (
+                <div
+                  key={faq.id}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 overflow-hidden transition"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-right cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition"
+                  >
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                        {faq.category}
+                      </span>
+                      <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
+                        {faq.question}
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180 text-indigo-500' : ''}`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-4 pb-4 pt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-200/70 dark:border-slate-700/60">
+                      {faq.answer}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

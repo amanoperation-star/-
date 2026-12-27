@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { 
   Headset, 
   Home,
@@ -1022,9 +1023,12 @@ export const Header: React.FC<HeaderProps> = ({
                 className="flex items-center gap-1.5 bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#0A4A72]/88 dark:border-[#38BDF8]/36 dark:hover:border-[#67E8F9]/68 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95"
                 title={language === 'en' ? 'Switch user or log out' : 'تبديل المستخدم أو تسجيل الخروج'}
               >
-                <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:via-[#0866FF] dark:to-[#8B24FF] text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">
-                  {currentUser.avatar || currentUser.name.charAt(0) || 'أ'}
-                </div>
+                <UserAvatar
+                  avatar={currentUser.avatar}
+                  name={currentUser.name}
+                  fallbackText="أ"
+                  className="w-6 h-6 rounded-lg bg-gradient-to-tr from-sky-500 to-sky-600 dark:from-[#00B4C7] dark:via-[#0866FF] dark:to-[#8B24FF] text-white font-extrabold text-[11px] flex items-center justify-center shrink-0"
+                />
                 <div className="hidden sm:flex flex-col text-right pl-0.5">
                   <span className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate max-w-[85px]">{currentUser.name || 'أحمد العتيبي'}</span>
                   <span className="text-[8px] text-sky-700 dark:text-[#38DFF2] font-bold leading-tight uppercase">{currentUser.role || 'Admin'}</span>
@@ -1060,9 +1064,11 @@ export const Header: React.FC<HeaderProps> = ({
  }`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-lg bg-sky-600 dark:bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]">
-                          {u.avatar || u.name.charAt(0)}
-                        </span>
+                        <UserAvatar
+                          avatar={u.avatar}
+                          name={u.name}
+                          className="w-6 h-6 rounded-lg bg-sky-600 dark:bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]"
+                        />
                         <span>{u.name}</span>
                       </div>
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 font-bold">

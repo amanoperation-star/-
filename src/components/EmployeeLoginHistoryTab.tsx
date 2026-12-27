@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { 
   Users, 
   Clock, 
@@ -342,11 +343,13 @@ export const EmployeeLoginHistoryTab: React.FC<EmployeeLoginHistoryTabProps> = (
                     : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-900/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700/80'
  }`}
               >
-                <span className={`w-5 h-5 rounded-lg text-[10px] font-bold flex items-center justify-center ${
-                  isSelected ? 'bg-white text-emerald-800' : 'bg-indigo-600 text-white'
- }`}>
-                  {u.avatar || u.name.charAt(0)}
-                </span>
+                <UserAvatar
+                  avatar={u.avatar}
+                  name={u.name}
+                  className={`w-5 h-5 rounded-lg text-[10px] font-bold flex items-center justify-center ${
+                    isSelected ? 'bg-white text-emerald-800' : 'bg-indigo-600 text-white'
+                  }`}
+                />
                 <span>{u.name}</span>
                 <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-slate-400'}`} title={isOnline ? 'متصل الآن' : 'غير متصل'}></span>
               </button>
@@ -359,9 +362,11 @@ export const EmployeeLoginHistoryTab: React.FC<EmployeeLoginHistoryTabProps> = (
       {selectedUser && (
         <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-5 rounded-3xl border border-indigo-900/50 shadow-xl flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-500 to-emerald-400 text-white font-black text-xl flex items-center justify-center shadow-lg shadow-indigo-500/30 ring-4 ring-white/10">
-              {selectedUser.avatar || selectedUser.name.charAt(0)}
-            </div>
+            <UserAvatar
+              avatar={selectedUser.avatar}
+              name={selectedUser.name}
+              className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-500 to-emerald-400 text-white font-black text-xl flex items-center justify-center shadow-lg shadow-indigo-500/30 ring-4 ring-white/10"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="text-lg font-black">{selectedUser.name}</h4>

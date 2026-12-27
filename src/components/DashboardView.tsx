@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { CircularSlaGauge } from './CircularSlaGauge';
+import { UserAvatar } from './UserAvatar';
 import { 
   FolderOpen, 
   AlertCircle, 
@@ -964,9 +965,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   className="p-3 bg-slate-50 dark:bg-slate-900/80 rounded-2xl border border-slate-200 dark:border-slate-700/60 flex items-center justify-between"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-600/30 border border-indigo-200 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300 font-black flex items-center justify-center text-xs">
-                      {u.avatar}
-                    </div>
+                    <UserAvatar
+                      avatar={u.avatar}
+                      name={u.name}
+                      className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-600/30 border border-indigo-200 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300 font-black flex items-center justify-center text-xs"
+                    />
                     <div>
                       <h4 className="font-bold text-xs text-slate-900 dark:text-white">{u.name}</h4>
                       <p className="text-[10px] text-slate-500 dark:text-slate-400">{u.department}</p>
