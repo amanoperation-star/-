@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import supabaseSchemaSql from '../data/supabase_schema.sql?raw';
 import {
   UsersSheetImportModal,
@@ -120,6 +120,7 @@ interface AdminViewProps {
   realtimeStatus?: SyncConnectionStatus;
   onlineUsers?: ActiveUserPresence[];
   totalConnections?: number;
+  latencyMs?: number;
   onRefreshRealtime?: () => void;
   currentUser?: AppUser;
   externalVendors?: ExternalVendor[];
@@ -174,6 +175,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   realtimeStatus = 'connected',
   onlineUsers = [],
   totalConnections = 1,
+  latencyMs = 0,
   onRefreshRealtime,
   currentUser,
   externalVendors = [],
@@ -701,6 +703,142 @@ export const AdminView: React.FC<AdminViewProps> = ({
  }))
     .filter((group) => group.items.length > 0);
 
+  const connectionMetrics = useMemo(() => {
+    const isRealtimeLive = realtimeStatus === 'connected';
+    const isCloudLive = Boolean(supabaseConfig.connected);
+    if (!isCloudLive && !isRealtimeLive) {
+      return { percent: 0, label: 'غير متصل', colorClass: 'text-rose-400', latencyText: '—' };
+    }
+    if (realtimeStatus === 'connecting') {
+      return { percent: 42, label: 'جارٍ الاتصال...', colorClass: 'text-amber-400', latencyText: latencyMs > 0 ? `${latencyMs}ms` : '—' };
+    }
+    const ms = latencyMs > 0 ? latencyMs : 40;
+    let pct = 100;
+    if (ms <= 40) pct = 100;
+    else if (ms <= 80) pct = Math.round(98 - ((ms - 40) / 40) * 6);
+    else if (ms <= 150) pct = Math.round(92 - ((ms - 80) / 70) * 14);
+    else if (ms <= 300) pct = Math.round(78 - ((ms - 150) / 150) * 20);
+    else if (ms <= 600) pct = Math.round(58 - ((ms - 300) / 300) * 23);
+    else pct = Math.max(15, Math.round(35 - ((ms - 600) / 600) * 20));
+
+    if (!isCloudLive && isRealtimeLive) {
+      pct = Math.min(pct, 65);
+    }
+
+    const label =
+      pct >= 90 ? 'ممتاز' :
+      pct >= 75 ? 'جيد جداً' :
+      pct >= 55 ? 'متوسط' :
+      pct >= 30 ? 'ضعيف' : 'ضعيف جداً';
+
+    const colorClass =
+      pct >= 80 ? 'text-sky-400' :
+      pct >= 60 ? 'text-yellow-300' :
+      pct >= 40 ? 'text-orange-400' : 'text-rose-400';
+
+    return {
+      percent: pct,
+      label,
+      colorClass,
+      latencyText: latencyMs > 0 ? `${latencyMs}ms` : 'مباشر',
+    };
+  }, [supabaseConfig.connected, realtimeStatus, latencyMs]);
+
+  const uniqueOnlineUsers = useMemo(() => {
+    const seen = new Map<string, ActiveUserPresence & { tabs: number }>();
+    for (const u of onlineUsers) {
+      if (!u?.name) continue;
+      const key = `${u.name.trim().toLowerCase()}|${(u.department || u.role || '').trim().toLowerCase()}`;
+      const existing = seen.get(key);
+      if (existing) {
+        existing.tabs += 1;
+      } else {
+        seen.set(key, { ...u, tabs: 1 });
+      }
+    }
+    if (seen.size === 0 && currentUser?.name) {
+      seen.set(`self|${currentUser.name}`, {
+        name: currentUser.name,
+        role: currentUser.role,
+        department: currentUser.department,
+        joinedAt: new Date().toISOString(),
+        tabs: 1,
+      });
+    }
+    return Array.from(seen.values());
+  }, [onlineUsers, currentUser]);
+
+  const renderSegmentedConnectionBar = (darkSurface = true) => {
+    const totalSegments = 36;
+    const filledSegments = Math.round((connectionMetrics.percent / 100) * totalSegments);
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <div
+          dir="ltr"
+          className={`inline-flex items-center gap-[3px] px-1.5 py-1 rounded-lg border shadow-inner ${
+            darkSurface
+              ? 'bg-slate-950/90 border-slate-700/80'
+              : 'bg-white dark:bg-slate-950/90 border-slate-300 dark:border-slate-700'
+          }`}
+          role="progressbar"
+          aria-valuenow={connectionMetrics.percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={`نسبة الاتصال ${connectionMetrics.percent}%`}
+        >
+          {Array.from({ length: totalSegments }).map((_, idx) => {
+            const isFilled = idx < filledSegments;
+            const ratio = idx / (totalSegments - 1);
+            let segmentColor = '';
+            if (isFilled) {
+              if (ratio < 0.54) {
+                segmentColor = 'bg-gradient-to-b from-sky-300 via-sky-500 to-blue-600 shadow-[0_0_4px_rgba(56,189,248,0.45)]';
+              } else if (ratio < 0.80) {
+                segmentColor = 'bg-gradient-to-b from-yellow-200 via-yellow-400 to-amber-400 shadow-[0_0_4px_rgba(250,204,21,0.4)]';
+              } else if (ratio < 0.93) {
+                segmentColor = 'bg-gradient-to-b from-amber-400 via-orange-500 to-orange-600 shadow-[0_0_4px_rgba(249,115,22,0.45)]';
+              } else {
+                segmentColor = 'bg-gradient-to-b from-red-500 to-red-700 shadow-[0_0_4px_rgba(239,68,68,0.5)]';
+              }
+            } else {
+              segmentColor = darkSurface
+                ? 'bg-rose-300/20'
+                : 'bg-rose-200/70 dark:bg-slate-700/60';
+            }
+            return (
+              <span
+                key={idx}
+                className={`w-[5px] sm:w-[6px] h-[16px] rounded-[2px] transition-all duration-300 ${segmentColor}`}
+              />
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          <strong className={`font-mono text-sm font-black ${darkSurface ? connectionMetrics.colorClass : 'text-slate-900 dark:text-white'}`}>
+            {connectionMetrics.percent}%
+          </strong>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+              connectionMetrics.percent >= 80
+                ? 'bg-sky-500/15 text-sky-300 border-sky-400/30'
+                : connectionMetrics.percent >= 60
+                ? 'bg-yellow-500/15 text-yellow-300 border-yellow-400/30'
+                : connectionMetrics.percent >= 35
+                ? 'bg-orange-500/15 text-orange-300 border-orange-400/30'
+                : 'bg-rose-500/15 text-rose-300 border-rose-400/30'
+            }`}
+          >
+            {connectionMetrics.label}
+          </span>
+          <span className={`font-mono text-[11px] ${darkSurface ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'}`}>
+            ({connectionMetrics.latencyText})
+          </span>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* ======================================================== */}
@@ -740,12 +878,114 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <span>الأقسام: <strong className="text-white font-mono">{categories.length}</strong></span>
               </div>
               <div className="bg-slate-900/80 border border-slate-700/80 px-3 py-1 rounded-xl flex items-center gap-1.5 text-slate-300">
-                <Cloud className="w-3.5 h-3.5 text-emerald-400" />
-                <span>السحابة: <strong className="text-emerald-400 font-bold">مسجلة ونشطة تلقائياً</strong></span>
+                <Cloud className={`w-3.5 h-3.5 ${supabaseConfig.connected ? 'text-emerald-400' : 'text-amber-400'}`} />
+                <span>
+                  السحابة:{' '}
+                  <strong className={`${supabaseConfig.connected ? 'text-emerald-400' : 'text-amber-300'} font-bold`}>
+                    {supabaseConfig.connected ? 'متصلة وتلقائية' : 'وضع محلي'}
+                  </strong>
+                </span>
               </div>
               <div className="bg-slate-900/80 border border-slate-700/80 px-3 py-1 rounded-xl flex items-center gap-1.5 text-slate-300">
                 <Star className="w-3.5 h-3.5 text-amber-400" />
                 <span>مؤشر CSAT: <strong className="text-amber-300 font-mono">{avgCsat}</strong></span>
+              </div>
+            </div>
+
+            {/* System-style Last Cloud Sync Status Bar */}
+            <div
+              className={`mt-2 inline-flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-full border backdrop-blur-xs text-xs transition-colors ${
+                supabaseConfig.connected
+                  ? 'bg-emerald-950/60 border-emerald-500/35 text-emerald-200'
+                  : 'bg-rose-950/50 border-rose-500/35 text-rose-200'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 font-bold">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    supabaseConfig.connected
+                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                      : 'bg-rose-400'
+                  }`}
+                />
+                <span>{supabaseConfig.connected ? 'السحابة متصلة' : 'غير متصل بالسحابة'}</span>
+              </span>
+              <span className="w-px h-3.5 bg-white/15" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 font-semibold text-white/90">
+                <Clock className={`w-3.5 h-3.5 ${supabaseConfig.connected ? 'text-emerald-300' : 'text-rose-300'}`} />
+                <span className="text-slate-300">آخر مزامنة:</span>
+                <strong className="font-mono text-white tracking-tight">
+                  {supabaseConfig.lastSync || 'لم تتم بعد'}
+                </strong>
+              </span>
+              <button
+                type="button"
+                disabled={isTestingSb}
+                onClick={async () => {
+                  setIsTestingSb(true);
+                  try {
+                    await Promise.resolve(onSyncSupabaseNow());
+                  } finally {
+                    setIsTestingSb(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] transition disabled:opacity-60 cursor-pointer"
+                title="مزامنة الآن"
+              >
+                <RefreshCw className={`w-3 h-3 ${isTestingSb ? 'animate-spin' : ''}`} />
+                <span>{isTestingSb ? 'جارٍ...' : 'مزامنة الآن'}</span>
+              </button>
+            </div>
+
+            {/* Live Connection Quality Bar + Currently Online Team Members Strip */}
+            <div className="mt-3 flex flex-col xl:flex-row xl:items-center gap-3 pt-3 border-t border-white/10">
+              {/* Segmented Connection Strength Bar */}
+              <div className="flex flex-wrap items-center gap-2.5 bg-slate-900/70 border border-slate-700/70 px-3.5 py-2 rounded-2xl">
+                <span className="text-[11px] font-bold text-slate-300 inline-flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-sky-400" />
+                  <span>قوة الاتصال:</span>
+                </span>
+                {renderSegmentedConnectionBar(true)}
+              </div>
+
+              {/* Online Team Members Strip */}
+              <div className="flex flex-wrap items-center gap-2 bg-slate-900/70 border border-slate-700/70 px-3.5 py-2 rounded-2xl flex-1 min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-300 shrink-0">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                  <span>الفريق المتصل الآن ({uniqueOnlineUsers.length}):</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {uniqueOnlineUsers.slice(0, 8).map((u, idx) => {
+                    const isSelf = currentUser && u.name === currentUser.name;
+                    return (
+                      <button
+                        key={`${u.name}-${idx}`}
+                        type="button"
+                        onClick={() => setAdminTab('supabase')}
+                        title={`${u.name} — ${u.department || u.role}${u.location ? ` • ${u.location}` : ''}`}
+                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-0.5 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-slate-600/70 text-[11px] font-bold text-white transition cursor-pointer"
+                      >
+                        <span className="relative w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[10px] font-black">
+                          {u.name.charAt(0)}
+                          <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-slate-900" />
+                        </span>
+                        <span className="max-w-[110px] truncate">
+                          {u.name}
+                          {isSelf ? ' (أنت)' : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {uniqueOnlineUsers.length > 8 && (
+                    <button
+                      type="button"
+                      onClick={() => setAdminTab('supabase')}
+                      className="px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-[10px] font-bold text-indigo-200 hover:bg-indigo-500/30 cursor-pointer"
+                    >
+                      +{uniqueOnlineUsers.length - 8} آخرين
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -1948,10 +2188,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <h4 className="font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
                     <span>المزامنة اللحظية بين الفروع</span>
                   </h4>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-                      السحابة مسجلة ونشطة تلقائياً • متصلة ومزامنة فورية بين جميع الأجهزة والمتصفحات
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    <span
+                      className={`text-xs font-bold flex items-center gap-1.5 ${
+                        supabaseConfig.connected
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full inline-block ${
+                          supabaseConfig.connected ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`}
+                      />
+                      {supabaseConfig.connected
+                        ? 'السحابة متصلة • الحفظ التلقائي الفوري نشط بين جميع الأجهزة'
+                        : 'وضع العمل المحلي نشط • ستُعاد المزامنة تلقائياً عند توفر الاتصال'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      <Clock className="w-3 h-3 text-emerald-500" />
+                      <span>آخر مزامنة:</span>
+                      <span className="font-mono">{supabaseConfig.lastSync || 'لم تتم بعد'}</span>
                     </span>
                   </div>
                 </div>
@@ -1982,12 +2239,26 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </p>
             </div>
 
+            {/* Explanation & Live Connection Quality Bar */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/70 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100 font-black text-xs">
+                  <Activity className="w-4 h-4 text-sky-500" />
+                  <span>مؤشر جودة الاتصال اللحظي بالخادم والسحابة</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  يتحدث تلقائياً وفق زمن الاستجابة الفعلي وحالة الاتصال السحابي ({totalConnections} اتصال نشط)
+                </p>
+              </div>
+              {renderSegmentedConnectionBar(false)}
+            </div>
+
             {/* Online Team Members Roster Across Branches */}
             <div className="space-y-3">
               <div className="flex justify-between items-center text-xs font-bold text-slate-700 dark:text-slate-300">
                 <span className="flex items-center gap-1.5">
                   <Users className="w-4 h-4 text-indigo-500" />
-                  <span>المتصلون الآن من الفريق ({onlineUsers.length || 1})</span>
+                  <span>المتصلون الآن من الفريق ({uniqueOnlineUsers.length})</span>
                 </span>
                 <span className="text-xs text-slate-400 font-normal">متصلون عبر الفروع والمناطق</span>
               </div>

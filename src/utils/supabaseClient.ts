@@ -20,7 +20,8 @@ try {
   console.warn('[SupabaseClient] Error reading config from localStorage:', e);
 }
 
-const unreachableSupabaseUrls = new Set<string>();
+const UNREACHABLE_COOLDOWN_MS = 30_000;
+const unreachableSupabaseUrls = new Map<string, number>();
 
 export const getActiveSupabaseUrl = (): string => supabaseUrl.trim().replace(/\/+$/, '');
 
@@ -42,13 +43,19 @@ export const isSupabaseNetworkError = (err: any): boolean => {
 export const isSupabaseUrlReachable = (url?: string): boolean => {
   const target = (url || supabaseUrl || '').trim().replace(/\/+$/, '');
   if (!target || !target.startsWith('https://')) return false;
-  return !unreachableSupabaseUrls.has(target);
+  const failedAt = unreachableSupabaseUrls.get(target);
+  if (failedAt === undefined) return true;
+  if (Date.now() - failedAt >= UNREACHABLE_COOLDOWN_MS) {
+    unreachableSupabaseUrls.delete(target);
+    return true;
+  }
+  return false;
 };
 
 export const markSupabaseUrlUnreachable = (url?: string): void => {
   const target = (url || supabaseUrl || '').trim().replace(/\/+$/, '');
   if (target) {
-    unreachableSupabaseUrls.add(target);
+    unreachableSupabaseUrls.set(target, Date.now());
   }
 };
 
