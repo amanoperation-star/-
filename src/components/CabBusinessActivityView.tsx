@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { showToast } from '../utils/toast';
+import {
+  InlineMeetingScheduler,
+  InlineMeetingConfig,
+  createDefaultInlineMeetingConfig,
+  scheduleInlineGoogleMeeting,
+} from './InlineMeetingScheduler';
 import { 
   Plus, 
   Search, 
@@ -339,6 +345,9 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
 
   // Modals
   const [showModal, setShowModal] = useState(false);
+  const [meetingConfig, setMeetingConfig] = useState<InlineMeetingConfig>(() =>
+    createDefaultInlineMeetingConfig()
+  );
   const [editingActivity, setEditingActivity] = useState<CabBusinessActivity | null>(null);
   const [pendingDeleteActId, setPendingDeleteActId] = useState<string | null>(null);
   const [viewingCardActivity, setViewingCardActivity] = useState<CabBusinessActivity | null>(null);
@@ -676,12 +685,14 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
       status: 'Pending Approval',
       riskLevel: 'Low',
  });
+    setMeetingConfig(createDefaultInlineMeetingConfig());
     setShowModal(true);
  };
 
   const handleOpenEdit = (act: CabBusinessActivity) => {
     setEditingActivity(act);
     setFormData({ ...act });
+    setMeetingConfig(createDefaultInlineMeetingConfig());
     setShowModal(true);
  };
 
@@ -749,6 +760,28 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
  };
       onAddActivity(newAct);
  }
+
+    if (meetingConfig.enabled) {
+      const cfgSnapshot = { ...meetingConfig };
+      const actTitle = (formData.activityName || editingActivity?.activityName || 'CAB Activity').trim();
+      const actScope = formData.scope || editingActivity?.scope || '';
+      const actImpact = formData.serviceImpact || editingActivity?.serviceImpact || '';
+      void scheduleInlineGoogleMeeting(cfgSnapshot, {
+        fallbackTitle: `CAB Meeting: ${actTitle}`,
+        description: `نشاط CAB: ${actTitle}\nالنطاق: ${actScope}\nالأثر: ${actImpact}\nمستوى المخاطر: ${formData.riskLevel || editingActivity?.riskLevel || 'Low'}`,
+      }).then((res) => {
+        if (res.ok) {
+          showToast(
+            res.meetLink
+              ? `تمت جدولة اجتماع CAB مع رابط Google Meet: ${res.meetLink}`
+              : 'تمت جدولة اجتماع CAB بنجاح على Google Calendar.',
+            'success'
+          );
+        } else if (res.error) {
+          showToast(res.error, 'warning');
+        }
+      });
+    }
 
     setShowModal(false);
  };
@@ -2454,6 +2487,17 @@ export const CabBusinessActivityView: React.FC<CabBusinessActivityViewProps> = (
                   />
                 </div>
               </div>
+
+              <InlineMeetingScheduler
+                variant="dark"
+                value={meetingConfig}
+                onChange={setMeetingConfig}
+                defaultTitlePlaceholder={
+                  formData.activityName?.trim()
+                    ? `CAB Meeting: ${formData.activityName.trim()}`
+                    : 'اجتماع مراجعة التغيير CAB'
+                }
+              />
 
               <div className="pt-3 border-t border-slate-800 flex justify-end gap-2 shrink-0">
                 <button

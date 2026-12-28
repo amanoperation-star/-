@@ -18,6 +18,7 @@ import {
   CheckSquare,
   Bell,
   Ticket,
+  Video,
 } from 'lucide-react';
 import { WelcomeHeroBanner } from './WelcomeHeroBanner';
 import { Issue, AppUser, GeneralSettings } from '../types';
@@ -35,6 +36,7 @@ type HomeModuleTab =
   | 'cab'
   | 'crisis'
   | 'epayment-jira'
+  | 'google-meet'
   | 'analytics'
   | 'issue-mgmt'
   | 'presentations';
@@ -55,6 +57,7 @@ interface HomeViewProps {
   managedIssuesCount?: number;
   crisisIncidentsCount?: number;
   epaymentJiraTicketsCount?: number;
+  meetRoomsCount?: number;
   myTasksPendingCount?: number;
   myTodaySummary?: {
     newCount: number;
@@ -80,6 +83,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   managedIssuesCount = 0,
   crisisIncidentsCount = 0,
   epaymentJiraTicketsCount = 0,
+  meetRoomsCount = 0,
   myTasksPendingCount = 0,
   myTodaySummary,
 }) => {
@@ -109,6 +113,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const canCab = hasPermission(currentUser, 'page.cab_board');
   const canCrisis = hasPermission(currentUser, 'page.crisis_center');
   const canEpaymentJira = hasPermission(currentUser, 'page.epayment_jira');
+  const canGoogleMeet = hasPermission(currentUser, 'page.google_meet');
   const canDashboard = hasPermission(currentUser, 'page.dashboard');
   const canAdmin = currentUser?.role === 'Admin';
 
@@ -268,6 +273,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       iconBg: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-300 border-cyan-100 dark:border-cyan-500/30',
       hoverBorder: 'hover:border-cyan-500/50 dark:hover:border-cyan-400/55',
       accentText: 'group-hover:text-cyan-600 dark:group-hover:text-cyan-300',
+    },
+    {
+      id: 'google-meet' as const,
+      visible: canGoogleMeet,
+      title: isEn ? 'Google Workspace Hub' : 'Google Workspace (Meet • Calendar • Gmail)',
+      desc: isEn
+        ? 'Instant Meet rooms, Google Calendar scheduling, and Gmail inbox with ticket conversion.'
+        : 'غرف Google Meet فورية، وجدولة اجتماعات Calendar، وقراءة بريد Gmail وتحويله لتذاكر.',
+      stat: isEn ? `${meetRoomsCount} Rooms` : `${meetRoomsCount} غرفة`,
+      icon: Video,
+      iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300 border-emerald-100 dark:border-emerald-500/30',
+      hoverBorder: 'hover:border-emerald-500/50 dark:hover:border-emerald-400/55',
+      accentText: 'group-hover:text-emerald-600 dark:group-hover:text-emerald-300',
     },
     {
       id: 'dashboard' as const,

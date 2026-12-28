@@ -55,7 +55,8 @@ import {
   PanelRightClose,
   Presentation,
   CheckSquare,
-  Ticket
+  Ticket,
+  Video
 } from 'lucide-react';
 import { AppUser, NotificationItem, SoundSettings, GeneralSettings, Issue, EpaymentJiraTicket } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
@@ -67,11 +68,11 @@ import { verifyPassword } from '../utils/password';
 import { authFetch } from '../utils/authSession';
 
 interface HeaderProps {
-  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   onGoBack?: () => void;
   canGoBack?: boolean;
-  previousTab?: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
+  previousTab?: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
   currentUser: AppUser;
   users: AppUser[];
   issues?: Issue[];
@@ -1231,6 +1232,22 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               )}
 
+              {/* 5d. Google Meet Hub */}
+              {hasPermission(currentUser, 'page.google_meet') && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('google-meet')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
+                    currentTab === 'google-meet'
+                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30 ring-1 ring-emerald-400/40'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70 border border-transparent'
+                  }`}
+                >
+                  <Video className={`w-3.5 h-3.5 ${currentTab === 'google-meet' ? 'text-white' : 'text-emerald-500 dark:text-emerald-400'}`} />
+                  <span className="whitespace-nowrap">Google Workspace</span>
+                </button>
+              )}
+
               {/* Vertical Separator Divider */}
               {(hasPermission(currentUser, 'page.analytics') || currentUser.role === 'Admin') && (
                 <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-1 shrink-0" />
@@ -1296,6 +1313,7 @@ export const Header: React.FC<HeaderProps> = ({
                       hasPermission(currentUser, 'page.cab_board'),
                       hasPermission(currentUser, 'page.crisis_center'),
                       hasPermission(currentUser, 'page.epayment_jira'),
+                      hasPermission(currentUser, 'page.google_meet'),
                       currentUser.role === 'Admin',
                     ].filter(Boolean).length}{' '}
                     أقسام
@@ -1599,6 +1617,16 @@ export const Header: React.FC<HeaderProps> = ({
                   iconBoxStyle: 'bg-cyan-100 border-cyan-200 text-cyan-600 dark:bg-[#0f2f3d] dark:border-cyan-700/50 dark:text-cyan-400',
                   icon: Ticket,
                   permission: 'page.epayment_jira',
+                  adminOnly: false,
+                },
+                {
+                  id: 'google-meet' as const,
+                  title: 'اجتماعات Google Meet',
+                  badgeText: 'اجتماعات فورية',
+                  badgeStyle: 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-[#132e22] dark:border-emerald-800/60 dark:text-emerald-300',
+                  iconBoxStyle: 'bg-emerald-100 border-emerald-200 text-emerald-600 dark:bg-[#132e22] dark:border-emerald-700/50 dark:text-emerald-400',
+                  icon: Video,
+                  permission: 'page.google_meet',
                   adminOnly: false,
                 },
                 {

@@ -40,6 +40,12 @@ import { Issue, CategoryRule, Priority, IssueStatus, AppUser, ExternalVendor } f
 import { calculateDueDate, formatArabicDate, generateExternalTicketRef } from '../utils/sla';
 import { collisionManager, useTicketCollision } from '../utils/collisionDetector';
 import { CollisionAlertBanner } from './CollisionAlertBanner';
+import {
+  InlineMeetingScheduler,
+  InlineMeetingConfig,
+  createDefaultInlineMeetingConfig,
+  scheduleInlineGoogleMeeting,
+} from './InlineMeetingScheduler';
 
 export type ModalDesignType = 'cards' | 'executive' | 'wizard' | 'compact';
 
@@ -92,6 +98,9 @@ export const IssueModal: React.FC<IssueModalProps> = ({
   const [type, setType] = useState(categories[0]?.name || 'تقني / Technical');
   const [desc, setDesc] = useState('');
   const [assigned, setAssigned] = useState(categories[0]?.assignedTeam || 'فريق الدعم البرمجي');
+  const [meetingConfig, setMeetingConfig] = useState<InlineMeetingConfig>(() =>
+    createDefaultInlineMeetingConfig()
+  );
   const [customStaffList, setCustomStaffList] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('ENTERPRISE_CUSTOM_STAFF_V1');
@@ -176,6 +185,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
  }
 
     activeSessionKeyRef.current = currentSessionKey;
+    setMeetingConfig(createDefaultInlineMeetingConfig());
 
     const accountNames = new Set(users.map((u) => u.name.trim()).filter(Boolean));
     const availableCustomStaff = Array.from(
@@ -374,6 +384,27 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       status,
       attachment,
  });
+
+    if (meetingConfig.enabled) {
+      const cfgSnapshot = { ...meetingConfig };
+      const fallbackTitle = `متابعة تذكرة: ${client.trim()} (${type})`;
+      const descText = `العميل: ${client.trim()}\nالتصنيف: ${type}\nالأولوية: ${priority}\nالمسؤول: ${finalOwner}\n\n${desc.trim()}`;
+      void scheduleInlineGoogleMeeting(cfgSnapshot, {
+        fallbackTitle,
+        description: descText,
+      }).then((res) => {
+        if (res.ok) {
+          showToast(
+            res.meetLink
+              ? `تمت جدولة الاجتماع وإرفاق رابط Google Meet: ${res.meetLink}`
+              : 'تمت جدولة الاجتماع بنجاح على Google Calendar.',
+            'success'
+          );
+        } else if (res.error) {
+          showToast(res.error, 'warning');
+        }
+      });
+    }
 
     onClose();
  };
@@ -979,6 +1010,20 @@ export const IssueModal: React.FC<IssueModalProps> = ({
               <CollisionAlertBanner viewers={otherViewers} />
             </div>
           )}
+
+          {/* Optional Inline Google Calendar + Meet Scheduler (available across all 4 layouts) */}
+          <div className="mb-4">
+            <InlineMeetingScheduler
+              value={meetingConfig}
+              onChange={setMeetingConfig}
+              defaultTitlePlaceholder={
+                client.trim()
+                  ? `متابعة تذكرة: ${client.trim()} (${type})`
+                  : 'اجتماع متابعة التذكرة'
+              }
+              suggestedAttendeeEmail={isExternalOwner ? extEmail : clientEmail}
+            />
+          </div>
 
           {/* ---------------------------------------------------- */}
           {/* DESIGN 1: CARDS LAYOUT (بطاقات منظمة وعصرية)         */}

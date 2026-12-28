@@ -51,8 +51,10 @@ import {
   CabBusinessActivity,
   CrisisIncident,
   EpaymentJiraTicket,
+  GoogleMeetRoomRecord,
   PersonalTask
 } from './types';
+import { GoogleMeetView, GoogleMeetLaunchPreset } from './components/GoogleMeetView';
 import { realtimeSync, ActiveUserPresence, SyncConnectionStatus } from './utils/realtimeSync';
 import { realtimeHub } from './utils/realtimeHub';
 import { playNotificationChime } from './utils/audioChime';
@@ -487,7 +489,7 @@ export default function App() {
   }, [appSkin]);
 
   // Tab & Navigation: Default to 'home' (الصفحة الرئيسية) with the welcome banner!
-  type AppTabId = 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
+  type AppTabId = 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
   const [currentTab, setCurrentTabState] = useState<AppTabId>('home');
   const [tabHistory, setTabHistory] = useState<AppTabId[]>([]);
   const currentTabRef = useRef<AppTabId>('home');
@@ -1253,6 +1255,55 @@ export default function App() {
     addAuditLog('حذف جماعي لتذاكر Jira', `تم حذف ${ids.length} تذكرة من قسم E-Payment & Acceptance Jira`);
   };
 
+  // Google Meet Collaboration Rooms State
+  const [meetLaunchPreset, setMeetLaunchPreset] = useState<GoogleMeetLaunchPreset | null>(null);
+  const [meetRooms, setMeetRooms] = useState<GoogleMeetRoomRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(meetRooms));
+    } catch {}
+  }, [meetRooms]);
+
+  const handleAddMeetRoom = (room: GoogleMeetRoomRecord) => {
+    const next = [room, ...meetRoomsRef.current];
+    meetRoomsRef.current = next;
+    setMeetRooms(next);
+    try { localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ meetRooms: next });
+    void upsertSystemStoreKeyToSupabase('google_meet_rooms', next);
+    addAuditLog('إنشاء غرفة Google Meet', `تم إنشاء غرفة ${room.meetingCode} (${room.title})`);
+    addNotification('غرفة Google Meet جديدة 🎥', `${room.title} (${room.meetingCode})`, undefined, 'success');
+  };
+
+  const handleUpdateMeetRoom = (room: GoogleMeetRoomRecord) => {
+    const next = meetRoomsRef.current.map((r) => (r.id === room.id ? room : r));
+    meetRoomsRef.current = next;
+    setMeetRooms(next);
+    try { localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ meetRooms: next });
+    void upsertSystemStoreKeyToSupabase('google_meet_rooms', next);
+  };
+
+  const handleDeleteMeetRoom = (id: string) => {
+    const next = meetRoomsRef.current.filter((r) => r.id !== id);
+    meetRoomsRef.current = next;
+    setMeetRooms(next);
+    try { localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(next)); } catch {}
+    syncFullStateToServer({ meetRooms: next });
+    void upsertSystemStoreKeyToSupabase('google_meet_rooms', next);
+    addAuditLog('حذف غرفة Google Meet', `تم حذف سجل الغرفة ${id}`);
+  };
+
   const canAccessTab = useCallback((user: AppUser, tab: AppTabId): boolean => {
     switch (tab) {
       case 'home':
@@ -1279,6 +1330,8 @@ export default function App() {
         return hasPermission(user, 'page.crisis_center');
       case 'epayment-jira':
         return hasPermission(user, 'page.epayment_jira');
+      case 'google-meet':
+        return hasPermission(user, 'page.google_meet');
       case 'admin':
         return user.role === 'Admin';
       default:
@@ -1294,6 +1347,7 @@ export default function App() {
       'issue-mgmt',
       'crisis',
       'epayment-jira',
+      'google-meet',
       'analytics',
       'presentations',
       'sla',
@@ -1615,6 +1669,8 @@ export default function App() {
   crisisIncidentsRef.current = crisisIncidents;
   const epaymentJiraTicketsRef = useRef(epaymentJiraTickets);
   epaymentJiraTicketsRef.current = epaymentJiraTickets;
+  const meetRoomsRef = useRef(meetRooms);
+  meetRoomsRef.current = meetRooms;
   const managedIssuesRef = useRef(managedIssues);
   managedIssuesRef.current = managedIssues;
   const savedPresentationsRef = useRef(savedPresentations);
@@ -1680,6 +1736,7 @@ export default function App() {
       cabActivities: overrides.cabActivities ?? cabActivitiesRef.current,
       crisisIncidents: overrides.crisisIncidents ?? crisisIncidentsRef.current,
       epaymentJiraTickets: overrides.epaymentJiraTickets ?? epaymentJiraTicketsRef.current,
+      meetRooms: overrides.meetRooms ?? meetRoomsRef.current,
       managedIssues: overrides.managedIssues ?? managedIssuesRef.current,
       savedPresentations: overrides.savedPresentations ?? savedPresentationsRef.current,
       ...(scopedPersonalTasks !== undefined ? { personalTasks: scopedPersonalTasks } : {}),
@@ -1925,6 +1982,13 @@ export default function App() {
           setEpaymentJiraTickets(serverState.epaymentJiraTickets);
           try {
             localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(serverState.epaymentJiraTickets));
+          } catch {}
+        }
+        if (Array.isArray(serverState.meetRooms) && (hasAppliedInitialServerStateRef.current || serverState.meetRooms.length > 0)) {
+          meetRoomsRef.current = serverState.meetRooms;
+          setMeetRooms(serverState.meetRooms);
+          try {
+            localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(serverState.meetRooms));
           } catch {}
         }
         if (Array.isArray(serverState.managedIssues) && serverState.managedIssues.length > 0) {
@@ -2866,6 +2930,10 @@ export default function App() {
               epaymentJiraTicketsRef.current = row.data;
               setEpaymentJiraTickets(row.data);
               try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(row.data)); } catch {}
+            } else if (row.key === 'google_meet_rooms' && Array.isArray(row.data)) {
+              meetRoomsRef.current = row.data;
+              setMeetRooms(row.data);
+              try { localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(row.data)); } catch {}
             } else if (!loadedManagedFromTable && row.key === 'managed_issues' && Array.isArray(row.data)) {
               managedIssuesRef.current = row.data;
               setManagedIssues(row.data);
@@ -4280,7 +4348,7 @@ export default function App() {
     const currentCat = categories.find((c) => c.name === data.type);
     const slaH = currentCat?.slaHours[data.priority || 'Medium'] || 24;
 
-    if (editingIssue) {
+    if (editingIssue && editingIssue.id) {
       // Update
       const oldStatus = editingIssue.status;
       const oldOwner = editingIssue.owner;
@@ -5698,6 +5766,7 @@ export default function App() {
       const liveVendors = externalVendorsRef.current || [];
       const liveSla = slaSettingsRef.current;
       const liveJira = epaymentJiraTicketsRef.current || [];
+      const liveMeetRooms = meetRoomsRef.current || [];
       const liveManagedIssues = managedIssuesRef.current || [];
       const livePresentations = savedPresentationsRef.current || [];
 
@@ -5986,6 +6055,7 @@ export default function App() {
         { key: 'external_vendors', data: liveVendors, updated_at: nowIso },
         { key: 'sla_settings', data: liveSla, updated_at: nowIso },
         { key: 'epayment_jira_tickets', data: liveJira, updated_at: nowIso },
+        { key: 'google_meet_rooms', data: liveMeetRooms, updated_at: nowIso },
         { key: 'managed_issues', data: liveManagedIssues, updated_at: nowIso },
         { key: 'saved_presentations', data: livePresentations, updated_at: nowIso },
       ];
@@ -6277,6 +6347,12 @@ export default function App() {
             setEpaymentJiraTickets(row.data);
             try {
               localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(row.data));
+            } catch {}
+          } else if (row.key === 'google_meet_rooms' && Array.isArray(row.data)) {
+            meetRoomsRef.current = row.data;
+            setMeetRooms(row.data);
+            try {
+              localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(row.data));
             } catch {}
           } else if (!pulledManagedFromTable && row.key === 'managed_issues' && Array.isArray(row.data)) {
             managedIssuesRef.current = row.data;
@@ -7123,6 +7199,7 @@ export default function App() {
           cabActivities={cabActivities}
           crisisIncidents={crisisIncidents}
           epaymentJiraTickets={epaymentJiraTickets}
+          meetRoomsCount={meetRooms.length}
           personalTasks={isAuthenticated ? personalTasks.filter((pt) => String(pt.userId) === String(currentUser.id)) : []}
           breachedCount={breachedCount}
           isCollapsed={isSidebarCollapsed}
@@ -7352,6 +7429,7 @@ export default function App() {
             cab: { ar: 'اعتماد التغييرات (CAB)', en: 'CAB Board' },
             crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Management Center' },
             'epayment-jira': { ar: 'E-Payment & Acceptance Jira Ticket', en: 'E-Payment & Acceptance Jira Ticket' },
+            'google-meet': { ar: 'Google Workspace (Meet • Calendar • Gmail)', en: 'Google Workspace Hub' },
             analytics: { ar: 'تقارير الأداء', en: 'Performance Analytics' },
             'issue-mgmt': { ar: 'الأعطال التشغيلية والخدمات', en: 'Operational & Service Issues' },
             presentations: { ar: 'مركز العروض التقديمية', en: 'Presentation Center' },
@@ -7420,6 +7498,7 @@ export default function App() {
             managedIssuesCount={managedIssues.length}
             crisisIncidentsCount={crisisIncidents.length}
             epaymentJiraTicketsCount={epaymentJiraTickets.length}
+            meetRoomsCount={meetRooms.length}
             myTasksPendingCount={personalTasks.filter(
               (pt) =>
                 pt.userId === currentUser.id &&
@@ -7511,6 +7590,11 @@ export default function App() {
             onUpdatePhone={handleUpdateIssuePhone}
             categories={categories}
             onBulkImportIssues={handleBulkImportIssues}
+            onOpenNewTicketModal={() => {
+              setIsClientSubmission(false);
+              setEditingIssue(null);
+              setShowIssueModal(true);
+            }}
             appSkin={appSkin}
           />
         )}
@@ -7579,6 +7663,45 @@ export default function App() {
             currentUser={currentUser}
             externalSearchQuery={jiraExternalSearch}
             onExternalSearchApplied={() => setJiraExternalSearch('')}
+          />
+        )}
+
+        {/* Dedicated Google Meet Collaboration Hub */}
+        {hasPermission(currentUser, 'page.google_meet') && currentTab === 'google-meet' && (
+          <GoogleMeetView
+            currentUser={currentUser}
+            rooms={meetRooms}
+            onAddRoom={handleAddMeetRoom}
+            onUpdateRoom={handleUpdateMeetRoom}
+            onDeleteRoom={handleDeleteMeetRoom}
+            issues={issues}
+            epaymentJiraTickets={epaymentJiraTickets}
+            crisisIncidents={crisisIncidents}
+            cabActivities={cabActivities}
+            launchPreset={meetLaunchPreset}
+            onLaunchPresetApplied={() => setMeetLaunchPreset(null)}
+            onCreateTicketFromEmail={(emailPreset) => {
+              setIsClientSubmission(true);
+              setEditingIssue({
+                id: '',
+                client: emailPreset.client,
+                clientEmail: emailPreset.clientEmail,
+                tag: tags[0] || 'General',
+                type: categories[0]?.name || 'تقني / Technical',
+                desc: emailPreset.desc,
+                assigned: categories[0]?.assignedTeam || 'فريق الدعم البرمجي',
+                owner: currentUser.name,
+                priority: 'Medium',
+                status: 'Open',
+                workTime: 0,
+                csat: 5,
+                createdAt: new Date().toISOString(),
+                dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+                timeline: [],
+                comments: [],
+              } as Issue);
+              setShowIssueModal(true);
+            }}
           />
         )}
 
@@ -7765,6 +7888,14 @@ export default function App() {
         onUpdatePhone={handleUpdateIssuePhone}
         onUpdateIssue={handleUpdateIssue}
         issues={issues}
+        onLaunchGoogleMeet={
+          hasPermission(currentUser, 'page.google_meet')
+            ? (preset) => {
+                setMeetLaunchPreset(preset);
+                setCurrentTab('google-meet');
+              }
+            : undefined
+        }
       />
 
       <ResolveModal

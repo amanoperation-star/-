@@ -9,28 +9,10 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import nodemailer from 'nodemailer';
 
-// Signed in-memory session token setup (persisted runtime fallback when SESSION_SECRET env var is unset)
-const RUNTIME_DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'data');
-const resolveSessionSecret = (): string => {
-  const fromEnv = (process.env.SESSION_SECRET || '').trim();
-  if (fromEnv) return fromEnv;
-  try {
-    if (!fs.existsSync(RUNTIME_DATA_DIR)) {
-      fs.mkdirSync(RUNTIME_DATA_DIR, { recursive: true });
-    }
-    const secretFile = path.join(RUNTIME_DATA_DIR, '.session_secret');
-    if (fs.existsSync(secretFile)) {
-      const saved = fs.readFileSync(secretFile, 'utf-8').trim();
-      if (saved.length >= 32) return saved;
-    }
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(secretFile, generated, { encoding: 'utf-8', mode: 0o600 });
-    return generated;
-  } catch {
-    return crypto.randomBytes(32).toString('hex');
-  }
-};
-const SESSION_SECRET = resolveSessionSecret();
+// Signed session token setup (in-memory CSPRNG fallback when SESSION_SECRET env var is unset)
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET || '').trim() ||
+  crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface AuthSessionPayload {
@@ -130,6 +112,7 @@ const sanitizeStateForClient = (rawState: any) => {
     ...rawState,
     users: Array.isArray(rawState.users) ? rawState.users.map(sanitizeUserForAuthResponse) : [],
     personalTasks: [],
+    reportDeliveryConfig: undefined,
   };
 };
 
@@ -144,24 +127,237 @@ const escapeHtml = (input: unknown): string =>
 const isValidEmailAddress = (email: unknown): email is string =>
   typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
-const isSmtpConfigured = (): boolean =>
-  Boolean(
-    (process.env.SMTP_HOST || '').trim() &&
-      (process.env.SMTP_USER || '').trim() &&
-      (process.env.SMTP_PASS || '').trim()
+interface WhatsAppRecipient {
+  id: string;
+  label?: string;
+  phone: string;
+  apiKey?: string;
+}
+
+interface ReportDeliveryConfig {
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpUser?: string;
+  smtpPass?: string;
+  smtpFrom?: string;
+  telegramBotToken?: string;
+  telegramChatId?: string;
+  ntfyServerUrl?: string;
+  ntfyTopic?: string;
+  whatsappPhone?: string;
+  whatsappApiKey?: string;
+  whatsappRecipients?: WhatsAppRecipient[];
+}
+
+const getEffectiveSmtp = () => {
+  const saved: ReportDeliveryConfig = state?.reportDeliveryConfig || {};
+  const host = (saved.smtpHost || process.env.SMTP_HOST || '').trim();
+  const port = Number(saved.smtpPort || process.env.SMTP_PORT || 587) || 587;
+  const user = (saved.smtpUser || process.env.SMTP_USER || '').trim();
+  const pass = (saved.smtpPass || process.env.SMTP_PASS || '').trim();
+  const from = (saved.smtpFrom || process.env.SMTP_FROM || user || '').trim();
+  return { host, port, user, pass, from };
+};
+
+const getEffectiveTelegram = () => {
+  const saved: ReportDeliveryConfig = state?.reportDeliveryConfig || {};
+  const botToken = (saved.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = (saved.telegramChatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+  return { botToken, chatId };
+};
+
+const getEffectiveNtfy = () => {
+  const saved: ReportDeliveryConfig = state?.reportDeliveryConfig || {};
+  const rawUrl = (saved.ntfyServerUrl || process.env.NTFY_SERVER_URL || 'https://ntfy.sh').trim().replace(/\/+$/, '');
+  const serverUrl = /^https:\/\/[a-zA-Z0-9.-]+(:\d+)?(\/[a-zA-Z0-9._/-]*)?$/.test(rawUrl)
+    ? rawUrl
+    : 'https://ntfy.sh';
+  const topic = (saved.ntfyTopic || process.env.NTFY_TOPIC || '').trim();
+  return { serverUrl, topic };
+};
+
+const getEffectiveWhatsAppRecipients = (): WhatsAppRecipient[] => {
+  const saved: ReportDeliveryConfig = state?.reportDeliveryConfig || {};
+  if (Array.isArray(saved.whatsappRecipients) && saved.whatsappRecipients.length > 0) {
+    return saved.whatsappRecipients
+      .map((r, idx) => ({
+        id: typeof r?.id === 'string' && r.id.trim() ? r.id.trim() : `wa-${idx + 1}`,
+        label: typeof r?.label === 'string' ? r.label.trim().slice(0, 60) : '',
+        phone: String(r?.phone || '').replace(/[^\d]/g, ''),
+        apiKey: typeof r?.apiKey === 'string' ? r.apiKey.trim() : '',
+      }))
+      .filter((r) => /^\d{8,15}$/.test(r.phone));
+  }
+  const rawPhone = (saved.whatsappPhone || process.env.WHATSAPP_PHONE || '').replace(/[^\d]/g, '');
+  const apiKey = (saved.whatsappApiKey || process.env.WHATSAPP_API_KEY || '').trim();
+  if (/^\d{8,15}$/.test(rawPhone)) {
+    return [{ id: 'wa-default', label: 'رقمي الأساسي', phone: rawPhone, apiKey }];
+  }
+  return [];
+};
+
+const isSmtpConfigured = (): boolean => {
+  const s = getEffectiveSmtp();
+  return Boolean(s.host && s.user && s.pass);
+};
+
+const isTelegramConfigured = (): boolean => {
+  const t = getEffectiveTelegram();
+  return Boolean(t.botToken && t.chatId && /^\d+:[A-Za-z0-9_-]{20,}$/.test(t.botToken));
+};
+
+const isNtfyConfigured = (): boolean => {
+  const n = getEffectiveNtfy();
+  return Boolean(n.topic && /^[A-Za-z0-9_-]{4,64}$/.test(n.topic));
+};
+
+const isWhatsAppConfigured = (): boolean =>
+  getEffectiveWhatsAppRecipients().some(
+    (r) => /^\d{8,15}$/.test(r.phone) && Boolean(r.apiKey && r.apiKey.length >= 4)
   );
 
+const isAnyReportDeliveryConfigured = (): boolean =>
+  isSmtpConfigured() || isTelegramConfigured() || isNtfyConfigured() || isWhatsAppConfigured();
+
 const createSmtpTransporter = () => {
-  const host = (process.env.SMTP_HOST || '').trim();
-  const port = Number(process.env.SMTP_PORT || 587);
-  const user = (process.env.SMTP_USER || '').trim();
-  const pass = (process.env.SMTP_PASS || '').trim();
+  const s = getEffectiveSmtp();
   return nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    auth: { user, pass },
+    host: s.host,
+    port: s.port,
+    secure: s.port === 465,
+    auth: { user: s.user, pass: s.pass },
   });
+};
+
+const buildPublicDeliveryStatus = () => {
+  const smtp = getEffectiveSmtp();
+  const tg = getEffectiveTelegram();
+  const ntfy = getEffectiveNtfy();
+  const waRecipients = getEffectiveWhatsAppRecipients();
+  return {
+    smtp: {
+      host: smtp.host,
+      port: smtp.port,
+      user: smtp.user,
+      from: smtp.from,
+      hasPass: Boolean(smtp.pass),
+      configured: isSmtpConfigured(),
+    },
+    telegram: {
+      chatId: tg.chatId,
+      hasBotToken: Boolean(tg.botToken),
+      configured: isTelegramConfigured(),
+    },
+    ntfy: {
+      serverUrl: ntfy.serverUrl,
+      hasTopic: Boolean(ntfy.topic),
+      topicMasked: ntfy.topic ? `${ntfy.topic.slice(0, 3)}••••` : '',
+      configured: isNtfyConfigured(),
+    },
+    whatsapp: {
+      phone: waRecipients[0]?.phone || '',
+      hasApiKey: waRecipients.some((r) => Boolean(r.apiKey)),
+      configured: isWhatsAppConfigured(),
+      recipients: waRecipients.map((r) => ({
+        id: r.id,
+        label: r.label || '',
+        phone: r.phone,
+        hasApiKey: Boolean(r.apiKey),
+        configured: Boolean(/^\d{8,15}$/.test(r.phone) && r.apiKey && r.apiKey.length >= 4),
+      })),
+    },
+    anyConfigured: isAnyReportDeliveryConfigured(),
+  };
+};
+
+const sendTelegramReport = async (text: string): Promise<void> => {
+  const tg = getEffectiveTelegram();
+  if (!isTelegramConfigured()) {
+    throw new Error('إعدادات بوت Telegram غير مكتملة (Bot Token و Chat ID).');
+  }
+  const resp = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tg.botToken)}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: tg.chatId,
+      text: text.slice(0, 4000),
+      disable_web_page_preview: true,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.ok) {
+    throw new Error(data?.description || `Telegram API error (${resp.status})`);
+  }
+};
+
+const sendNtfyReport = async (title: string, text: string): Promise<void> => {
+  const ntfy = getEffectiveNtfy();
+  if (!isNtfyConfigured()) {
+    throw new Error('اسم قناة ntfy غير صالح (4-64 حرفاً إنجليزياً أو أرقاماً أو - أو _).');
+  }
+  const resp = await fetch(`${ntfy.serverUrl}/${encodeURIComponent(ntfy.topic)}`, {
+    method: 'POST',
+    headers: {
+      Title: title.replace(/[\r\n]+/g, ' ').slice(0, 120),
+      Priority: 'high',
+      Tags: 'clipboard,bell',
+      'Content-Type': 'text/plain; charset=utf-8',
+    },
+    body: text.slice(0, 3800),
+  });
+  if (!resp.ok) {
+    throw new Error(`ntfy push error (${resp.status})`);
+  }
+};
+
+const sendWhatsAppToSingle = async (recipient: WhatsAppRecipient, text: string): Promise<void> => {
+  if (!/^\d{8,15}$/.test(recipient.phone) || !recipient.apiKey || recipient.apiKey.length < 4) {
+    throw new Error(`الرقم ${recipient.phone || 'غير محدد'} غير مكتمل (يحتاج CallMeBot API Key).`);
+  }
+  const url =
+    `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(recipient.phone)}` +
+    `&text=${encodeURIComponent(text.slice(0, 3000))}` +
+    `&apikey=${encodeURIComponent(recipient.apiKey)}`;
+  const resp = await fetch(url, { method: 'GET' });
+  const bodyText = await resp.text().catch(() => '');
+  if (!resp.ok || /error|invalid|wrong|apikey/i.test(bodyText)) {
+    throw new Error(bodyText ? bodyText.replace(/<[^>]+>/g, ' ').trim().slice(0, 140) : `WhatsApp API error (${resp.status})`);
+  }
+};
+
+const sendWhatsAppReport = async (
+  text: string,
+  targetRecipientId?: string
+): Promise<{ sentCount: number; totalReady: number; errors: string[] }> => {
+  const allRecipients = getEffectiveWhatsAppRecipients();
+  const pool = targetRecipientId
+    ? allRecipients.filter((r) => r.id === targetRecipientId)
+    : allRecipients;
+  const ready = pool.filter(
+    (r) => /^\d{8,15}$/.test(r.phone) && Boolean(r.apiKey && r.apiKey.length >= 4)
+  );
+  if (ready.length === 0) {
+    throw new Error(
+      targetRecipientId
+        ? 'هذا الرقم لا يملك مفتاح CallMeBot API Key محفوظاً بعد.'
+        : 'لا يوجد أي رقم واتساب مفعّل بمفتاح CallMeBot API Key للإرسال التلقائي.'
+    );
+  }
+  let sentCount = 0;
+  const errors: string[] = [];
+  for (const recipient of ready) {
+    try {
+      await sendWhatsAppToSingle(recipient, text);
+      sentCount += 1;
+    } catch (err: any) {
+      const name = recipient.label ? `${recipient.label} (${recipient.phone})` : recipient.phone;
+      errors.push(`${name}: ${err?.message || 'فشل'}`);
+    }
+  }
+  if (sentCount === 0) {
+    throw new Error(errors.join(' | ') || 'فشل الإرسال لجميع أرقام واتساب.');
+  }
+  return { sentCount, totalReady: ready.length, errors };
 };
 
 const computeNextRunIso = (schedule: any): string => {
@@ -236,6 +432,21 @@ const getGeminiClient = () => {
   });
 };
 
+// Audio transcription (gemini-3.5-transcribe) requires v1beta on @google/genai >= 3.0.0
+const getAudioGeminiClient = () => {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+};
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -270,10 +481,13 @@ let state: {
   cabActivities: any[];
   crisisIncidents: any[];
   epaymentJiraTickets: any[];
+  meetRooms: any[];
   managedIssues: any[];
   savedPresentations: any[];
   personalTasks: any[];
   scheduledReports: any[];
+  warRooms?: any[];
+  reportDeliveryConfig?: ReportDeliveryConfig;
   userPreferences: Record<string, any>;
   supabaseConfig: any;
   deletedIssueIds?: string[];
@@ -294,10 +508,13 @@ let state: {
   cabActivities: [],
   crisisIncidents: [],
   epaymentJiraTickets: [],
+  meetRooms: [],
   managedIssues: [],
   savedPresentations: [],
   personalTasks: [],
   scheduledReports: [],
+  warRooms: [],
+  reportDeliveryConfig: {},
   userPreferences: {},
   supabaseConfig: DEFAULT_SUPABASE_CONFIG,
   deletedIssueIds: [],
@@ -477,6 +694,9 @@ const loadDatabase = () => {
   }
   if (!Array.isArray(state.epaymentJiraTickets)) {
     state.epaymentJiraTickets = [];
+  }
+  if (!Array.isArray(state.meetRooms)) {
+    state.meetRooms = [];
   }
   if (!Array.isArray(state.managedIssues)) {
     state.managedIssues = [];
@@ -1131,6 +1351,11 @@ async function syncWithSupabase(force = false) {
               state.epaymentJiraTickets = item.data;
               changed = true;
             }
+          } else if (item.key === 'google_meet_rooms' && Array.isArray(item.data)) {
+            if (!state.meetRooms || state.meetRooms.length === 0) {
+              state.meetRooms = item.data;
+              changed = true;
+            }
           } else if (item.key === 'deleted_user_ids' && Array.isArray(item.data)) {
             const mergedDeleted = new Set([
               ...(state.deletedUserIds || []),
@@ -1530,6 +1755,9 @@ app.post('/api/init-seed', (req, res) => {
     if (Array.isArray(initialData.epaymentJiraTickets) && initialData.epaymentJiraTickets.length > 0) {
       state.epaymentJiraTickets = initialData.epaymentJiraTickets;
     }
+    if (Array.isArray(initialData.meetRooms) && initialData.meetRooms.length > 0) {
+      state.meetRooms = initialData.meetRooms;
+    }
     if (Array.isArray(initialData.managedIssues) && initialData.managedIssues.length > 0) {
       state.managedIssues = initialData.managedIssues;
     }
@@ -1557,6 +1785,10 @@ app.post('/api/init-seed', (req, res) => {
     }
     if ((!state.epaymentJiraTickets || state.epaymentJiraTickets.length === 0) && Array.isArray(initialData.epaymentJiraTickets) && initialData.epaymentJiraTickets.length > 0) {
       state.epaymentJiraTickets = initialData.epaymentJiraTickets;
+      changed = true;
+    }
+    if ((!state.meetRooms || state.meetRooms.length === 0) && Array.isArray(initialData.meetRooms) && initialData.meetRooms.length > 0) {
+      state.meetRooms = initialData.meetRooms;
       changed = true;
     }
     if ((!state.managedIssues || state.managedIssues.length === 0) && Array.isArray(initialData.managedIssues) && initialData.managedIssues.length > 0) {
@@ -2168,6 +2400,11 @@ app.post('/api/sync-all', requireAuth, (req, res) => {
   if (Array.isArray(payload.epaymentJiraTickets)) {
     state.epaymentJiraTickets = payload.epaymentJiraTickets;
     pushSystemStoreToSupabase('epayment_jira_tickets', payload.epaymentJiraTickets).catch(() => {});
+  }
+
+  if (Array.isArray(payload.meetRooms)) {
+    state.meetRooms = payload.meetRooms;
+    pushSystemStoreToSupabase('google_meet_rooms', payload.meetRooms).catch(() => {});
   }
 
   if (Array.isArray(payload.managedIssues)) {
@@ -3412,72 +3649,191 @@ app.post('/api/supabase-config', requireAdmin, (req, res) => {
   res.json({ status: 'ok', supabaseConfig: state.supabaseConfig });
 });
 
-// Helper: build and send a scheduled report email via SMTP
-const buildAndSendScheduledReport = async (schedule: any): Promise<{ ok: boolean; smtpNotConfigured?: boolean; message: string }> => {
-  const recipients = Array.isArray(schedule?.recipients)
-    ? schedule.recipients.map((r: any) => String(r).trim()).filter(isValidEmailAddress)
-    : [];
-  if (recipients.length === 0) {
-    return { ok: false, message: 'لا يوجد بريد إلكتروني صالح للمستلمين.' };
-  }
-  if (!isSmtpConfigured()) {
-    return {
-      ok: false,
-      smtpNotConfigured: true,
-      message: 'خدمة البريد التلقائي (SMTP) غير مهيأة بعد على الخادم. أضف إعدادات SMTP في متغيرات البيئة لتفعيل الإرسال التلقائي، أو استخدم الإرسال عبر برنامج البريد / تصدير CSV.',
-    };
-  }
-
+// Helper: build text/html summary for scheduled & mobile reports
+const buildOpenTicketsReportContent = (schedule?: any) => {
   const allIssues = Array.isArray(state.issues) ? state.issues : [];
   const total = allIssues.length;
+  const openTickets = allIssues
+    .filter((i: any) => i.status !== 'Resolved' && i.status !== 'Closed')
+    .sort((a: any, b: any) => {
+      const rank: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+      return (rank[a.priority] ?? 4) - (rank[b.priority] ?? 4);
+    });
   const resolved = allIssues.filter((i: any) => i.status === 'Resolved' || i.status === 'Closed');
-  const openCount = total - resolved.length;
-  const breached = allIssues.filter((i: any) => {
-    if (i.status === 'Resolved' || i.status === 'Closed') return false;
-    return i.dueDate && new Date(i.dueDate).getTime() < Date.now();
-  }).length;
+  const openCount = openTickets.length;
+  const breached = openTickets.filter(
+    (i: any) => i.dueDate && new Date(i.dueDate).getTime() < Date.now()
+  ).length;
   const slaRate = total > 0 ? Math.round(((total - breached) / total) * 100) : 100;
   const rated = allIssues.filter((i: any) => typeof i.csat === 'number' && i.csat > 0);
   const avgCsat = rated.length > 0 ? (rated.reduce((s: number, i: any) => s + i.csat, 0) / rated.length).toFixed(1) : 'N/A';
-  const appName = escapeHtml(state.generalSettings?.appName || 'TOOL');
-  const titleSafe = escapeHtml(schedule?.title || 'تقرير دوري');
+
+  const openJiraCount = (Array.isArray(state.epaymentJiraTickets) ? state.epaymentJiraTickets : []).filter(
+    (t: any) => !['Done', 'Closed', 'Resolved', 'Cancelled'].includes(String(t?.status || ''))
+  ).length;
+  const openCrisisCount = (Array.isArray(state.crisisIncidents) ? state.crisisIncidents : []).filter(
+    (c: any) => String(c?.status || '').toLowerCase() !== 'closed'
+  ).length;
+
+  const appNameRaw = state.generalSettings?.appName || 'TOOL';
+  const appName = escapeHtml(appNameRaw);
+  const titleRaw = schedule?.title || 'التقرير الليلي للتذاكر المفتوحة';
+  const titleSafe = escapeHtml(titleRaw);
   const dateLabel = new Date().toLocaleDateString('ar-EG');
 
+  const topOpenTickets = openTickets.slice(0, 40);
+  const openTicketsTextLines = topOpenTickets.map((t: any, idx: number) => {
+    const isLate = t.dueDate && new Date(t.dueDate).getTime() < Date.now();
+    return `${idx + 1}. [${t.id}] ${t.client || 'عميل'} | ${t.priority || 'Medium'} | ${t.status || 'Open'} | ${t.owner || 'غير محدد'}${isLate ? ' (متأخرة SLA)' : ''}`;
+  });
+
   const textBody = [
-    `ملخص تقرير الأداء الدوري - ${state.generalSettings?.appName || 'TOOL'}`,
-    `العنوان: ${schedule?.title || 'تقرير دوري'}`,
+    `[${appNameRaw}] ${titleRaw}`,
     `التاريخ: ${dateLabel}`,
-    `إجمالي التذاكر: ${total} | المحلولة: ${resolved.length} | النشطة: ${openCount}`,
-    `الالتزام بـ SLA: ${slaRate}% (المتأخرة: ${breached})`,
-    `متوسط رضا العملاء CSAT: ${avgCsat}`,
-  ].join('\n');
+    `إجمالي التذاكر: ${total} | المفتوحة: ${openCount} | المحلولة: ${resolved.length}`,
+    `متأخرة عن SLA: ${breached} | نسبة الالتزام: ${slaRate}% | CSAT: ${avgCsat}`,
+    `تذاكر Jira المفتوحة: ${openJiraCount} | الأزمات النشطة: ${openCrisisCount}`,
+    '',
+    openCount > 0 ? 'تفاصيل التذاكر المفتوحة حالياً:' : 'لا توجد تذاكر داخلية مفتوحة حالياً.',
+    ...openTicketsTextLines,
+    openTickets.length > topOpenTickets.length
+      ? `... ويوجد ${openTickets.length - topOpenTickets.length} تذكرة أخرى داخل المنظومة.`
+      : '',
+  ]
+    .filter((l) => l !== undefined)
+    .join('\n');
+
+  const openTicketsRowsHtml = topOpenTickets
+    .map((t: any) => {
+      const isLate = t.dueDate && new Date(t.dueDate).getTime() < Date.now();
+      return `
+        <tr>
+          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:11px;color:#0f172a;">${escapeHtml(t.id)}</td>
+          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#0f172a;">${escapeHtml(t.client || 'عميل')}</td>
+          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;color:#475569;">${escapeHtml(t.priority || 'Medium')}</td>
+          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;color:#475569;">${escapeHtml(t.owner || '—')}</td>
+          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:bold;color:${isLate ? '#dc2626' : '#0284c7'};">${escapeHtml(t.status || 'Open')}${isLate ? ' (متأخرة)' : ''}</td>
+        </tr>`;
+    })
+    .join('');
 
   const htmlBody = `
     <div dir="rtl" style="font-family:Segoe UI,Tahoma,Arial,sans-serif;background:#f4f7fb;padding:20px;">
-      <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #e2e8f0;padding:20px;">
+      <div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #e2e8f0;padding:20px;">
         <h2 style="margin:0 0 6px;color:#0f172a;font-size:18px;">${titleSafe}</h2>
         <p style="margin:0 0 16px;color:#64748b;font-size:12px;">${appName} • ${escapeHtml(dateLabel)}</p>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:18px;">
           <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">إجمالي التذاكر</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0f172a;">${total}</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">التذاكر المفتوحة حالياً</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0284c7;">${openCount}</td></tr>
           <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">التذاكر المحلولة</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#059669;">${resolved.length}</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">التذاكر المفتوحة</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0284c7;">${openCount}</td></tr>
           <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">الالتزام بـ SLA</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:${breached > 0 ? '#dc2626' : '#059669'};">${slaRate}% (${breached} متأخرة)</td></tr>
+          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">تذاكر Jira المفتوحة / الأزمات النشطة</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0f172a;">${openJiraCount} Jira • ${openCrisisCount} أزمة</td></tr>
           <tr><td style="padding:8px;color:#475569;">متوسط رضا العملاء CSAT</td><td style="padding:8px;font-weight:bold;color:#0f172a;">${escapeHtml(avgCsat)}</td></tr>
         </table>
+        ${
+          openCount > 0
+            ? `<h3 style="margin:0 0 8px;color:#0f172a;font-size:14px;">قائمة التذاكر المفتوحة حالياً (${topOpenTickets.length}${openTickets.length > topOpenTickets.length ? ` من ${openTickets.length}` : ''})</h3>
+               <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+                 <thead>
+                   <tr style="background:#f8fafc;text-align:right;font-size:11px;color:#475569;">
+                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">الكود</th>
+                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">العميل</th>
+                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">الأولوية</th>
+                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">المسؤول</th>
+                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">الحالة</th>
+                   </tr>
+                 </thead>
+                 <tbody>${openTicketsRowsHtml}</tbody>
+               </table>`
+            : `<p style="padding:12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;color:#065f46;font-size:12px;font-weight:bold;">لا توجد تذاكر داخلية مفتوحة حالياً.</p>`
+        }
       </div>
     </div>
   `;
 
-  const transporter = createSmtpTransporter();
-  await transporter.sendMail({
-    from: (process.env.SMTP_FROM || process.env.SMTP_USER || '').trim(),
-    to: recipients.join(', '),
-    subject: `[${state.generalSettings?.appName || 'TOOL'}] ${schedule?.title || 'تقرير دوري'}`,
-    text: textBody,
-    html: htmlBody,
-  });
+  return { subject: `[${appNameRaw}] ${titleRaw}`, textBody, htmlBody };
+};
 
-  return { ok: true, message: `تم إرسال التقرير بالبريد بنجاح إلى ${recipients.length} مستلم.` };
+// Helper: send a scheduled report across all configured channels (SMTP, Telegram, ntfy)
+const buildAndSendScheduledReport = async (
+  schedule: any
+): Promise<{ ok: boolean; smtpNotConfigured?: boolean; message: string; sentChannels?: string[] }> => {
+  const recipients = Array.isArray(schedule?.recipients)
+    ? schedule.recipients.map((r: any) => String(r).trim()).filter(isValidEmailAddress)
+    : [];
+  const smtpReady = isSmtpConfigured() && recipients.length > 0;
+  const tgReady = isTelegramConfigured();
+  const ntfyReady = isNtfyConfigured();
+  const waReady = isWhatsAppConfigured();
+
+  if (!smtpReady && !tgReady && !ntfyReady && !waReady) {
+    return {
+      ok: false,
+      smtpNotConfigured: true,
+      message: 'لا توجد قناة إرسال مفعّلة بعد. افتح "إعدادات الإرسال الليلي والموبايل" بالأسفل لإعداد واتساب أو ntfy أو Telegram أو البريد (SMTP).',
+    };
+  }
+
+  const { subject, textBody, htmlBody } = buildOpenTicketsReportContent(schedule);
+  const sentChannels: string[] = [];
+  const errors: string[] = [];
+
+  if (smtpReady) {
+    try {
+      const smtp = getEffectiveSmtp();
+      const transporter = createSmtpTransporter();
+      await transporter.sendMail({
+        from: smtp.from || smtp.user,
+        to: recipients.join(', '),
+        subject,
+        text: textBody,
+        html: htmlBody,
+      });
+      sentChannels.push(`البريد (${recipients.length})`);
+    } catch (err: any) {
+      errors.push(`SMTP: ${err?.message || 'فشل'}`);
+    }
+  }
+
+  if (tgReady) {
+    try {
+      await sendTelegramReport(textBody);
+      sentChannels.push('Telegram');
+    } catch (err: any) {
+      errors.push(`Telegram: ${err?.message || 'فشل'}`);
+    }
+  }
+
+  if (ntfyReady) {
+    try {
+      await sendNtfyReport(subject, textBody);
+      sentChannels.push('ntfy');
+    } catch (err: any) {
+      errors.push(`ntfy: ${err?.message || 'فشل'}`);
+    }
+  }
+
+  if (waReady) {
+    try {
+      const waResult = await sendWhatsAppReport(textBody);
+      sentChannels.push(`WhatsApp (${waResult.sentCount}/${waResult.totalReady})`);
+      if (waResult.errors.length > 0) {
+        errors.push(`WhatsApp: ${waResult.errors.join(' • ')}`);
+      }
+    } catch (err: any) {
+      errors.push(`WhatsApp: ${err?.message || 'فشل'}`);
+    }
+  }
+
+  if (sentChannels.length === 0) {
+    return { ok: false, message: `فشل الإرسال: ${errors.join(' | ')}` };
+  }
+
+  return {
+    ok: true,
+    sentChannels,
+    message: `تم إرسال التقرير بنجاح عبر: ${sentChannels.join(' + ')}${errors.length ? ` (تنبيه: ${errors.join(' | ')})` : ''}.`,
+  };
 };
 
 // API: Scheduled Reports Persistence & Dispatch
@@ -3486,6 +3842,8 @@ app.get('/api/scheduled-reports', (_req, res) => {
     status: 'ok',
     scheduledReports: Array.isArray(state.scheduledReports) ? state.scheduledReports : [],
     smtpConfigured: isSmtpConfigured(),
+    mobileConfigured: isTelegramConfigured() || isNtfyConfigured() || isWhatsAppConfigured(),
+    anyDeliveryConfigured: isAnyReportDeliveryConfigured(),
   });
 });
 
@@ -3502,6 +3860,8 @@ app.post('/api/scheduled-reports', requireAuth, (req, res) => {
     status: 'ok',
     scheduledReports: state.scheduledReports,
     smtpConfigured: isSmtpConfigured(),
+    mobileConfigured: isTelegramConfigured() || isNtfyConfigured() || isWhatsAppConfigured(),
+    anyDeliveryConfigured: isAnyReportDeliveryConfigured(),
   });
 });
 
@@ -3532,9 +3892,587 @@ app.post('/api/scheduled-reports/send', requireAuth, async (req, res) => {
     );
     saveDatabase();
     pushSystemStoreToSupabase('scheduled_reports', state.scheduledReports).catch(() => {});
-    res.json({ status: 'ok', message: result.message, lastRun: nowIso, smtpConfigured: true });
+    res.json({ status: 'ok', message: result.message, lastRun: nowIso, smtpConfigured: isSmtpConfigured(), sentChannels: result.sentChannels });
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'فشل إرسال التقرير بالبريد.' });
+  }
+});
+
+// API: Admin-Only In-App Report Delivery Settings (SMTP + Telegram + ntfy Mobile Push)
+app.get('/api/report-delivery-config', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  if (authUser.role !== 'Admin') {
+    res.status(403).json({ status: 'error', error: 'إعدادات قنوات الإرسال متاحة للمدير (Admin) فقط.' });
+    return;
+  }
+  res.json({ status: 'ok', config: buildPublicDeliveryStatus() });
+});
+
+app.post('/api/report-delivery-config', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  if (authUser.role !== 'Admin') {
+    res.status(403).json({ status: 'error', error: 'إعدادات قنوات الإرسال متاحة للمدير (Admin) فقط.' });
+    return;
+  }
+
+  const body = req.body || {};
+  const prev: ReportDeliveryConfig = state.reportDeliveryConfig || {};
+  const next: ReportDeliveryConfig = { ...prev };
+
+  if (typeof body.smtpHost === 'string') next.smtpHost = body.smtpHost.trim();
+  if (body.smtpPort !== undefined && body.smtpPort !== '') {
+    const p = Number(body.smtpPort);
+    if (Number.isFinite(p) && p > 0 && p < 65536) next.smtpPort = p;
+  }
+  if (typeof body.smtpUser === 'string') next.smtpUser = body.smtpUser.trim();
+  if (typeof body.smtpFrom === 'string') next.smtpFrom = body.smtpFrom.trim();
+  if (body.clearSmtpPass === true) next.smtpPass = '';
+  else if (typeof body.smtpPass === 'string' && body.smtpPass.trim()) next.smtpPass = body.smtpPass.trim();
+
+  if (typeof body.telegramChatId === 'string') next.telegramChatId = body.telegramChatId.trim();
+  if (body.clearTelegramToken === true) next.telegramBotToken = '';
+  else if (typeof body.telegramBotToken === 'string' && body.telegramBotToken.trim()) {
+    next.telegramBotToken = body.telegramBotToken.trim();
+  }
+
+  if (typeof body.ntfyServerUrl === 'string' && body.ntfyServerUrl.trim()) {
+    const cleaned = body.ntfyServerUrl.trim().replace(/\/+$/, '');
+    if (!cleaned.startsWith('https://')) {
+      res.status(400).json({ status: 'error', error: 'رابط خادم ntfy يجب أن يبدأ بـ https://' });
+      return;
+    }
+    next.ntfyServerUrl = cleaned;
+  }
+  if (body.clearNtfyTopic === true) next.ntfyTopic = '';
+  else if (typeof body.ntfyTopic === 'string' && body.ntfyTopic.trim()) {
+    const t = body.ntfyTopic.trim();
+    if (!/^[A-Za-z0-9_-]{4,64}$/.test(t)) {
+      res.status(400).json({ status: 'error', error: 'اسم قناة ntfy يجب أن يحتوي على 4-64 حرفاً إنجليزياً أو أرقاماً أو - أو _ فقط.' });
+      return;
+    }
+    next.ntfyTopic = t;
+  }
+
+  if (Array.isArray(body.whatsappRecipients)) {
+    const existingList = getEffectiveWhatsAppRecipients();
+    const existingById = new Map<string, WhatsAppRecipient>();
+    const existingByPhone = new Map<string, WhatsAppRecipient>();
+    for (const ex of existingList) {
+      existingById.set(ex.id, ex);
+      existingByPhone.set(ex.phone, ex);
+    }
+
+    const sanitizedList: WhatsAppRecipient[] = [];
+    for (let i = 0; i < Math.min(body.whatsappRecipients.length, 20); i++) {
+      const raw = body.whatsappRecipients[i] || {};
+      const digits = String(raw.phone || '').replace(/[^\d]/g, '');
+      if (!digits) continue;
+      if (!/^\d{8,15}$/.test(digits)) {
+        res.status(400).json({
+          status: 'error',
+          error: `رقم واتساب غير صالح (${raw.phone}). أدخل الرقم مع كود الدولة (مثال: 201012345678).`,
+        });
+        return;
+      }
+      const id =
+        typeof raw.id === 'string' && raw.id.trim()
+          ? raw.id.trim().slice(0, 64)
+          : `wa-${Date.now()}-${i}`;
+      const label = typeof raw.label === 'string' ? raw.label.trim().slice(0, 60) : '';
+      const matched = existingById.get(id) || existingByPhone.get(digits);
+      let apiKey = matched?.apiKey || '';
+      if (raw.clearApiKey === true) {
+        apiKey = '';
+      } else if (typeof raw.apiKey === 'string' && raw.apiKey.trim()) {
+        apiKey = raw.apiKey.trim().slice(0, 128);
+      }
+      // Deduplicate by phone number while preserving the latest entry
+      const dupIdx = sanitizedList.findIndex((item) => item.phone === digits);
+      if (dupIdx >= 0) {
+        sanitizedList[dupIdx] = {
+          id,
+          label: label || sanitizedList[dupIdx].label,
+          phone: digits,
+          apiKey: apiKey || sanitizedList[dupIdx].apiKey,
+        };
+      } else {
+        sanitizedList.push({ id, label, phone: digits, apiKey });
+      }
+    }
+
+    next.whatsappRecipients = sanitizedList;
+    next.whatsappPhone = sanitizedList[0]?.phone || '';
+    next.whatsappApiKey = sanitizedList[0]?.apiKey || '';
+  } else {
+    if (typeof body.whatsappPhone === 'string') {
+      const digits = body.whatsappPhone.replace(/[^\d]/g, '');
+      if (digits && !/^\d{8,15}$/.test(digits)) {
+        res.status(400).json({ status: 'error', error: 'رقم واتساب غير صالح. أدخل الرقم مع كود الدولة (مثال: 201012345678).' });
+        return;
+      }
+      next.whatsappPhone = digits;
+    }
+    if (body.clearWhatsappApiKey === true) next.whatsappApiKey = '';
+    else if (typeof body.whatsappApiKey === 'string' && body.whatsappApiKey.trim()) {
+      next.whatsappApiKey = body.whatsappApiKey.trim();
+    }
+  }
+
+  state.reportDeliveryConfig = next;
+  saveDatabase();
+  res.json({ status: 'ok', config: buildPublicDeliveryStatus() });
+});
+
+app.post('/api/report-delivery-config/test', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  if (authUser.role !== 'Admin') {
+    res.status(403).json({ status: 'error', error: 'اختبار قنوات الإرسال متاح للمدير (Admin) فقط.' });
+    return;
+  }
+
+  try {
+    const { channel, recipient } = req.body || {};
+    const { subject, textBody, htmlBody } = buildOpenTicketsReportContent({
+      title: 'رسالة اختبار التقرير الليلي',
+    });
+
+    if (channel === 'smtp') {
+      if (!isSmtpConfigured()) {
+        res.status(400).json({ status: 'error', error: 'يرجى حفظ إعدادات SMTP (Host / User / Password) أولاً.' });
+        return;
+      }
+      const to = isValidEmailAddress(recipient) ? recipient.trim() : getEffectiveSmtp().user;
+      const transporter = createSmtpTransporter();
+      await transporter.sendMail({
+        from: getEffectiveSmtp().from || getEffectiveSmtp().user,
+        to,
+        subject,
+        text: textBody,
+        html: htmlBody,
+      });
+      res.json({ status: 'ok', message: `تم إرسال رسالة اختبار بنجاح إلى ${to}!` });
+      return;
+    }
+
+    if (channel === 'telegram') {
+      await sendTelegramReport(textBody);
+      res.json({ status: 'ok', message: 'تم إرسال إشعار الاختبار إلى Telegram على موبايلك بنجاح!' });
+      return;
+    }
+
+    if (channel === 'ntfy') {
+      await sendNtfyReport(subject, textBody);
+      res.json({ status: 'ok', message: 'تم إرسال إشعار الاختبار إلى تطبيق ntfy على موبايلك بنجاح!' });
+      return;
+    }
+
+    if (channel === 'whatsapp') {
+      const targetId = typeof req.body?.recipientId === 'string' ? req.body.recipientId.trim() : undefined;
+      const waResult = await sendWhatsAppReport(textBody, targetId || undefined);
+      const partialNote = waResult.errors.length > 0 ? ` (تنبيه: ${waResult.errors.join(' • ')})` : '';
+      res.json({
+        status: 'ok',
+        message: targetId
+          ? 'تم إرسال رسالة الاختبار إلى رقم واتساب المحدد بنجاح!'
+          : `تم إرسال رسالة الاختبار إلى ${waResult.sentCount} من أصل ${waResult.totalReady} أرقام واتساب مفعّلة!${partialNote}`,
+      });
+      return;
+    }
+
+    res.status(400).json({ status: 'error', error: 'قناة غير معروفة.' });
+  } catch (err: any) {
+    res.status(502).json({ status: 'error', error: err?.message || 'فشل إرسال رسالة الاختبار.' });
+  }
+});
+
+// API: Auto War-Room Composer — Persistence & Multi-Channel Emergency Broadcast
+const isSafeHttpsUrl = (u: unknown): boolean => {
+  if (typeof u !== 'string' || !u.trim()) return false;
+  try {
+    const parsed = new URL(u.trim());
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+app.get('/api/war-rooms', requireAuth, (_req, res) => {
+  const list = Array.isArray(state.warRooms) ? state.warRooms : [];
+  res.json({ status: 'ok', warRooms: list });
+});
+
+app.get('/api/war-rooms/channels', requireAuth, (_req, res) => {
+  const waRecipients = getEffectiveWhatsAppRecipients();
+  const waReadyCount = waRecipients.filter(
+    (r) => /^\d{8,15}$/.test(r.phone) && Boolean(r.apiKey && r.apiKey.length >= 4)
+  ).length;
+  res.json({
+    status: 'ok',
+    channels: {
+      whatsappConfigured: isWhatsAppConfigured(),
+      whatsappReadyCount: waReadyCount,
+      whatsappRecipients: waRecipients.map((r) => ({
+        id: r.id,
+        label: r.label || '',
+        phone: r.phone,
+        configured: Boolean(/^\d{8,15}$/.test(r.phone) && r.apiKey && r.apiKey.length >= 4),
+      })),
+      telegramConfigured: isTelegramConfigured(),
+      ntfyConfigured: isNtfyConfigured(),
+      smtpConfigured: isSmtpConfigured(),
+    },
+  });
+});
+
+app.post('/api/war-rooms', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const incoming = req.body?.warRoom;
+  if (!incoming || typeof incoming !== 'object') {
+    res.status(400).json({ status: 'error', error: 'بيانات غرفة العمليات مطلوبة.' });
+    return;
+  }
+  const title = typeof incoming.title === 'string' ? incoming.title.trim().slice(0, 180) : '';
+  if (!title) {
+    res.status(400).json({ status: 'error', error: 'عنوان غرفة العمليات مطلوب.' });
+    return;
+  }
+  const id =
+    typeof incoming.id === 'string' && incoming.id.trim()
+      ? incoming.id.trim().slice(0, 80)
+      : `war-${Date.now()}`;
+  const meetUrl = isSafeHttpsUrl(incoming.meetUrl) ? String(incoming.meetUrl).trim() : '';
+  const calendarUrl = isSafeHttpsUrl(incoming.calendarUrl) ? String(incoming.calendarUrl).trim() : '';
+  const nowIso = new Date().toISOString();
+
+  const existingList = Array.isArray(state.warRooms) ? state.warRooms : [];
+  const existing = existingList.find((r: any) => r.id === id);
+
+  const sanitized = {
+    id,
+    title,
+    severity: ['SEV-1', 'SEV-2', 'SEV-3'].includes(incoming.severity) ? incoming.severity : 'SEV-1',
+    status: incoming.status === 'resolved' ? 'resolved' : 'active',
+    sourceType: ['crisis', 'ticket', 'manual'].includes(incoming.sourceType) ? incoming.sourceType : 'manual',
+    sourceId: typeof incoming.sourceId === 'string' ? incoming.sourceId.trim().slice(0, 80) : '',
+    systemAffected: typeof incoming.systemAffected === 'string' ? incoming.systemAffected.trim().slice(0, 140) : '',
+    impact: typeof incoming.impact === 'string' ? incoming.impact.trim().slice(0, 800) : '',
+    owner: typeof incoming.owner === 'string' ? incoming.owner.trim().slice(0, 120) : '',
+    attendees: Array.isArray(incoming.attendees)
+      ? incoming.attendees.filter(isValidEmailAddress).slice(0, 40)
+      : [],
+    meetUrl,
+    calendarUrl,
+    meetCode: typeof incoming.meetCode === 'string' ? incoming.meetCode.trim().slice(0, 40) : '',
+    sentChannels: Array.isArray(incoming.sentChannels)
+      ? incoming.sentChannels.map((c: any) => String(c).slice(0, 60)).slice(0, 15)
+      : existing?.sentChannels || [],
+    checklist: Array.isArray(incoming.checklist)
+      ? incoming.checklist.slice(0, 20).map((item: any, idx: number) => ({
+          id: typeof item?.id === 'string' ? item.id.slice(0, 40) : `chk-${idx}`,
+          label: String(item?.label || '').trim().slice(0, 140),
+          done: Boolean(item?.done),
+          doneAt: typeof item?.doneAt === 'string' ? item.doneAt : undefined,
+        }))
+      : existing?.checklist || [],
+    timeline: Array.isArray(incoming.timeline)
+      ? incoming.timeline.slice(0, 100).map((ev: any, idx: number) => ({
+          id: typeof ev?.id === 'string' ? ev.id.slice(0, 40) : `ev-${idx}`,
+          at: typeof ev?.at === 'string' ? ev.at : nowIso,
+          author: String(ev?.author || authUser.username || 'النظام').slice(0, 80),
+          text: String(ev?.text || '').trim().slice(0, 600),
+          kind: ['system', 'update', 'alert', 'resolved'].includes(ev?.kind) ? ev.kind : 'update',
+        }))
+      : existing?.timeline || [],
+    startedAt: typeof incoming.startedAt === 'string' ? incoming.startedAt : existing?.startedAt || nowIso,
+    resolvedAt:
+      incoming.status === 'resolved'
+        ? typeof incoming.resolvedAt === 'string'
+          ? incoming.resolvedAt
+          : existing?.resolvedAt || nowIso
+        : undefined,
+    createdBy: existing?.createdBy || authUser.username || 'System',
+    updatedAt: nowIso,
+  };
+
+  const nextList = [sanitized, ...existingList.filter((r: any) => r.id !== id)].slice(0, 100);
+  state.warRooms = nextList;
+  saveDatabase();
+  res.json({ status: 'ok', warRoom: sanitized, warRooms: nextList });
+});
+
+app.delete('/api/war-rooms/:id', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  if (authUser.role !== 'Admin' && authUser.role !== 'Supervisor') {
+    res.status(403).json({ status: 'error', error: 'حذف سجلات غرفة العمليات متاح للمدير أو المشرف فقط.' });
+    return;
+  }
+  const targetId = String(req.params.id || '').trim();
+  const prev = Array.isArray(state.warRooms) ? state.warRooms : [];
+  state.warRooms = prev.filter((r: any) => r.id !== targetId);
+  saveDatabase();
+  res.json({ status: 'ok', warRooms: state.warRooms });
+});
+
+app.post('/api/war-rooms/broadcast', requireAuth, async (req, res) => {
+  try {
+    const { title, severity, systemAffected, impact, meetUrl, message, channels, emailRecipients } = req.body || {};
+    const safeTitle = String(title || 'غرفة عمليات طارئة').trim().slice(0, 180);
+    const safeSeverity = ['SEV-1', 'SEV-2', 'SEV-3'].includes(severity) ? severity : 'SEV-1';
+    const safeMeet = isSafeHttpsUrl(meetUrl) ? String(meetUrl).trim() : '';
+    const customMsg = typeof message === 'string' ? message.trim().slice(0, 1200) : '';
+
+    const textLines = [
+      `[${safeSeverity}] ${safeTitle}`,
+      systemAffected ? `• النظام المتأثر: ${String(systemAffected).trim().slice(0, 140)}` : '',
+      impact ? `• الأثر: ${String(impact).trim().slice(0, 400)}` : '',
+      customMsg ? `• التحديث: ${customMsg}` : '',
+      safeMeet ? `• رابط غرفة Google Meet: ${safeMeet}` : '',
+      `• التوقيت: ${new Date().toLocaleString('ar-EG')}`,
+    ].filter(Boolean);
+    const textBody = textLines.join('\n');
+
+    const wantWa = channels?.whatsapp !== false;
+    const wantTg = channels?.telegram !== false;
+    const wantNtfy = channels?.ntfy !== false;
+    const wantSmtp = Boolean(channels?.smtp);
+    const validEmails = Array.isArray(emailRecipients)
+      ? emailRecipients.map((e: any) => String(e).trim()).filter(isValidEmailAddress).slice(0, 40)
+      : [];
+
+    const sentChannels: string[] = [];
+    const errors: string[] = [];
+
+    if (wantWa && isWhatsAppConfigured()) {
+      try {
+        const waRes = await sendWhatsAppReport(textBody);
+        sentChannels.push(`WhatsApp (${waRes.sentCount}/${waRes.totalReady})`);
+        if (waRes.errors.length > 0) errors.push(`WhatsApp: ${waRes.errors.join(' • ')}`);
+      } catch (err: any) {
+        errors.push(`WhatsApp: ${err?.message || 'فشل'}`);
+      }
+    }
+
+    if (wantTg && isTelegramConfigured()) {
+      try {
+        await sendTelegramReport(textBody);
+        sentChannels.push('Telegram');
+      } catch (err: any) {
+        errors.push(`Telegram: ${err?.message || 'فشل'}`);
+      }
+    }
+
+    if (wantNtfy && isNtfyConfigured()) {
+      try {
+        await sendNtfyReport(`[${safeSeverity}] ${safeTitle}`, textBody);
+        sentChannels.push('ntfy');
+      } catch (err: any) {
+        errors.push(`ntfy: ${err?.message || 'فشل'}`);
+      }
+    }
+
+    if (wantSmtp && isSmtpConfigured() && validEmails.length > 0) {
+      try {
+        const smtp = getEffectiveSmtp();
+        const transporter = createSmtpTransporter();
+        await transporter.sendMail({
+          from: smtp.from || smtp.user,
+          to: validEmails.join(', '),
+          subject: `[${safeSeverity}] ${safeTitle}`,
+          text: textBody,
+        });
+        sentChannels.push(`SMTP (${validEmails.length})`);
+      } catch (err: any) {
+        errors.push(`SMTP: ${err?.message || 'فشل'}`);
+      }
+    }
+
+    if (sentChannels.length === 0 && errors.length === 0) {
+      res.json({
+        status: 'no_channels',
+        sentChannels: [],
+        errors: [],
+        message: 'لا توجد قنوات بث تلقائية مفعّلة بعد على الخادم. يمكنك نسخ الرابط أو مشاركته فوراً عبر واتساب.',
+      });
+      return;
+    }
+
+    if (sentChannels.length === 0) {
+      res.status(502).json({
+        status: 'error',
+        sentChannels,
+        errors,
+        message: `تعذر البث عبر القنوات: ${errors.join(' | ')}`,
+      });
+      return;
+    }
+
+    res.json({
+      status: 'ok',
+      sentChannels,
+      errors,
+      message: `تم بث تنبيه غرفة العمليات عبر: ${sentChannels.join(' + ')}`,
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'فشل بث تنبيه غرفة العمليات.' });
+  }
+});
+
+// API: Smart Meeting Notes — Audio Transcription (gemini-3.5-transcribe on v1beta)
+app.post('/api/ai/meeting-notes/transcribe', requireAuth, async (req, res) => {
+  try {
+    const audioAi = getAudioGeminiClient();
+    if (!audioAi) {
+      res.status(503).json({
+        status: 'error',
+        error: 'خدمة الذكاء الاصطناعي غير مهيأة حالياً. تحقق من مفتاح API في إعدادات الأسرار.',
+      });
+      return;
+    }
+
+    const { audioBase64, mimeType } = req.body || {};
+    if (!audioBase64 || typeof audioBase64 !== 'string') {
+      res.status(400).json({ status: 'error', error: 'لم يتم إرسال أي تسجيل صوتي.' });
+      return;
+    }
+
+    const baseMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const allowedMimes = new Set([
+      'audio/webm',
+      'audio/mp4',
+      'audio/m4a',
+      'audio/x-m4a',
+      'audio/mpeg',
+      'audio/mp3',
+      'audio/wav',
+      'audio/x-wav',
+      'audio/ogg',
+      'audio/aac',
+    ]);
+    const safeMime = allowedMimes.has(baseMime) ? baseMime : 'audio/webm';
+    const cleanBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    if (cleanBase64.length < 32) {
+      res.status(400).json({ status: 'error', error: 'التسجيل الصوتي قصير جداً أو فارغ.' });
+      return;
+    }
+
+    const interaction = await audioAi.interactions.create({
+      model: 'gemini-3.5-transcribe',
+      input: [
+        {
+          type: 'audio',
+          data: cleanBase64,
+          mime_type: safeMime,
+        },
+        {
+          type: 'text',
+          text: 'فرّغ هذا التسجيل الصوتي لاجتماع عمل بدقة عالية وبنفس اللغة المنطوقة (العربية أو الإنجليزية) مع الحفاظ على أسماء الأشخاص والأنظمة وأرقام التذاكر، بدون أي تعليقات إضافية.',
+        },
+      ],
+      store: false,
+    });
+
+    const transcript = (interaction.output_text || '').trim();
+    res.json({ status: 'ok', transcript });
+  } catch (err: any) {
+    console.error('[MeetingNotes-Transcribe] Error:', err?.message || err);
+    res.status(502).json({
+      status: 'error',
+      error: err?.message || 'تعذر تفريغ التسجيل الصوتي حالياً.',
+    });
+  }
+});
+
+// API: Smart Meeting Notes — Organize Raw Transcript/Notes into Structured Minutes (gemini-helium)
+app.post('/api/ai/meeting-notes/organize', requireAuth, async (req, res) => {
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        status: 'error',
+        error: 'خدمة الذكاء الاصطناعي غير مهيأة حالياً. تحقق من مفتاح API في إعدادات الأسرار.',
+      });
+      return;
+    }
+
+    const { rawNotes, meetingTitle, language } = req.body || {};
+    const cleanNotes = typeof rawNotes === 'string' ? rawNotes.trim() : '';
+    if (!cleanNotes || cleanNotes.length < 5) {
+      res.status(400).json({ status: 'error', error: 'يرجى كتابة أو تسجيل ملاحظات الاجتماع أولاً.' });
+      return;
+    }
+
+    const outputLang = language === 'en' ? 'English' : 'Arabic';
+    const prompt = [
+      meetingTitle ? `Meeting Title Hint: ${String(meetingTitle).trim()}` : '',
+      `Output language: ${outputLang} (keep technical names, ticket IDs, emails, and English terms as-is).`,
+      'Raw meeting transcript or notes:',
+      cleanNotes.slice(0, 40000),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction:
+        'You are an executive IT & E-Payment operations meeting secretary. Transform messy meeting notes or transcripts into crisp, structured, accurately attributed meeting minutes. Never invent facts, names, dates, or decisions not present in the input. Keep action items concrete and clearly assigned (use "غير محدد" or "Unassigned" if no owner was named).',
+      input: prompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', description: 'Short clear meeting title.' },
+            executiveSummary: { type: 'string', description: 'Concise 2-4 sentence summary of the meeting.' },
+            keyPoints: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Ordered bullet list of main discussion points.',
+            },
+            decisions: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Clear decisions agreed upon during the meeting.',
+            },
+            actionItems: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  task: { type: 'string', description: 'Specific action item.' },
+                  owner: { type: 'string', description: 'Person or team responsible.' },
+                  dueHint: { type: 'string', description: 'Deadline or timeframe mentioned, or empty string.' },
+                  priority: { type: 'string', description: 'High, Medium, or Low.' },
+                },
+                required: ['task', 'owner', 'dueHint', 'priority'],
+              },
+            },
+            openQuestions: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Unresolved questions, blockers, or risks requiring follow-up.',
+            },
+          },
+          required: ['title', 'executiveSummary', 'keyPoints', 'decisions', 'actionItems', 'openQuestions'],
+        },
+      },
+    });
+
+    const jsonText = (interaction.output_text || '').trim();
+    if (!jsonText) {
+      res.status(502).json({ status: 'error', error: 'لم يرجع النموذج نتيجة منظمة.' });
+      return;
+    }
+
+    const minutes = JSON.parse(jsonText);
+    res.json({ status: 'ok', minutes });
+  } catch (err: any) {
+    console.error('[MeetingNotes-Organize] Error:', err?.message || err);
+    res.status(502).json({
+      status: 'error',
+      error: err?.message || 'تعذر تنظيم ملاحظات الاجتماع حالياً.',
+    });
   }
 });
 
@@ -4438,10 +5376,10 @@ setInterval(() => {
   }
 }, 30000);
 
-// Automatic Scheduled Reports Runner (runs every 60s when SMTP is configured)
+// Automatic Scheduled Reports Runner (runs every 60s when SMTP, Telegram, or ntfy is configured)
 let isRunningReportScheduler = false;
 setInterval(async () => {
-  if (isRunningReportScheduler || !isSmtpConfigured()) return;
+  if (isRunningReportScheduler || !isAnyReportDeliveryConfigured()) return;
   const activeSchedules = (state.scheduledReports || []).filter((s: any) => s && s.status === 'active' && s.nextRun);
   if (activeSchedules.length === 0) return;
 

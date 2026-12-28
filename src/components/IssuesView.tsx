@@ -20,7 +20,8 @@ import {
   Trello,
   LayoutGrid,
   List,
-  Upload
+  Upload,
+  Plus
 } from 'lucide-react';
 import { Issue, AppUser, Priority, IssueStatus, CategoryRule } from '../types';
 import { isTicketSlaBreached, getRemainingTimeFormatted, formatSecondsToHMS, calculateEffectiveWorkTime } from '../utils/sla';
@@ -54,6 +55,7 @@ interface IssuesViewProps {
   onClearAllTickets?: () => void;
   categories?: CategoryRule[];
   onBulkImportIssues?: (drafts: ImportedTicketDraft[], updateExistingById: boolean) => void;
+  onOpenNewTicketModal?: () => void;
   appSkin?: 'standard' | 'amethyst' | 'cyberpunk' | 'ocean';
 }
 
@@ -88,6 +90,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
   onClearAllTickets,
   categories = [],
   onBulkImportIssues,
+  onOpenNewTicketModal,
   appSkin = 'standard',
 }) => {
   const { language, direction, t } = useLanguage();
@@ -425,6 +428,19 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
 
             {/* Actions & View Modes (Unified Align) */}
             <div className="flex flex-wrap items-center gap-2">
+              {/* New Ticket Button */}
+              {onOpenNewTicketModal && hasPermission(currentUser, 'tickets.create') && (
+                <button
+                  type="button"
+                  onClick={onOpenNewTicketModal}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 rounded-xl text-xs font-bold transition shadow-sm hover:scale-[1.02] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title={isEn ? 'Create a new ticket' : 'إضافة تذكرة جديدة'}
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isEn ? 'New Ticket' : 'إضافة تذكرة جديدة'}</span>
+                </button>
+              )}
+
               {/* Toggle Filters Button */}
               <button
                 type="button"

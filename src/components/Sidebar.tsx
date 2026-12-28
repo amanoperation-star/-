@@ -26,7 +26,8 @@ import {
   Wrench,
   Presentation,
   CheckSquare,
-  Ticket
+  Ticket,
+  Video
 } from 'lucide-react';
 import { AppUser, Issue, CabBusinessActivity, CrisisIncident, EpaymentJiraTicket, GeneralSettings, NotificationItem, PersonalTask } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
@@ -35,11 +36,11 @@ import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
 
 export interface SidebarProps {
-  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   onGoBack?: () => void;
   canGoBack?: boolean;
-  previousTab?: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
+  previousTab?: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
   currentUser: AppUser;
   users: AppUser[];
   onSwitchUser: (user: AppUser) => void;
@@ -48,6 +49,7 @@ export interface SidebarProps {
   cabActivities?: CabBusinessActivity[];
   crisisIncidents?: CrisisIncident[];
   epaymentJiraTickets?: EpaymentJiraTicket[];
+  meetRoomsCount?: number;
   personalTasks?: PersonalTask[];
   breachedCount: number;
   isCollapsed: boolean;
@@ -76,7 +78,7 @@ export interface SidebarProps {
 }
 
 interface NavItemDef {
-  id: 'home' | 'my-tasks' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
+  id: 'home' | 'my-tasks' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
   title: string;
   subtitle: string;
   icon: any;
@@ -99,6 +101,7 @@ const getGroupForTab = (tab: SidebarProps['currentTab']): SidebarGroupId => {
     case 'issue-mgmt':
     case 'crisis':
     case 'epayment-jira':
+    case 'google-meet':
     case 'presentations':
     case 'customer':
     case 'cab':
@@ -125,6 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   cabActivities = [],
   crisisIncidents = [],
   epaymentJiraTickets = [],
+  meetRoomsCount = 0,
   personalTasks = [],
   breachedCount = 0,
   isCollapsed,
@@ -172,6 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     cab: { ar: 'مجلس التغيير CAB', en: 'CAB Board' },
     crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Center' },
     'epayment-jira': { ar: 'تذاكر E-Payment Jira', en: 'E-Payment Jira' },
+    'google-meet': { ar: 'Google Workspace', en: 'Google Workspace' },
     analytics: { ar: 'تقارير الأداء', en: 'Analytics' },
     'issue-mgmt': { ar: 'الأعطال التشغيلية', en: 'Service Ops' },
     presentations: { ar: 'العروض التقديمية', en: 'Presentations' },
@@ -319,6 +324,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: openEpayJiraCount > 0 ? openEpayJiraCount : null,
           badgeType: 'info',
           permission: 'page.epayment_jira',
+        },
+        {
+          id: 'google-meet',
+          title: language === 'en' ? 'Google Workspace' : 'Google Workspace',
+          subtitle: language === 'en' ? 'Meet, Calendar & Gmail' : 'Meet • Calendar • Gmail',
+          icon: Video,
+          color: 'emerald',
+          activeColorClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
+          badge: meetRoomsCount > 0 ? meetRoomsCount : null,
+          badgeType: 'info',
+          permission: 'page.google_meet',
         },
       ],
  },

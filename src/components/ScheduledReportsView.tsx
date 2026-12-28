@@ -30,11 +30,15 @@ import {
   Building,
   Sparkles,
   ArrowUpRight,
-  RefreshCw
+  RefreshCw,
+  Smartphone,
+  SlidersHorizontal,
+  MessageCircle
 } from 'lucide-react';
 import { Issue, ScheduledReport, CategoryRule, GeneralSettings } from '../types';
 import { formatArabicDate, isTicketSlaBreached } from '../utils/sla';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { ReportDeliverySettingsPanel, WhatsAppPublicRecipient } from './ReportDeliverySettingsPanel';
 
 interface ScheduledReportsViewProps {
   issues: Issue[];
@@ -103,6 +107,12 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
  });
 
   const [smtpConfigured, setSmtpConfigured] = useState<boolean | null>(null);
+  const [mobileConfigured, setMobileConfigured] = useState<boolean | null>(null);
+  const [anyDeliveryConfigured, setAnyDeliveryConfigured] = useState<boolean | null>(null);
+  const [whatsappPhone, setWhatsappPhone] = useState<string>('');
+  const [whatsappRecipients, setWhatsappRecipients] = useState<WhatsAppPublicRecipient[]>([]);
+  const [showWaPickerMenu, setShowWaPickerMenu] = useState<boolean>(false);
+  const [showDeliverySettings, setShowDeliverySettings] = useState<boolean>(true);
   const [sendingScheduleId, setSendingScheduleId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -114,6 +124,12 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
         if (!active || !data) return;
         if (typeof data.smtpConfigured === 'boolean') {
           setSmtpConfigured(data.smtpConfigured);
+        }
+        if (typeof data.mobileConfigured === 'boolean') {
+          setMobileConfigured(data.mobileConfigured);
+        }
+        if (typeof data.anyDeliveryConfigured === 'boolean') {
+          setAnyDeliveryConfigured(data.anyDeliveryConfigured);
         }
         if (Array.isArray(data.scheduledReports) && data.scheduledReports.length > 0) {
           setSchedules(data.scheduledReports);
@@ -142,6 +158,12 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       .then((data) => {
         if (data && typeof data.smtpConfigured === 'boolean') {
           setSmtpConfigured(data.smtpConfigured);
+        }
+        if (data && typeof data.mobileConfigured === 'boolean') {
+          setMobileConfigured(data.mobileConfigured);
+        }
+        if (data && typeof data.anyDeliveryConfigured === 'boolean') {
+          setAnyDeliveryConfigured(data.anyDeliveryConfigured);
         }
       })
       .catch(() => {});
@@ -431,9 +453,12 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       }
 
       if (data?.status === 'smtp_not_configured') {
-        const msg = data.message || 'خدمة SMTP غير مهيأة بعد على الخادم. أضف إعدادات SMTP في المتغيرات أو استخدم الإرسال اليدوي عبر البريد.';
+        const msg =
+          data.message ||
+          'لا توجد قناة إرسال مفعّلة بعد. فعّل SMTP أو Telegram أو ntfy من لوحة الإعدادات بالأعلى.';
         showToast(msg, 'warning');
         setEmailSentAlert(msg);
+        setShowDeliverySettings(true);
         setTimeout(() => setEmailSentAlert(null), 8000);
         return;
       }
@@ -478,6 +503,45 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
     setCopiedSummary(true);
     setTimeout(() => setCopiedSummary(false), 2500);
  };
+
+  // Build formatted WhatsApp share URL (direct to a specific saved mobile number when provided)
+  const buildWhatsAppShareUrl = (reportTitle?: string, overridePhone?: string) => {
+    const openIssuesList = issues.filter((i) => i.status !== 'Resolved' && i.status !== 'Closed');
+    const breachedList = openIssuesList.filter((i) => isTicketSlaBreached(i.createdAt, i.dueDate, i.status));
+    const sortedOpen = [...openIssuesList].sort((a, b) => {
+      const rank: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+      return (rank[a.priority] ?? 4) - (rank[b.priority] ?? 4);
+    });
+    const lines = [
+      `*${reportTitle || 'التقرير الليلي للتذاكر المفتوحة'}*`,
+      `${generalSettings?.appName || 'TOOL'} • ${new Date().toLocaleDateString('ar-EG')}`,
+      `────────────────`,
+      `• *التذاكر المفتوحة:* ${openIssuesList.length}`,
+      `• *متأخرة عن SLA:* ${breachedList.length}`,
+      `• *متوسط الحل (MTTR):* ${analyticsData.avgMttrHours} ساعة`,
+      `• *رضا العملاء (CSAT):* ${analyticsData.csatSatisfactionRate}% (${analyticsData.avgCsat}/5)`,
+      `• *الالتزام بـ SLA:* ${analyticsData.slaComplianceRate}%`,
+    ];
+    if (sortedOpen.length > 0) {
+      lines.push(`────────────────`);
+      lines.push(`*أهم التذاكر المفتوحة:*`);
+      sortedOpen.slice(0, 10).forEach((t) => {
+        const breachedMark = isTicketSlaBreached(t.createdAt, t.dueDate, t.status) ? ' [متأخرة]' : '';
+        const title = (t.desc || t.tag || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        const owner = t.owner ? ` • ${t.owner}` : '';
+        lines.push(`- [${t.id}] ${title} (${t.priority}${owner})${breachedMark}`);
+      });
+      if (sortedOpen.length > 10) {
+        lines.push(`...وعدد ${sortedOpen.length - 10} تذكرة مفتوحة أخرى.`);
+      }
+    } else {
+      lines.push(`لا توجد تذاكر مفتوحة حالياً.`);
+    }
+    const rawTarget = overridePhone !== undefined ? overridePhone : whatsappPhone;
+    const cleanPhone = rawTarget.replace(/[^\d]/g, '');
+    const target = /^\d{8,15}$/.test(cleanPhone) ? cleanPhone : '';
+    return `https://wa.me/${target}?text=${encodeURIComponent(lines.join('\n'))}`;
+  };
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -551,27 +615,180 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
         </div>
       </div>
 
-      {/* SMTP Configuration Status Strip */}
+      {/* Delivery Channels Configuration Status Strip */}
       {smtpConfigured !== null && (
         <div
-          className={`px-4 py-2 rounded-2xl border text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${
-            smtpConfigured
+          className={`px-4 py-2.5 rounded-2xl border text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${
+            anyDeliveryConfigured
               ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
               : 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200'
           }`}
         >
           <div className="flex items-center gap-2">
-            <Mail className="w-3.5 h-3.5 shrink-0" />
+            {mobileConfigured ? (
+              <Smartphone className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Mail className="w-3.5 h-3.5 shrink-0" />
+            )}
             <span>
-              {smtpConfigured
-                ? 'الإرسال التلقائي عبر البريد (SMTP) مفعّل — تُرسل التقارير المجدولة آلياً في موعدها.'
-                : 'وضع الإرسال اليدوي: SMTP غير مهيأ بعد على الخادم. يمكنك فتح البريد يدوياً (mailto) أو تصدير CSV لحين إضافة إعدادات SMTP.'}
+              {anyDeliveryConfigured
+                ? 'الإرسال الليلي التلقائي مفعّل — ستصلك التقارير تلقائياً في موعدها عبر القنوات النشطة.'
+                : 'لم تُفعّل قناة إرسال تلقائي بعد: افتح تبويب واتساب بالأسفل لحفظ رقمك (للمشاركة الفورية أو الإرسال التلقائي ليلاً) أو فعّل ntfy / Telegram / SMTP.'}
             </span>
           </div>
-          <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-current/20 text-[10px] font-bold">
-            {smtpConfigured ? 'SMTP نشط' : 'SMTP غير مهيأ'}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-current/20 text-[10px] font-bold">
+              {smtpConfigured ? 'SMTP نشط' : 'SMTP غير مفعّل'}
+            </span>
+            <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-current/20 text-[10px] font-bold">
+              {mobileConfigured ? 'الموبايل نشط' : 'الموبايل غير مفعّل'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowDeliverySettings((prev) => !prev)}
+              className="px-2.5 py-0.5 rounded-lg bg-slate-900/90 dark:bg-white text-white dark:text-slate-900 text-[10px] font-black flex items-center gap-1 cursor-pointer hover:opacity-90"
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              <span>{showDeliverySettings ? 'إخفاء الإعدادات' : 'إعدادات SMTP والموبايل'}</span>
+            </button>
+          </div>
         </div>
+      )}
+
+      {/* Quick 1-Click Nightly Open-Tickets Report Activation */}
+      <div className="p-4 rounded-2xl bg-gradient-to-l from-indigo-50 via-white to-sky-50 dark:from-indigo-950/45 dark:via-slate-900/70 dark:to-sky-950/40 border border-indigo-200 dark:border-indigo-500/35 flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-0.5 min-w-0">
+          <div className="text-xs font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+            <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span>التقرير الليلي التلقائي للتذاكر المفتوحة (يومياً 9:00 مساءً)</span>
+          </div>
+          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+            يُرسل كل ليلة تلقائياً على موبايلك عبر واتساب (CallMeBot) أو ntfy أو Telegram أو البريد (SMTP)، مع زر مشاركة فورية على واتساب بضغطة واحدة.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {whatsappRecipients.length > 1 ? (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowWaPickerMenu((v) => !v)}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>واتساب الآن ({whatsappRecipients.length})</span>
+              </button>
+              {showWaPickerMenu && (
+                <div className="absolute left-0 mt-2 w-64 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-2 z-30 space-y-1">
+                  <div className="px-2 py-1 text-[10px] font-bold text-slate-400">
+                    اختر رقم واتساب للمشاركة:
+                  </div>
+                  {whatsappRecipients.map((r) => (
+                    <a
+                      key={r.id}
+                      href={buildWhatsAppShareUrl('التقرير الليلي للتذاكر المفتوحة', r.phone)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setShowWaPickerMenu(false)}
+                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-xs transition"
+                    >
+                      <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                        {r.label || 'رقم محفوظ'}
+                      </span>
+                      <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-300 shrink-0" dir="ltr">
+                        {r.phone}
+                      </span>
+                    </a>
+                  ))}
+                  <div className="border-t border-slate-100 dark:border-slate-800 my-1" />
+                  <a
+                    href={buildWhatsAppShareUrl('التقرير الليلي للتذاكر المفتوحة', '')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setShowWaPickerMenu(false)}
+                    className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>اختيار رقم / جروب آخر...</span>
+                  </a>
+                </div>
+              )}
+            </div>
+          ) : (
+            <a
+              href={buildWhatsAppShareUrl('التقرير الليلي للتذاكر المفتوحة')}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title={whatsappPhone ? `مشاركة التقرير مباشرة على واتساب (${whatsappPhone})` : 'مشاركة التقرير فوراً عبر واتساب'}
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>واتساب الآن</span>
+            </a>
+          )}
+
+          {(() => {
+            const existingNightly = schedules.find((s) => s.id === 'nightly-open-tickets');
+            if (existingNightly && existingNightly.status === 'active') {
+              return (
+                <span className="px-3.5 py-2 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-500/40 text-xs font-black flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>مفعّل يومياً {existingNightly.time} ({existingNightly.recipients[0]})</span>
+                </span>
+              );
+            }
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  const now = new Date();
+                  const next = new Date(now);
+                  next.setHours(21, 0, 0, 0);
+                  if (next <= now) next.setDate(next.getDate() + 1);
+                  const nightly: ScheduledReport = {
+                    id: 'nightly-open-tickets',
+                    title: 'التقرير الليلي للتذاكر المفتوحة والمتأخرة عن SLA',
+                    frequency: 'daily',
+                    time: '21:00',
+                    recipients: ['mohamedrabas520@gmail.com'],
+                    includeMttr: true,
+                    includeCsat: true,
+                    includeSla: true,
+                    includeCategories: true,
+                    status: 'active',
+                    format: 'email_digest',
+                    nextRun: next.toISOString(),
+                    createdAt: now.toISOString(),
+                  };
+                  const filtered = schedules.filter((s) => s.id !== 'nightly-open-tickets');
+                  saveSchedules([nightly, ...filtered]);
+                  showToast('تم تفعيل التقرير الليلي اليومي الساعة 9:00 م وحفظه على الخادم!', 'success');
+                }}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>تفعيل التقرير الليلي (9:00 م)</span>
+              </button>
+            );
+          })()}
+        </div>
+      </div>
+
+      {/* In-App Admin Delivery Settings (WhatsApp + ntfy + Telegram + SMTP) */}
+      {showDeliverySettings && (
+        <ReportDeliverySettingsPanel
+          defaultRecipientEmail="mohamedrabas520@gmail.com"
+          onStatusChange={(next) => {
+            setSmtpConfigured(next.smtpConfigured);
+            setMobileConfigured(next.mobileConfigured);
+            setAnyDeliveryConfigured(next.anyDeliveryConfigured);
+            if (typeof next.whatsappPhone === 'string') {
+              setWhatsappPhone(next.whatsappPhone);
+            }
+            if (Array.isArray(next.whatsappRecipients)) {
+              setWhatsappRecipients(next.whatsappRecipients);
+            }
+          }}
+        />
       )}
 
       {/* Alert Banner for Email simulation */}
@@ -761,6 +978,17 @@ SLA: {analyticsData.slaComplianceRate}%
                         <Send className="w-3.5 h-3.5" />
                         <span>{sendingScheduleId === schedule.id ? 'جارٍ الإرسال...' : 'إرسال فوري'}</span>
                       </button>
+
+                      <a
+                        href={buildWhatsAppShareUrl(schedule.title)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2 py-1 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                        title="مشاركة هذا التقرير عبر واتساب"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        <span>واتساب</span>
+                      </a>
 
                       <button
                         type="button"
@@ -1316,14 +1544,23 @@ SLA: {analyticsData.slaComplianceRate}%
                 >
                   إغلاق المعاينة
                 </button>
+                <a
+                  href={buildWhatsAppShareUrl(previewReport.title)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>مشاركة عبر واتساب</span>
+                </a>
                 <button
                   type="button"
                   onClick={() => handleSendViaSmtp(previewReport)}
                   disabled={sendingScheduleId === previewReport.id}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-xl font-bold transition shadow-md shadow-emerald-600/30 flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{sendingScheduleId === previewReport.id ? 'جارٍ الإرسال...' : 'إرسال فوري بالبريد'}</span>
+                  <span>{sendingScheduleId === previewReport.id ? 'جارٍ الإرسال...' : 'إرسال فوري بالنظام'}</span>
                 </button>
                 <button
                   type="button"

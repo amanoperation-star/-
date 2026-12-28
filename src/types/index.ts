@@ -358,3 +358,20 @@ export interface PersonalTask {
   updatedAt: string;
 }
 
+export type GoogleMeetLinkedType = 'issue' | 'jira' | 'crisis' | 'cab' | 'general';
+
+export interface GoogleMeetRoomRecord {
+  id: string;
+  title: string;
+  meetingUri: string;
+  meetingCode: string;
+  spaceName: string;
+  accessType?: 'OPEN' | 'TRUSTED' | 'RESTRICTED';
+  linkedType: GoogleMeetLinkedType;
+  linkedRefId?: string;
+  linkedLabel?: string;
+  createdBy: string;
+  createdAt: string;
+  status?: 'active' | 'ended';
+}
+

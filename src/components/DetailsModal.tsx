@@ -23,7 +23,8 @@ import {
   Building,
   Mail,
   Sparkles,
-  Link2
+  Link2,
+  Video
 } from 'lucide-react';
 import { Issue, AppUser } from '../types';
 import { formatSecondsToHMS, isTicketSlaBreached, getRemainingTimeFormatted, generateExternalTicketRef, calculateEffectiveWorkTime } from '../utils/sla';
@@ -51,6 +52,12 @@ interface DetailsModalProps {
   onUpdatePhone?: (issueId: string, phone: string) => void;
   onUpdateIssue?: (issueId: string, updates: Partial<Issue>) => void;
   issues?: Issue[];
+  onLaunchGoogleMeet?: (preset: {
+    linkedType: 'issue';
+    linkedRefId: string;
+    linkedLabel: string;
+    suggestedTitle: string;
+  }) => void;
 }
 
 export const DetailsModal: React.FC<DetailsModalProps> = ({
@@ -70,6 +77,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
   onUpdatePhone,
   onUpdateIssue,
   issues = [],
+  onLaunchGoogleMeet,
 }) => {
   const [commentInput, setCommentInput] = useState('');
   const [tempCommentAttachment, setTempCommentAttachment] = useState<{ name: string; url: string } | undefined>(undefined);
@@ -264,6 +272,25 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
               <MessageSquare className="w-4 h-4 fill-white/20 shrink-0" />
               <span>واتساب</span>
             </button>
+            {onLaunchGoogleMeet && (
+              <button
+                type="button"
+                onClick={() => {
+                  onLaunchGoogleMeet({
+                    linkedType: 'issue',
+                    linkedRefId: issue.id,
+                    linkedLabel: `${issue.id} — ${issue.client || issue.tag}`,
+                    suggestedTitle: `متابعة التذكرة ${issue.id} (${issue.client || issue.tag})`,
+                  });
+                  onClose();
+                }}
+                className="bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-md active:scale-95 border border-teal-400/30 cursor-pointer"
+                title="إنشاء أو فتح غرفة Google Meet مرتبطة بهذه التذكرة"
+              >
+                <Video className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Google Meet</span>
+              </button>
+            )}
             {onOpenMergeModal && issue.status !== 'Closed' && !issue.mergedIntoTicketId && (
               <button
                 onClick={() => onOpenMergeModal(issue.id)}

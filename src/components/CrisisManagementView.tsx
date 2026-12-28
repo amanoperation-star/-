@@ -44,6 +44,8 @@ import {
 } from '../utils/crisisSeed';
 import { useLanguage } from '../context/LanguageContext';
 import { authFetch, isRateLimitResponse, recordRateLimitHit } from '../utils/authSession';
+import { WarRoomPanel, WarRoomPreset } from './WarRoomPanel';
+import { getGoogleMeetAccessToken, signInWithGoogleMeet, DEFAULT_GOOGLE_MEET_EMAIL } from '../utils/googleMeet';
 
 interface CrisisManagementViewProps {
   incidents: CrisisIncident[];
@@ -155,6 +157,30 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showWarRoomView, setShowWarRoomView] = useState(false);
+  const [warRoomPreset, setWarRoomPreset] = useState<WarRoomPreset | null>(null);
+  const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showWarRoomView) return;
+    getGoogleMeetAccessToken().then((t) => setGoogleAccessToken(t)).catch(() => {});
+  }, [showWarRoomView]);
+
+  const handleOpenWarRoomForIncident = (inc: CrisisIncident) => {
+    const s = String(inc.sender || '').toLowerCase();
+    const sev: 'SEV-1' | 'SEV-2' | 'SEV-3' = s.includes('2') ? 'SEV-2' : s.includes('3') ? 'SEV-3' : 'SEV-1';
+    setWarRoomPreset({
+      sourceType: 'crisis',
+      sourceId: inc.id,
+      title: `غرفة عمليات: ${inc.systemAffected || inc.id}`,
+      severity: sev,
+      systemAffected: inc.systemAffected || '',
+      impact: inc.impact || inc.description || '',
+      owner: inc.owner || '',
+      attendees: ['mohamedrabas520@gmail.com'],
+    });
+    setShowWarRoomView(true);
+  };
 
   // Modal state (Add / Edit / Auto-Extract from Image or Text)
   const [showModal, setShowModal] = useState(false);
@@ -717,6 +743,19 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
+            onClick={() => setShowWarRoomView((prev) => !prev)}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition flex items-center gap-2 cursor-pointer active:scale-95 ${
+              showWarRoomView
+                ? 'bg-rose-600 text-white shadow-md shadow-rose-600/25'
+                : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 dark:text-rose-200 dark:border-rose-500/40'
+            }`}
+          >
+            <Radio className="w-4 h-4" />
+            <span>{showWarRoomView ? (isEn ? 'Back to Crisis List' : 'العودة لقائمة الأزمات') : (isEn ? 'Auto War-Room' : 'غرفة العمليات التلقائية')}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => openNewModal('image')}
             className="px-4 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 dark:bg-[#002B43] dark:hover:bg-[#003452] dark:text-[#38DFF2] dark:border-[#00B4C7]/40 text-xs font-extrabold transition flex items-center gap-2 cursor-pointer active:scale-95"
           >
@@ -745,6 +784,22 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
           </button>
         </div>
       </div>
+
+      {showWarRoomView && (
+        <WarRoomPanel
+          accessToken={googleAccessToken}
+          onRequestGoogleSignIn={async () => {
+            try {
+              const res = await signInWithGoogleMeet(DEFAULT_GOOGLE_MEET_EMAIL);
+              if (res?.accessToken) setGoogleAccessToken(res.accessToken);
+            } catch {}
+          }}
+          onUnauthorized={() => setGoogleAccessToken(null)}
+          crisisIncidents={incidents}
+          initialPreset={warRoomPreset}
+          onPresetConsumed={() => setWarRoomPreset(null)}
+        />
+      )}
 
       {/* KPI Metrics Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -1104,6 +1159,17 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
                   </button>
 
                   <div className="flex items-center gap-1.5">
+                    {!isCrisisClosedStatus(inc.status) && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenWarRoomForIncident(inc)}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black flex items-center gap-1 transition cursor-pointer"
+                        title={isEn ? 'Launch Auto War-Room for this crisis' : 'إطلاق غرفة عمليات تلقائية لهذه الأزمة'}
+                      >
+                        <Radio className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'War-Room' : 'غرفة عمليات'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openEditModal(inc)}
