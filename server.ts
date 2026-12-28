@@ -3898,23 +3898,12 @@ app.post('/api/scheduled-reports/send', requireAuth, async (req, res) => {
   }
 });
 
-// API: Admin-Only In-App Report Delivery Settings (SMTP + Telegram + ntfy Mobile Push)
-app.get('/api/report-delivery-config', requireAuth, (req, res) => {
-  const authUser = (req as any).authUser as AuthSessionPayload;
-  if (authUser.role !== 'Admin') {
-    res.status(403).json({ status: 'error', error: 'إعدادات قنوات الإرسال متاحة للمدير (Admin) فقط.' });
-    return;
-  }
+// API: Report Delivery Settings (WhatsApp + Telegram + ntfy + SMTP)
+app.get('/api/report-delivery-config', requireAuth, (_req, res) => {
   res.json({ status: 'ok', config: buildPublicDeliveryStatus() });
 });
 
 app.post('/api/report-delivery-config', requireAuth, (req, res) => {
-  const authUser = (req as any).authUser as AuthSessionPayload;
-  if (authUser.role !== 'Admin') {
-    res.status(403).json({ status: 'error', error: 'إعدادات قنوات الإرسال متاحة للمدير (Admin) فقط.' });
-    return;
-  }
-
   const body = req.body || {};
   const prev: ReportDeliveryConfig = state.reportDeliveryConfig || {};
   const next: ReportDeliveryConfig = { ...prev };

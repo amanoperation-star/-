@@ -379,15 +379,6 @@ export const ReportDeliverySettingsPanel: React.FC<ReportDeliverySettingsPanelPr
     );
   }
 
-  if (forbidden) {
-    return (
-      <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 flex items-center gap-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-        <ShieldCheck className="w-4 h-4 text-slate-500 shrink-0" />
-        <span>إعدادات قنوات الإرسال الليلي (WhatsApp / ntfy / Telegram / SMTP) متاحة لحساب المدير (Admin) فقط لحماية بيانات الاتصال.</span>
-      </div>
-    );
-  }
-
   if (loadError) {
     return (
       <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/70 flex flex-wrap items-center justify-between gap-2.5 text-xs font-bold text-rose-700 dark:text-rose-200">
