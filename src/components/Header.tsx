@@ -21,7 +21,10 @@ import {
   ChevronDown,
   Sun,
   Moon,
+  Gem,
+  Check,
   RefreshCw,
+  Signal,
   Settings,
   Power,
   ExternalLink,
@@ -54,13 +57,14 @@ import {
   CheckSquare,
   Ticket
 } from 'lucide-react';
-import { AppUser, NotificationItem, SoundSettings, GeneralSettings, Issue } from '../types';
+import { AppUser, NotificationItem, SoundSettings, GeneralSettings, Issue, EpaymentJiraTicket } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
 import { hasPermission } from '../utils/permissions';
 
 import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
 import { verifyPassword } from '../utils/password';
+import { authFetch } from '../utils/authSession';
 
 interface HeaderProps {
   currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'analytics' | 'issue-mgmt' | 'presentations';
@@ -71,6 +75,7 @@ interface HeaderProps {
   currentUser: AppUser;
   users: AppUser[];
   issues?: Issue[];
+  epaymentJiraTickets?: EpaymentJiraTicket[];
   onSwitchUser: (user: AppUser) => void;
   onLogout?: () => void;
   breachedCount: number;
@@ -85,6 +90,8 @@ interface HeaderProps {
   onClearNotifications: () => void;
   onClearSingleNotification?: (notificationId: string) => void;
   onSelectTicket?: (ticketId: string) => void;
+  onSelectJiraTicket?: (ticketKey: string) => void;
+  onUpsertJiraTicketsFromSearch?: (tickets: EpaymentJiraTicket[]) => void;
   onOpenNewTicketModal: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -244,13 +251,24 @@ export const Header: React.FC<HeaderProps> = ({
   currentUser,
   users,
   issues = [],
+  epaymentJiraTickets = [],
   onSwitchUser,
   onLogout,
   breachedCount,
   soundSettings,
   onToggleMute,
+  notifications = [],
+  onClearNotifications,
+  onClearSingleNotification,
   onSelectTicket,
+  onSelectJiraTicket,
+  onUpsertJiraTicketsFromSearch,
+  onTriggerDemoToast,
   generalSettings,
+  theme,
+  onToggleTheme,
+  appSkin = 'standard',
+  onToggleSkin,
   onOpenMobileSidebar,
   onToggleSidebarCollapse,
   isSidebarCollapsed = false,
@@ -258,6 +276,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSectionsHubModal,
 }) => {
   const [showUserDropdown, setShowUserDropdown] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [showSectionsHub, setShowSectionsHub] = useState(false);
 
@@ -273,8 +292,11 @@ export const Header: React.FC<HeaderProps> = ({
   const [showLangDropdown, setShowLangDropdown] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchingLiveJira, setIsSearchingLiveJira] = useState(false);
+  const [liveJiraFeedback, setLiveJiraFeedback] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
 
   const langMenuRef = useRef<HTMLDivElement>(null);
+  const notifMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   // Keyboard shortcut: CTRL + K to open search/command
@@ -287,6 +309,7 @@ export const Header: React.FC<HeaderProps> = ({
       if (e.key === 'Escape') {
         setIsSearchOpen(false);
         setShowLangDropdown(false);
+        setShowNotifications(false);
         setShowUserDropdown(false);
       }
     };
@@ -299,6 +322,9 @@ export const Header: React.FC<HeaderProps> = ({
     const handleClickOutside = (e: MouseEvent) => {
       if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
         setShowLangDropdown(false);
+      }
+      if (notifMenuRef.current && !notifMenuRef.current.contains(e.target as Node)) {
+        setShowNotifications(false);
       }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setShowUserDropdown(false);
@@ -372,7 +398,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const filteredSearchTickets = (issues || []).filter((t) => {
     if (!searchQuery.trim()) return false;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return (
       t.id.toLowerCase().includes(q) ||
       t.desc.toLowerCase().includes(q) ||
@@ -381,6 +407,71 @@ export const Header: React.FC<HeaderProps> = ({
       (t.owner && t.owner.toLowerCase().includes(q))
     );
  }).slice(0, 8);
+
+  const canViewJiraTickets = hasPermission(currentUser, 'page.epayment_jira');
+
+  const filteredJiraSearchTickets = canViewJiraTickets
+    ? (epaymentJiraTickets || [])
+        .filter((t) => {
+          if (!searchQuery.trim()) return false;
+          const q = searchQuery.trim().toLowerCase();
+          return [
+            t.ticketKey,
+            t.summary,
+            t.stream,
+            t.status,
+            t.assignee,
+            t.component,
+            t.merchantOrClient,
+            t.sprint,
+            t.description,
+            t.rootCauseOrNotes,
+          ]
+            .filter(Boolean)
+            .some((val) => String(val).toLowerCase().includes(q));
+        })
+        .slice(0, 8)
+    : [];
+
+  const handleLiveJiraHeaderSearch = async () => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2 || !canViewJiraTickets) return;
+    setIsSearchingLiveJira(true);
+    setLiveJiraFeedback(null);
+    try {
+      const resp = await authFetch(`/api/jira/search-live?q=${encodeURIComponent(trimmed)}`);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setLiveJiraFeedback({
+          type: 'error',
+          text: data?.error || (language === 'en' ? 'Jira live search failed.' : 'تعذر البحث المباشر في Jira.'),
+        });
+        return;
+      }
+      const found: EpaymentJiraTicket[] = Array.isArray(data?.tickets) ? data.tickets : [];
+      if (found.length > 0 && onUpsertJiraTicketsFromSearch) {
+        onUpsertJiraTicketsFromSearch(found);
+      }
+      setLiveJiraFeedback({
+        type: 'info',
+        text:
+          found.length > 0
+            ? language === 'en'
+              ? `Found ${found.length} Jira ticket(s) from Jira Cloud.`
+              : `تم العثور على ${found.length} تذكرة من Jira مباشرة وحفظها محلياً.`
+            : language === 'en'
+            ? `No Jira tickets found for "${trimmed}".`
+            : `لم يتم العثور على أي تذكرة في Jira مطابقة لـ "${trimmed}".`,
+      });
+    } catch {
+      setLiveJiraFeedback({
+        type: 'error',
+        text: language === 'en' ? 'Connection error while searching Jira.' : 'حدث خطأ أثناء الاتصال بخدمة Jira.',
+      });
+    } finally {
+      setIsSearchingLiveJira(false);
+    }
+  };
 
   return (
     <>
@@ -535,6 +626,163 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
+            {/* Compact Live Notifications Box next to Language Switcher */}
+            <div className={`relative ${showNotifications ? 'z-50' : 'z-20'}`} ref={notifMenuRef}>
+              <div className="bg-white border border-sky-300/80 hover:border-sky-400 dark:bg-[#0A4A72]/88 dark:border-[#38BDF8]/36 dark:hover:border-[#67E8F9]/68 rounded-xl p-0.5 flex items-center transition shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setShowNotifications((prev) => !prev)}
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-700 hover:text-sky-800 hover:bg-sky-100/80 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
+                  title={language === 'en' ? 'Live Notifications' : 'الإشعارات المباشرة'}
+                >
+                  <Bell className={`w-3.5 h-3.5 shrink-0 ${notifications.length > 0 ? 'text-sky-600 dark:text-cyan-300' : 'text-slate-500 dark:text-slate-400'}`} />
+                  <span
+                    className={`text-[10px] font-mono tabular-nums font-black px-1.5 py-0.2 rounded-full leading-tight ${
+                      notifications.length > 0
+                        ? 'bg-gradient-to-r from-sky-500 to-sky-600 dark:from-cyan-500 dark:to-indigo-600 text-white shadow-2xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {notifications.length > 99 ? '99+' : notifications.length}
+                  </span>
+                </button>
+              </div>
+
+              {showNotifications && (
+                <div className={`fixed sm:absolute top-16 sm:top-full sm:mt-2 left-3 right-3 sm:w-80 bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-700 rounded-2xl shadow-2xl p-3 z-50 text-xs space-y-2 backdrop-blur-xl ${language === 'ar' ? 'sm:left-0 sm:right-auto' : 'sm:right-0 sm:left-auto'}`}>
+                  <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2 gap-2">
+                    <span className="font-bold text-slate-900 dark:text-white flex items-center gap-2 min-w-0">
+                      <Bell className="w-3.5 h-3.5 text-sky-600 dark:text-indigo-400 shrink-0" />
+                      <span className="truncate tabular-nums">
+                        {language === 'en' ? `Live Alerts (${notifications.length})` : `التنبيهات المباشرة (${notifications.length})`}
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {onTriggerDemoToast && (
+                        <button
+                          type="button"
+                          onClick={onTriggerDemoToast}
+                          className="text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-transparent hover:bg-emerald-100 dark:hover:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/40 px-2 py-0.5 rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+                          title="تجربة ظهور التنبيه السحابي الفوري"
+                        >
+                          <Signal className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                          <span>{language === 'en' ? 'Test' : 'تجربة'}</span>
+                        </button>
+                      )}
+                      {notifications.length > 0 && onClearNotifications && (
+                        <button
+                          type="button"
+                          onClick={onClearNotifications}
+                          className="text-rose-600 dark:text-rose-400 hover:underline text-[10px] font-bold cursor-pointer"
+                        >
+                          {language === 'en' ? 'Clear All' : 'مسح الكل'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto space-y-2 pr-0.5 custom-scrollbar">
+                    {notifications.length === 0 ? (
+                      <div className="py-7 px-3 text-center space-y-2">
+                        <div className="w-11 h-11 mx-auto rounded-2xl bg-sky-100 dark:bg-slate-800/60 border border-sky-200 dark:border-transparent flex items-center justify-center text-sky-600 dark:text-slate-400">
+                          <BellOff className="w-5 h-5" />
+                        </div>
+                        <p className="font-bold text-slate-800 dark:text-slate-200 text-xs">
+                          {language === 'en' ? 'No notifications right now' : 'لا توجد إشعارات حالياً'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed max-w-[230px] mx-auto">
+                          {language === 'en'
+                            ? 'Real-time activity and team alerts will appear here automatically.'
+                            : 'ستظهر هنا التنبيهات الفورية تلقائياً لأي نشاط أو تعديل في المنظومة وبلاغات الفريق.'}
+                        </p>
+                      </div>
+                    ) : (
+                      notifications.map((n) => {
+                        const ticketMatch = n.ticketId || n.title.match(/(INC-\d+)/i)?.[1] || n.desc.match(/(INC-\d+)/i)?.[1];
+                        return (
+                          <div
+                            key={n.id}
+                            onClick={() => {
+                              if (ticketMatch && onSelectTicket) {
+                                onSelectTicket(ticketMatch);
+                                setShowNotifications(false);
+                              }
+                            }}
+                            className={`p-2.5 rounded-xl border space-y-1.5 transition-all duration-150 relative ${
+                              ticketMatch
+                                ? 'cursor-pointer hover:border-sky-500 hover:bg-sky-100/80 dark:hover:border-indigo-400 dark:hover:bg-slate-800/80 hover:shadow-xs group'
+                                : ''
+                            } ${
+                              n.type === 'danger'
+                                ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60'
+                                : n.type === 'warning'
+                                ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60'
+                                : n.type === 'success'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
+                                : 'bg-sky-100/55 dark:bg-slate-800/50 border-sky-200 dark:border-slate-700/60'
+                            }`}
+                          >
+                            <div className="flex justify-between items-start gap-2">
+                              <span
+                                className={`font-bold flex items-center gap-1.5 text-xs leading-snug ${
+                                  n.type === 'danger'
+                                    ? 'text-rose-700 dark:text-rose-400'
+                                    : n.type === 'warning'
+                                    ? 'text-amber-700 dark:text-amber-400'
+                                    : n.type === 'success'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-sky-800 dark:text-indigo-400'
+                                }`}
+                              >
+                                {ticketMatch && (
+                                  <span className="w-2 h-2 rounded-full bg-sky-600 dark:bg-indigo-500 inline-block shrink-0"></span>
+                                )}
+                                <span>{n.title}</span>
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent px-1.5 py-0.5 rounded">
+                                  {n.time}
+                                </span>
+                                {onClearSingleNotification && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onClearSingleNotification(n.id);
+                                    }}
+                                    className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-md transition cursor-pointer"
+                                    title="مسح هذا التنبيه"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <p className="text-slate-600 dark:text-slate-300 text-[11px] leading-relaxed">
+                              {n.desc}
+                            </p>
+
+                            {ticketMatch && (
+                              <div className="pt-1.5 mt-1 border-t border-sky-200 dark:border-slate-700/60 flex items-center justify-between text-[10px]">
+                                <span className="font-mono font-bold bg-sky-100 dark:bg-indigo-950/80 text-sky-800 dark:text-indigo-300 px-1.5 py-0.5 rounded border border-sky-300 dark:border-indigo-800">
+                                  {ticketMatch}
+                                </span>
+                                <span className="text-sky-700 dark:text-indigo-400 font-bold group-hover:underline flex items-center gap-1">
+                                  <span>{language === 'en' ? 'Open ticket' : 'فتح التذكرة'}</span>
+                                  <ArrowLeft className="w-3 h-3" />
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Profile Card & User Switcher */}
             <div className={`relative ${showUserDropdown ? 'z-50' : 'z-20'}`} ref={userMenuRef}>
               <button
@@ -557,45 +805,103 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
 
               {showUserDropdown && (
-                <div className="absolute left-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs space-y-1 backdrop-blur-xl">
+                <div className="absolute left-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900/98 border border-sky-300 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs space-y-1.5 backdrop-blur-xl">
                   <div className="px-3 py-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                     <span>{language === 'en' ? 'Switch User Account:' : 'تبديل حساب المستخدم:'}</span>
                     <i className="fa-solid fa-lock text-slate-400 text-xs"></i>
                   </div>
-                  {users.map((u) => (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => {
-                        if (currentUser.id === u.id) {
+                  <div className="max-h-52 overflow-y-auto space-y-1 custom-scrollbar">
+                    {users.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => {
+                          if (currentUser.id === u.id) {
+                            setShowUserDropdown(false);
+                            return;
+                          }
+                          setTargetUser(u);
+                          setSwitchPasswordInput('');
+                          setSwitchPasswordError('');
+                          setShowSwitchModal(true);
                           setShowUserDropdown(false);
-                          return;
- }
-                        setTargetUser(u);
-                        setSwitchPasswordInput('');
-                        setSwitchPasswordError('');
-                        setShowSwitchModal(true);
-                        setShowUserDropdown(false);
- }}
-                      className={`w-full text-right px-3 py-2 rounded-xl flex items-center justify-between transition cursor-pointer ${
-                        currentUser.id === u.id
-                          ? 'bg-sky-100 text-sky-800 font-bold border border-sky-300 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/40'
-                          : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
- }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <UserAvatar
-                          avatar={u.avatar}
-                          name={u.name}
-                          className="w-6 h-6 rounded-lg bg-sky-600 dark:bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]"
-                        />
-                        <span>{u.name}</span>
-                      </div>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 font-bold">
-                        {u.role}
+                        }}
+                        className={`w-full text-right px-3 py-2 rounded-xl flex items-center justify-between transition cursor-pointer ${
+                          currentUser.id === u.id
+                            ? 'bg-sky-100 text-sky-800 font-bold border border-sky-300 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/40'
+                            : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <UserAvatar
+                            avatar={u.avatar}
+                            name={u.name}
+                            className="w-6 h-6 rounded-lg bg-sky-600 dark:bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]"
+                          />
+                          <span>{u.name}</span>
+                        </div>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 font-bold">
+                          {u.role}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Appearance Controls: Skin & Day/Night Theme Toggle */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5 px-1">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                        <Gem className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
+                        <span>{language === 'en' ? 'Theme & Skin' : 'المظهر والوضع'}</span>
                       </span>
-                    </button>
-                  ))}
+                      <button
+                        type="button"
+                        onClick={onToggleTheme}
+                        className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs ${
+                          theme === 'dark'
+                            ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-amber-400'
+                            : 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-700'
+                        }`}
+                        title={theme === 'dark' ? 'التحويل للوضع النهاري' : 'التحويل للوضع الليلي'}
+                      >
+                        {theme === 'dark' ? (
+                          <Sun className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Moon className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {theme === 'dark'
+                            ? language === 'en' ? 'Day' : 'النهاري'
+                            : language === 'en' ? 'Night' : 'الليلي'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {onToggleSkin && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {[
+                          { id: 'amethyst', label: language === 'en' ? 'Amethyst' : 'الياقوت', color: 'text-sky-700 dark:text-cyan-400' },
+                          { id: 'standard', label: language === 'en' ? 'Classic' : 'الكلاسيكي', color: 'text-slate-700 dark:text-slate-200' },
+                          { id: 'cyberpunk', label: language === 'en' ? 'Cyberpunk' : 'السايبربانك', color: 'text-rose-600 dark:text-pink-400' },
+                          { id: 'ocean', label: language === 'en' ? 'Ocean' : 'المحيط', color: 'text-sky-700 dark:text-sky-400' },
+                        ].map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => onToggleSkin(s.id as 'standard' | 'amethyst' | 'cyberpunk' | 'ocean')}
+                            className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] flex items-center justify-between transition cursor-pointer border ${
+                              appSkin === s.id
+                                ? 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-indigo-500/20 dark:text-cyan-300 dark:border-indigo-500/40'
+                                : 'bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-800 dark:text-slate-300 dark:border-slate-700/60'
+                            }`}
+                          >
+                            <span className={`truncate ${s.color}`}>{s.label}</span>
+                            {appSkin === s.id && <Check className="w-3 h-3 text-sky-600 dark:text-cyan-400 shrink-0" />}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
                   {onLogout && (
                     <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800">
@@ -604,7 +910,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => {
                           setShowUserDropdown(false);
                           onLogout();
- }}
+                        }}
                         className="w-full text-right px-3 py-2 rounded-xl flex items-center justify-between text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition font-bold cursor-pointer"
                       >
                         <div className="flex items-center gap-2">
@@ -639,10 +945,37 @@ export const Header: React.FC<HeaderProps> = ({
                 type="text"
                 autoFocus
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ابحث عن رقم التذكرة (INC-...)، اسم العميل، المشكلة..."
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (liveJiraFeedback) setLiveJiraFeedback(null);
+                }}
+                placeholder={
+                  language === 'en'
+                    ? 'Search ticket (INC-..., SA-...), client, Jira summary...'
+                    : 'ابحث عن رقم التذكرة (INC-... أو Jira مثل SA-...)، اسم العميل، المشكلة...'
+                }
                 className="w-full bg-transparent text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none"
               />
+              {canViewJiraTickets && searchQuery.trim().length >= 2 && (
+                <button
+                  type="button"
+                  onClick={handleLiveJiraHeaderSearch}
+                  disabled={isSearchingLiveJira}
+                  className="px-2.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-[11px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition"
+                  title={language === 'en' ? 'Search Jira Cloud directly' : 'بحث مباشر في Jira Cloud'}
+                >
+                  <RefreshCw className={`w-3 h-3 ${isSearchingLiveJira ? 'animate-spin' : ''}`} />
+                  <span className="whitespace-nowrap">
+                    {isSearchingLiveJira
+                      ? language === 'en'
+                        ? 'Searching...'
+                        : 'جاري البحث...'
+                      : language === 'en'
+                      ? 'Search Jira'
+                      : 'بحث مباشر في Jira'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsSearchOpen(false)}
@@ -652,35 +985,120 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
+            {liveJiraFeedback && (
+              <div
+                className={`mx-3 mt-2.5 px-3 py-2 rounded-xl text-[11px] font-bold border ${
+                  liveJiraFeedback.type === 'error'
+                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
+                    : 'bg-cyan-50 dark:bg-cyan-950/40 border-cyan-200 dark:border-cyan-500/30 text-cyan-800 dark:text-cyan-200'
+                }`}
+              >
+                {liveJiraFeedback.text}
+              </div>
+            )}
+
             <div className="p-3 max-h-96 overflow-y-auto space-y-2">
               {searchQuery.trim() === '' ? (
                 <div className="p-4 text-center text-slate-500 dark:text-slate-400 text-xs">
-                  اكتب للبحث السريع في التذاكر والعملاء، أو اضغط <kbd className="bg-sky-100 border border-sky-300 text-sky-800 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 px-1.5 py-0.5 rounded text-[10px]">ESC</kbd> للإغلاق
+                  اكتب للبحث السريع في التذاكر وتذاكر Jira والعملاء، أو اضغط <kbd className="bg-sky-100 border border-sky-300 text-sky-800 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 px-1.5 py-0.5 rounded text-[10px]">ESC</kbd> للإغلاق
                 </div>
-              ) : filteredSearchTickets.length === 0 ? (
-                <div className="p-4 text-center text-slate-500 dark:text-slate-400 text-xs">
-                  لم يتم العثور على أي نتائج مطابقة لـ "{searchQuery}"
+              ) : filteredSearchTickets.length === 0 && filteredJiraSearchTickets.length === 0 ? (
+                <div className="p-4 text-center text-slate-500 dark:text-slate-400 text-xs space-y-2.5">
+                  <p>لم يتم العثور على أي نتائج محلية مطابقة لـ "{searchQuery}"</p>
+                  {canViewJiraTickets && searchQuery.trim().length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={handleLiveJiraHeaderSearch}
+                      disabled={isSearchingLiveJira}
+                      className="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSearchingLiveJira ? 'animate-spin' : ''}`} />
+                      <span>
+                        {language === 'en'
+                          ? `Search Jira Cloud for "${searchQuery.trim()}"`
+                          : `بحث مباشر في Jira عن "${searchQuery.trim()}"`}
+                      </span>
+                    </button>
+                  )}
                 </div>
               ) : (
-                filteredSearchTickets.map((ticket) => (
-                  <div
-                    key={ticket.id}
-                    onClick={() => {
-                      if (onSelectTicket) onSelectTicket(ticket.id);
-                      setIsSearchOpen(false);
- }}
-                    className="p-3 rounded-xl bg-slate-50 hover:bg-sky-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/60 cursor-pointer flex items-center justify-between transition"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-xs text-sky-700 dark:text-indigo-400">{ticket.id}</span>
-                        <span className="text-slate-900 dark:text-white text-xs font-bold">{ticket.tag || ticket.desc}</span>
+                <>
+                  {filteredJiraSearchTickets.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="px-1 text-[10px] font-extrabold text-cyan-700 dark:text-cyan-300 uppercase tracking-wide flex items-center gap-1.5">
+                        <Ticket className="w-3 h-3" />
+                        <span>
+                          {language === 'en'
+                            ? `Jira Tickets (${filteredJiraSearchTickets.length})`
+                            : `تذاكر Jira (${filteredJiraSearchTickets.length})`}
+                        </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{ticket.client || 'عميل'} • {ticket.status}</p>
+                      {filteredJiraSearchTickets.map((jt) => (
+                        <div
+                          key={jt.id}
+                          onClick={() => {
+                            if (onSelectJiraTicket) {
+                              onSelectJiraTicket(jt.ticketKey);
+                            } else {
+                              setCurrentTab('epayment-jira');
+                            }
+                            setIsSearchOpen(false);
+                          }}
+                          className="p-3 rounded-xl bg-cyan-50/70 hover:bg-cyan-100/80 dark:bg-[#00243A]/85 dark:hover:bg-[#0A4A72] border border-cyan-200 dark:border-cyan-500/30 cursor-pointer flex items-center justify-between gap-3 transition"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-bold text-xs text-cyan-700 dark:text-cyan-300">
+                                {jt.ticketKey}
+                              </span>
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900/70 text-cyan-800 dark:text-cyan-200 border border-cyan-200 dark:border-cyan-500/30">
+                                Jira • {jt.stream}
+                              </span>
+                              <span className="text-slate-900 dark:text-white text-xs font-bold truncate">
+                                {jt.summary}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-300 mt-1 truncate">
+                              {(jt.merchantOrClient || jt.component || jt.assignee || 'Jira Cloud')} • {jt.status}
+                            </p>
+                          </div>
+                          <i className="fa-solid fa-arrow-left text-xs text-cyan-600 dark:text-cyan-300 shrink-0"></i>
+                        </div>
+                      ))}
                     </div>
-                    <i className="fa-solid fa-arrow-left text-xs text-slate-400 dark:text-slate-500"></i>
-                  </div>
-                ))
+                  )}
+
+                  {filteredSearchTickets.length > 0 && (
+                    <div className="space-y-1.5">
+                      {filteredJiraSearchTickets.length > 0 && (
+                        <div className="px-1 pt-1 text-[10px] font-extrabold text-sky-700 dark:text-sky-300 uppercase tracking-wide">
+                          {language === 'en'
+                            ? `Client Tickets (${filteredSearchTickets.length})`
+                            : `بلاغات العملاء (${filteredSearchTickets.length})`}
+                        </div>
+                      )}
+                      {filteredSearchTickets.map((ticket) => (
+                        <div
+                          key={ticket.id}
+                          onClick={() => {
+                            if (onSelectTicket) onSelectTicket(ticket.id);
+                            setIsSearchOpen(false);
+                          }}
+                          className="p-3 rounded-xl bg-slate-50 hover:bg-sky-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/60 cursor-pointer flex items-center justify-between transition"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-xs text-sky-700 dark:text-indigo-400">{ticket.id}</span>
+                              <span className="text-slate-900 dark:text-white text-xs font-bold">{ticket.tag || ticket.desc}</span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{ticket.client || 'عميل'} • {ticket.status}</p>
+                          </div>
+                          <i className="fa-solid fa-arrow-left text-xs text-slate-400 dark:text-slate-500"></i>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>

@@ -31,6 +31,7 @@ import {
   Calendar,
   Building2,
   Link2,
+  RefreshCw,
 } from 'lucide-react';
 import { AppUser, EpaymentJiraStream, EpaymentJiraTicket } from '../types';
 import {
@@ -68,6 +69,8 @@ interface EpaymentJiraViewProps {
   onDeleteTicket: (id: string) => void;
   onBulkDeleteTickets: (ids: string[]) => void;
   currentUser: AppUser;
+  externalSearchQuery?: string;
+  onExternalSearchApplied?: () => void;
 }
 
 type ViewMode = 'table' | 'cards' | 'board';
@@ -218,6 +221,8 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
   onDeleteTicket,
   onBulkDeleteTickets,
   currentUser,
+  externalSearchQuery,
+  onExternalSearchApplied,
 }) => {
   const { language, direction } = useLanguage();
   const isEn = language === 'en';
@@ -239,6 +244,8 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [inlineFeedback, setInlineFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [displayLimit, setDisplayLimit] = useState<number>(100);
+  const [isSearchingLiveJira, setIsSearchingLiveJira] = useState<boolean>(false);
 
   // Confirm delete modals
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -282,6 +289,26 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
   const [textError, setTextError] = useState<string | null>(null);
   const [textSuccess, setTextSuccess] = useState<string | null>(null);
 
+  // Jira Cloud live API sync & two-way push state
+  const [jiraStatus, setJiraStatus] = useState<{
+    configured: boolean;
+    baseUrl: string;
+    email: string;
+    defaultJql: string;
+  }>({
+    configured: false,
+    baseUrl: 'https://amanpmo.atlassian.net',
+    email: 'mohamed.abbas@aman.eg',
+    defaultJql: 'textfields ~ "b*"',
+  });
+  const [showJiraSyncModal, setShowJiraSyncModal] = useState(false);
+  const [jiraJqlInput, setJiraJqlInput] = useState(
+    'https://amanpmo.atlassian.net/issues/?jql=textfields%20~%20%22b%2A%22&wildcardFlag=true'
+  );
+  const [isSyncingJira, setIsSyncingJira] = useState(false);
+  const [jiraSyncError, setJiraSyncError] = useState<string | null>(null);
+  const [jiraSyncSummary, setJiraSyncSummary] = useState<string | null>(null);
+
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -291,6 +318,141 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
       setInlineFeedback((prev) => (prev?.text === text ? null : prev));
     }, 5000);
   }, []);
+
+  const refreshJiraStatus = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/jira/status');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || data.status !== 'ok') return;
+      setJiraStatus({
+        configured: Boolean(data.configured),
+        baseUrl: String(data.baseUrl || 'https://amanpmo.atlassian.net'),
+        email: String(data.email || 'mohamed.abbas@aman.eg'),
+        defaultJql: String(data.defaultJql || 'textfields ~ "b*"'),
+      });
+    } catch {
+      // ignore transient network check error
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshJiraStatus();
+  }, [refreshJiraStatus]);
+
+  const handleSyncFromJira = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setJiraSyncError(null);
+    setJiraSyncSummary(null);
+    setIsSyncingJira(true);
+    try {
+      const resp = await authFetch('/api/jira/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jqlOrUrl: jiraJqlInput,
+          maxResults: 100,
+        }),
+      });
+      if (isRateLimitResponse(resp)) {
+        recordRateLimitHit();
+        setJiraSyncError(isEn ? 'Rate limit reached, please try again shortly.' : 'تم تجاوز حد الطلبات المؤقت، يرجى المحاولة بعد قليل.');
+        return;
+      }
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setJiraSyncError(
+          data?.error ||
+            (isEn ? 'Failed to sync tickets from Jira Cloud.' : 'تعذر مزامنة التذاكر من Jira Cloud.')
+        );
+        return;
+      }
+      const fetchedTickets: EpaymentJiraTicket[] = Array.isArray(data?.tickets) ? data.tickets : [];
+      if (fetchedTickets.length > 0) {
+        onBulkUpsertTickets(fetchedTickets, 'upsert');
+      }
+      const msg = isEn
+        ? `Synced ${fetchedTickets.length} Jira ticket(s) (${data?.added || 0} new, ${data?.updated || 0} updated).`
+        : `تمت مزامنة ${fetchedTickets.length} تذكرة من Jira بنجاح (${data?.added || 0} جديدة، ${data?.updated || 0} محدثة).`;
+      setJiraSyncSummary(msg);
+      showNotice('success', msg);
+    } catch (err: any) {
+      setJiraSyncError(err?.message || (isEn ? 'Connection error while syncing Jira.' : 'حدث خطأ أثناء الاتصال بخدمة Jira.'));
+    } finally {
+      setIsSyncingJira(false);
+    }
+  };
+
+  const handleLiveJiraSearch = async (queryOverride?: string) => {
+    const q = (queryOverride ?? searchQuery).trim();
+    if (q.length < 2) {
+      showNotice(
+        'error',
+        isEn ? 'Enter at least 2 characters to search Jira Cloud.' : 'اكتب حرفين على الأقل للبحث في Jira.'
+      );
+      return;
+    }
+    setIsSearchingLiveJira(true);
+    try {
+      const resp = await authFetch(`/api/jira/search-live?q=${encodeURIComponent(q)}`);
+      if (isRateLimitResponse(resp)) {
+        recordRateLimitHit();
+        showNotice(
+          'error',
+          isEn ? 'Rate limit reached, please try again shortly.' : 'تم تجاوز حد الطلبات المؤقت، يرجى المحاولة بعد قليل.'
+        );
+        return;
+      }
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        showNotice(
+          'error',
+          data?.error || (isEn ? 'Failed to search Jira Cloud.' : 'تعذر البحث المباشر في Jira.')
+        );
+        return;
+      }
+      const fetched: EpaymentJiraTicket[] = Array.isArray(data?.tickets) ? data.tickets : [];
+      if (fetched.length > 0) {
+        onBulkUpsertTickets(fetched, 'upsert');
+        showNotice(
+          'success',
+          isEn
+            ? `Found & saved ${fetched.length} ticket(s) from Jira Cloud.`
+            : `تم العثور على ${fetched.length} تذكرة من Jira مباشرة وإضافتها للقائمة.`
+        );
+      } else {
+        showNotice(
+          'error',
+          isEn
+            ? `No Jira tickets matched "${q}".`
+            : `لم يتم العثور على أي تذكرة في Jira مطابقة لـ "${q}".`
+        );
+      }
+    } catch (err: any) {
+      showNotice(
+        'error',
+        err?.message || (isEn ? 'Connection error while searching Jira.' : 'حدث خطأ أثناء الاتصال بخدمة Jira.')
+      );
+    } finally {
+      setIsSearchingLiveJira(false);
+    }
+  };
+
+  useEffect(() => {
+    if (externalSearchQuery && externalSearchQuery.trim()) {
+      setSearchQuery(externalSearchQuery.trim());
+      setStreamFilter('ALL');
+      setStatusFilter('ALL');
+      setPriorityFilter('ALL');
+      setTypeFilter('ALL');
+      setAssigneeFilter('ALL');
+      setDatePreset('ALL');
+      setDateFrom('');
+      setDateTo('');
+      setDisplayLimit(100);
+      onExternalSearchApplied?.();
+    }
+  }, [externalSearchQuery, onExternalSearchApplied]);
 
   // Derived KPI stats
   const stats = useMemo(() => {
@@ -400,6 +562,15 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
     sortKey,
     sortDir,
   ]);
+
+  useEffect(() => {
+    setDisplayLimit(100);
+  }, [searchQuery, streamFilter, statusFilter, priorityFilter, typeFilter, assigneeFilter, dateFilterField, dateFrom, dateTo, sortKey, sortDir, viewMode]);
+
+  const visibleTickets = useMemo(
+    () => filteredAndSortedTickets.slice(0, displayLimit),
+    [filteredAndSortedTickets, displayLimit]
+  );
 
   const applyDatePreset = (preset: DatePreset) => {
     setDatePreset(preset);
@@ -544,7 +715,7 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
       onUpdateTicket(updated);
       showNotice(
         'success',
-        isEn ? `Updated ticket ${finalKey}.` : `تم تحديث التذكرة ${finalKey} بنجاح.`
+        isEn ? `Updated ticket ${finalKey}.` : `تم تحديث التذكرة ${finalKey} محلياً بنجاح.`
       );
     } else {
       const created: EpaymentJiraTicket = {
@@ -1006,6 +1177,21 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                setJiraSyncError(null);
+                setJiraSyncSummary(null);
+                setShowJiraSyncModal(true);
+                void refreshJiraStatus();
+              }}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title={isEn ? 'Sync directly with amanpmo.atlassian.net Jira' : 'ربط ومزامنة مباشرة مع Jira (amanpmo.atlassian.net)'}
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>{isEn ? 'Sync Jira' : 'مزامنة Jira'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => openSmartUpload('excel')}
               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95"
             >
@@ -1201,19 +1387,47 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
 
         {/* Search & Filter Controls */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-          <div className="relative lg:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                isEn
-                  ? 'Search key, summary, merchant, component...'
-                  : 'بحث برقم التذكرة، العنوان، التاجر، الخدمة، المسؤول...'
-              }
-              className="w-full ps-9 pe-3 py-2 rounded-xl bg-slate-50 dark:bg-[#00243A] border border-slate-200 dark:border-[#38BDF8]/25 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
+          <div className="lg:col-span-2 flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim().length >= 2) {
+                    e.preventDefault();
+                    void handleLiveJiraSearch();
+                  }
+                }}
+                placeholder={
+                  isEn
+                    ? 'Search key, summary, merchant, component...'
+                    : 'بحث برقم التذكرة، العنوان، التاجر، الخدمة، المسؤول...'
+                }
+                className="w-full ps-9 pe-3 py-2 rounded-xl bg-slate-50 dark:bg-[#00243A] border border-slate-200 dark:border-[#38BDF8]/25 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
+            {searchQuery.trim().length >= 2 && (
+              <button
+                type="button"
+                onClick={() => void handleLiveJiraSearch()}
+                disabled={isSearchingLiveJira}
+                title={isEn ? 'Search Jira Cloud directly' : 'بحث مباشر في Jira Cloud'}
+                className="px-2.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSearchingLiveJira ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline whitespace-nowrap">
+                  {isSearchingLiveJira
+                    ? isEn
+                      ? 'Searching...'
+                      : 'جاري البحث...'
+                    : isEn
+                    ? 'Search Jira'
+                    : 'بحث مباشر في Jira'}
+                </span>
+              </button>
+            )}
           </div>
 
           <select
@@ -1416,21 +1630,38 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setStreamFilter('ALL');
-                setStatusFilter('ALL');
-                setPriorityFilter('ALL');
-                setTypeFilter('ALL');
-                setAssigneeFilter('ALL');
-                applyDatePreset('ALL');
-              }}
-              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#0A4A72] text-slate-700 dark:text-white text-xs font-bold cursor-pointer"
-            >
-              {isEn ? 'Reset Filters' : 'إعادة تعيين الفلاتر'}
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {searchQuery.trim().length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => void handleLiveJiraSearch()}
+                  disabled={isSearchingLiveJira}
+                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSearchingLiveJira ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isEn
+                      ? `Search Jira Cloud for "${searchQuery.trim()}"`
+                      : `بحث مباشر في Jira عن "${searchQuery.trim()}"`}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStreamFilter('ALL');
+                  setStatusFilter('ALL');
+                  setPriorityFilter('ALL');
+                  setTypeFilter('ALL');
+                  setAssigneeFilter('ALL');
+                  applyDatePreset('ALL');
+                }}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#0A4A72] text-slate-700 dark:text-white text-xs font-bold cursor-pointer"
+              >
+                {isEn ? 'Reset Filters' : 'إعادة تعيين الفلاتر'}
+              </button>
+            </div>
           )}
         </div>
       ) : viewMode === 'table' ? (
@@ -1500,7 +1731,7 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#38BDF8]/12">
-                {filteredAndSortedTickets.map((ticket) => {
+                {visibleTickets.map((ticket) => {
                   const streamStyle = getStreamStyle(ticket.stream);
                   const checked = selectedIds.includes(ticket.id);
                   return (
@@ -1523,7 +1754,7 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
                           <span className="font-mono font-black text-sky-700 dark:text-cyan-300 bg-sky-50 dark:bg-[#00243A] border border-sky-200 dark:border-[#38BDF8]/30 px-2 py-0.5 rounded-lg">
                             {ticket.ticketKey}
                           </span>
-                          {ticket.jiraUrl && (
+                          {ticket.jiraUrl && /^https?:\/\//i.test(ticket.jiraUrl) && (
                             <a
                               href={ticket.jiraUrl}
                               target="_blank"
@@ -1537,6 +1768,9 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1.5">
                           <span>{ticket.issueType}</span>
+                          {ticket.source === 'jira-api' && (
+                            <span className="text-indigo-600 dark:text-indigo-300 font-bold">Jira API</span>
+                          )}
                           {ticket.source === 'excel' && (
                             <span className="text-emerald-600 dark:text-emerald-400 font-bold">Excel</span>
                           )}
@@ -1658,11 +1892,28 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
               </tbody>
             </table>
           </div>
+          {filteredAndSortedTickets.length > visibleTickets.length && (
+            <div className="p-3 bg-slate-50/80 dark:bg-[#00243A]/70 border-t border-slate-100 dark:border-[#38BDF8]/15 flex items-center justify-center gap-3">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-sky-100/75 tabular-nums">
+                {isEn
+                  ? `Showing ${visibleTickets.length} of ${filteredAndSortedTickets.length}`
+                  : `معروض ${visibleTickets.length} من أصل ${filteredAndSortedTickets.length}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setDisplayLimit((prev) => prev + 100)}
+                className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition cursor-pointer"
+              >
+                {isEn ? 'Show More (+100)' : 'عرض المزيد (+100)'}
+              </button>
+            </div>
+          )}
         </div>
       ) : viewMode === 'cards' ? (
         /* CARDS VIEW */
+        <div className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filteredAndSortedTickets.map((ticket) => {
+          {visibleTickets.map((ticket) => {
             const streamStyle = getStreamStyle(ticket.stream);
             return (
               <div
@@ -1734,14 +1985,16 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
                 </div>
                 <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#00243A]/60 border-t border-slate-100 dark:border-[#38BDF8]/15 flex items-center justify-between">
                   <div className="text-[10px] font-bold text-slate-400">
-                    {ticket.source === 'excel'
+                    {ticket.source === 'jira-api'
+                      ? 'Jira Cloud API'
+                      : ticket.source === 'excel'
                       ? 'Excel Import'
                       : ticket.source === 'image'
                       ? 'Image OCR/AI'
                       : 'Manual'}
                   </div>
                   <div className="flex items-center gap-1">
-                    {ticket.jiraUrl && (
+                    {ticket.jiraUrl && /^https?:\/\//i.test(ticket.jiraUrl) && (
                       <a
                         href={ticket.jiraUrl}
                         target="_blank"
@@ -1785,6 +2038,23 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
               </div>
             );
           })}
+        </div>
+        {filteredAndSortedTickets.length > visibleTickets.length && (
+          <div className="p-3 rounded-2xl bg-white dark:bg-[#06324E]/80 border border-sky-200 dark:border-[#38BDF8]/25 flex items-center justify-center gap-3">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-sky-100/75 tabular-nums">
+              {isEn
+                ? `Showing ${visibleTickets.length} of ${filteredAndSortedTickets.length}`
+                : `معروض ${visibleTickets.length} من أصل ${filteredAndSortedTickets.length}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDisplayLimit((prev) => prev + 100)}
+              className="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition cursor-pointer"
+            >
+              {isEn ? 'Show More (+100)' : 'عرض المزيد (+100)'}
+            </button>
+          </div>
+        )}
         </div>
       ) : (
         /* BOARD (KANBAN) VIEW */
@@ -2793,6 +3063,137 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
                     {editingTicket
                       ? isEn ? 'Save Changes' : 'حفظ التعديلات'
                       : isEn ? 'Create Ticket' : 'إضافة التذكرة'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Jira Cloud Integration Sync Modal */}
+      {showJiraSyncModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+          <div className="w-full max-w-xl rounded-3xl bg-white dark:bg-[#052940] border border-sky-200 dark:border-[#38BDF8]/35 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-[#38BDF8]/20 flex items-center justify-between bg-slate-50 dark:bg-[#00243A]/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                  <RefreshCw className={`w-4 h-4 ${isSyncingJira ? 'animate-spin' : ''}`} />
+                </div>
+                <div>
+                  <h2 className="text-sm font-black text-slate-900 dark:text-white">
+                    {isEn ? 'Jira Cloud Live Integration' : 'الربط والمزامنة المباشرة مع Jira Cloud'}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-sky-100/70 font-mono" dir="ltr">
+                    {jiraStatus.baseUrl} • {jiraStatus.email}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowJiraSyncModal(false)}
+                className="p-2 rounded-xl text-slate-500 hover:bg-slate-200 dark:hover:bg-[#0A4A72] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSyncFromJira} className="p-5 space-y-4 text-xs">
+              <div
+                className={`p-3 rounded-2xl border flex items-start justify-between gap-3 ${
+                  jiraStatus.configured
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-500/35 dark:text-emerald-200'
+                    : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-500/35 dark:text-amber-200'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="font-black flex items-center gap-1.5">
+                    {jiraStatus.configured ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>
+                      {jiraStatus.configured
+                        ? isEn ? 'Jira Cloud API is connected and ready' : 'الربط مع Jira Cloud مفعّل وجاهز للمزامنة'
+                        : isEn ? 'Jira API Token is not configured yet' : 'بانتظار إضافة JIRA_API_TOKEN في إعدادات الأسرار'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] opacity-90 leading-relaxed">
+                    {jiraStatus.configured
+                      ? isEn
+                        ? 'Read-only pull sync: tickets are imported into E-Payment & Acceptance Jira Ticket for local tracking. Any edits or deletions here remain local and never modify Jira.'
+                        : 'سحب أحادي الاتجاه (للقراءة فقط): يتم جلب التذاكر وحفظها داخل قسم E-Payment & Acceptance Jira Ticket، وأي تعديل أو حذف هنا يظل محلياً ولا يؤثر إطلاقاً على Jira.'
+                      : isEn
+                        ? 'Add JIRA_API_TOKEN for mohamed.abbas@aman.eg in Settings > Secrets on the server. Meanwhile, you can import CSV/Excel exported from that Jira filter.'
+                        : 'لجلب التذاكر آلياً لحساب mohamed.abbas@aman.eg، أضف متغير JIRA_API_TOKEN في إعدادات الأسرار (Settings > Secrets). ويمكنك أيضاً استيراد ملف CSV/Excel من نفس رابط الفلتر الآن.'}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-sky-100 mb-1.5">
+                  {isEn ? 'Jira Filter URL or JQL Query' : 'رابط فلتر Jira أو استعلام JQL'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={jiraJqlInput}
+                  onChange={(e) => setJiraJqlInput(e.target.value)}
+                  placeholder='textfields ~ "b*"'
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-[#00243A] border border-slate-200 dark:border-[#38BDF8]/25 font-mono text-[11px] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <p className="text-[10px] text-slate-500 dark:text-sky-100/60 mt-1">
+                  {isEn
+                    ? 'Paste a Jira filter link or write a JQL query directly (e.g. textfields ~ "b*").'
+                    : 'يمكنك لصق رابط فلتر Jira بالكامل أو كتابة جملة JQL مباشرة، وسيتم استخراج الاستعلام تلقائياً.'}
+                </p>
+              </div>
+
+              {jiraSyncError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-500/35 text-rose-700 dark:text-rose-200 font-bold">
+                  {jiraSyncError}
+                </div>
+              )}
+
+              {jiraSyncSummary && (
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-200 font-bold">
+                  {jiraSyncSummary}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/20 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowJiraSyncModal(false);
+                    openSmartUpload('excel');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Or Upload Jira CSV/Excel' : 'أو رفع ملف CSV/Excel من Jira'}</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowJiraSyncModal(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-[#0A4A72] text-slate-700 dark:text-white font-bold cursor-pointer"
+                  >
+                    {isEn ? 'Close' : 'إغلاق'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSyncingJira}
+                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer shadow-sm flex items-center gap-1.5"
+                  >
+                    {isSyncingJira ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isEn ? 'Pull & Sync Tickets' : 'جلب ومزامنة التذاكر'}</span>
                   </button>
                 </div>
               </div>

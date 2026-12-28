@@ -1540,23 +1540,40 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           <Edit3 className="w-3.5 h-3.5" />
                           <span>تعديل</span>
                         </button>
-                        {users.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConfirmState({
-                                title: `حذف الحساب (${u.name})`,
-                                message: `هل أنت متأكد من حذف الحساب (${u.name}) نهائياً؟`,
-                                confirmLabel: 'حذف الحساب',
-                                onConfirm: () => onDeleteUser(u.id),
- });
- }}
-                            className="p-1.5 text-rose-600 dark:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
-                            title="حذف الحساب"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
+                        {users.length > 1 && (() => {
+                          const isCurrentAccount = currentUser?.id === u.id;
+                          const isLastAdmin =
+                            u.role === 'Admin' &&
+                            users.filter((item) => item.role === 'Admin').length <= 1;
+                          const cannotDelete = isCurrentAccount || isLastAdmin;
+                          const disabledReason = isCurrentAccount
+                            ? 'لا يمكنك حذف حسابك الحالي أثناء تسجيل الدخول'
+                            : 'لا يمكن حذف آخر حساب مدير نظام (Admin)';
+                          return (
+                            <button
+                              type="button"
+                              disabled={cannotDelete}
+                              onClick={() => {
+                                if (cannotDelete) return;
+                                setConfirmState({
+                                  title: `حذف الحساب (${u.name})`,
+                                  message: `هل أنت متأكد من حذف الحساب (${u.name} - ${u.username}) نهائياً؟ سيتم منع دخوله مجدداً من جميع الأجهزة.`,
+                                  confirmLabel: 'حذف الحساب نهائياً',
+                                  onConfirm: () => onDeleteUser(u.id),
+                                });
+                              }}
+                              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition flex items-center gap-1 shadow-2xs ${
+                                cannotDelete
+                                  ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-60'
+                                  : 'bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800/80 cursor-pointer'
+                              }`}
+                              title={cannotDelete ? disabledReason : 'حذف الحساب نهائياً'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>حذف</span>
+                            </button>
+                          );
+                        })()}
                       </div>
                     </td>
                   </tr>
@@ -3768,21 +3785,49 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 )}
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setEditingUser(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold transition shadow flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>حفظ التعديلات</span>
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <div>
+                  {users.length > 1 &&
+                    currentUser?.id !== editingUser.id &&
+                    !(
+                      editingUser.role === 'Admin' &&
+                      users.filter((item) => item.role === 'Admin').length <= 1
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = editingUser;
+                          setEditingUser(null);
+                          setConfirmState({
+                            title: `حذف الحساب (${target.name})`,
+                            message: `هل أنت متأكد من حذف الحساب (${target.name} - ${target.username}) نهائياً؟ سيتم منع دخوله مجدداً من جميع الأجهزة.`,
+                            confirmLabel: 'حذف الحساب نهائياً',
+                            onConfirm: () => onDeleteUser(target.id),
+                          });
+                        }}
+                        className="px-4 py-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>حذف الحساب</span>
+                      </button>
+                    )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingUser(null)}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold transition shadow flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>حفظ التعديلات</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>

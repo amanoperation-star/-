@@ -323,7 +323,7 @@ export interface EpaymentJiraTicket {
   updatedDate?: string;
   dueDate?: string;
   jiraUrl?: string;
-  source?: 'manual' | 'excel' | 'image';
+  source?: 'manual' | 'excel' | 'image' | 'jira-api';
   createdAt?: string;
   updatedAt?: string;
   createdBy?: string;

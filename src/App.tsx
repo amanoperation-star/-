@@ -1120,6 +1120,7 @@ export default function App() {
   };
 
   // E-Payment & Acceptance Jira Tickets State
+  const [jiraExternalSearch, setJiraExternalSearch] = useState<string>('');
   const [epaymentJiraTickets, setEpaymentJiraTickets] = useState<EpaymentJiraTicket[]>(() => {
     try {
       const saved = localStorage.getItem('ENTERPRISE_EPAYMENT_JIRA_V1');
@@ -2685,6 +2686,16 @@ export default function App() {
               localStorage.setItem(
                 STORAGE_KEY + '_DELETED_ISSUE_IDS',
                 JSON.stringify(Array.from(deletedIssueIdsRef.current))
+              );
+            } catch {}
+          }
+          const userTombstonesRow = sbStoreRes.data.find((r: any) => r.key === 'deleted_user_ids');
+          if (userTombstonesRow && Array.isArray(userTombstonesRow.data)) {
+            userTombstonesRow.data.forEach((id: string) => deletedUserIdsRef.current.add(id));
+            try {
+              localStorage.setItem(
+                STORAGE_KEY + '_DELETED_USER_IDS',
+                JSON.stringify(Array.from(deletedUserIdsRef.current))
               );
             } catch {}
           }
@@ -5395,8 +5406,63 @@ export default function App() {
     addNotification('تعديل صلاحيات موظف 🛡️', `تم تحديث صلاحيات الموظف (${updatedUser?.name || userId}) بنجاح`, undefined, 'info');
   };
 
-  const handleDeleteUser = (userId: string) => {
+  const handleDeleteUser = async (userId: string) => {
     const u = usersRef.current.find((item) => item.id === userId);
+    if (!u) return;
+
+    if (String(currentUserRef.current?.id) === String(userId)) {
+      showToast('لا يمكنك حذف حسابك الحالي أثناء تسجيل الدخول.', 'warning');
+      return;
+    }
+
+    if (usersRef.current.length <= 1) {
+      showToast('لا يمكن حذف الحساب الوحيد المتبقي في المنظومة.', 'warning');
+      return;
+    }
+
+    if (u.role === 'Admin') {
+      const remainingAdmins = usersRef.current.filter(
+        (item) => item.role === 'Admin' && item.id !== userId
+      );
+      if (remainingAdmins.length === 0) {
+        showToast('لا يمكن حذف آخر حساب مدير نظام (Admin) في المنظومة.', 'warning');
+        return;
+      }
+    }
+
+    let serverHandled = false;
+    try {
+      const actor = currentUserRef.current?.name || 'مدير النظام';
+      const res = await authFetch(
+        `/api/users/${encodeURIComponent(userId)}?actor=${encodeURIComponent(actor)}`,
+        { method: 'DELETE' }
+      );
+      const data = await res.json().catch(() => null);
+
+      if (res.status === 401) {
+        clearSessionToken();
+        showToast(
+          'انتهت صلاحية جلسة الأمان، يرجى تسجيل الدخول مجدداً بحساب مدير النظام لتنفيذ الحذف.',
+          'warning',
+          6000
+        );
+        return;
+      }
+      if (res.status === 403) {
+        showToast(data?.error || 'هذا الإجراء متاح فقط لحساب مدير النظام (Admin).', 'warning');
+        return;
+      }
+      if (res.status === 400) {
+        showToast(data?.error || 'تعذر حذف هذا الحساب.', 'warning');
+        return;
+      }
+      if (res.ok) {
+        serverHandled = true;
+      }
+    } catch {
+      // Offline / static preview fallback handled below
+    }
+
     deletedUserIdsRef.current.add(userId);
     try {
       localStorage.setItem(
@@ -5404,16 +5470,37 @@ export default function App() {
         JSON.stringify(Array.from(deletedUserIdsRef.current))
       );
     } catch {}
+
     const nextUsers = usersRef.current.filter((item) => item.id !== userId);
     usersRef.current = nextUsers;
     setUsers(nextUsers);
-    try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers)); } catch {}
+    try {
+      localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers));
+    } catch {}
+
     deleteSingleUserFromSupabase(userId);
-    syncFullStateToServer({ users: nextUsers, deletedUserIds: Array.from(deletedUserIdsRef.current) });
-    if (u) {
-      addAuditLog('حذف مستخدم', `تم حذف الحساب ${u.name}`);
-      addNotification(`حذف مستخدم 🗑️`, `تم حذف حساب المستخدم (${u.name})`, undefined, 'warning');
+    void upsertSystemStoreKeyToSupabase(
+      'deleted_user_ids',
+      Array.from(deletedUserIdsRef.current)
+    );
+
+    if (serverHandled) {
+      lastSyncedStateFingerprintRef.current = computeSyncFingerprint(
+        buildFullSyncPayload({ users: nextUsers })
+      );
+      try {
+        localStorage.removeItem(STORAGE_KEY + '_PENDING_SYNC');
+      } catch {}
+    } else {
+      syncFullStateToServer({
+        users: nextUsers,
+        deletedUserIds: Array.from(deletedUserIdsRef.current),
+      });
     }
+
+    addAuditLog('حذف مستخدم', `تم حذف الحساب ${u.name} نهائياً`);
+    addNotification(`حذف مستخدم 🗑️`, `تم حذف حساب المستخدم (${u.name}) نهائياً`, undefined, 'warning');
+    showToast(`تم حذف الحساب (${u.name}) نهائياً بنجاح`, 'success');
   };
 
   // Tag Management
@@ -5968,6 +6055,31 @@ export default function App() {
       let pulledCab = 0;
       let pulledCrisis = 0;
 
+      // 0. Pull system_cloud_store first so deleted tombstones filter issues & users cleanly
+      const { data: storeData, error: storeErr } = await client.from('system_cloud_store').select('*');
+      if (!storeErr && Array.isArray(storeData)) {
+        const issueTombRow = storeData.find((r: any) => r.key === 'deleted_issue_ids');
+        if (issueTombRow && Array.isArray(issueTombRow.data)) {
+          issueTombRow.data.forEach((id: string) => deletedIssueIdsRef.current.add(id));
+          try {
+            localStorage.setItem(
+              STORAGE_KEY + '_DELETED_ISSUE_IDS',
+              JSON.stringify(Array.from(deletedIssueIdsRef.current))
+            );
+          } catch {}
+        }
+        const userTombRow = storeData.find((r: any) => r.key === 'deleted_user_ids');
+        if (userTombRow && Array.isArray(userTombRow.data)) {
+          userTombRow.data.forEach((id: string) => deletedUserIdsRef.current.add(id));
+          try {
+            localStorage.setItem(
+              STORAGE_KEY + '_DELETED_USER_IDS',
+              JSON.stringify(Array.from(deletedUserIdsRef.current))
+            );
+          } catch {}
+        }
+      }
+
       // 1. Pull issues
       const { data: issuesData, error: issuesErr } = await client.from('issues').select('*');
       if (issuesErr) {
@@ -5993,25 +6105,30 @@ export default function App() {
         }
       }
 
-      // 2. Pull app_users
+      // 2. Pull app_users (filtering out deleted tombstones)
       const { data: usersData, error: usersErr } = await client.from('app_users').select('*');
       if (!usersErr && usersData && usersData.length > 0) {
-        const mappedUsers: AppUser[] = usersData.map((row: any) => ({
-          id: row.id,
-          name: row.name,
-          username: row.username,
-          email: row.email,
-          role: row.role,
-          department: row.department,
-          avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
-          permissions: Array.isArray(row.permissions) ? row.permissions : [],
-          password: row.password || getDefaultPasswordForRole(row.role),
-        }));
-        setUsers(mappedUsers);
-        try {
-          localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(mappedUsers));
-        } catch {}
-        pulledUsers = mappedUsers.length;
+        const mappedUsers: AppUser[] = usersData
+          .filter((row: any) => row?.id && !deletedUserIdsRef.current.has(row.id))
+          .map((row: any) => ({
+            id: row.id,
+            name: row.name,
+            username: row.username,
+            email: row.email,
+            role: row.role,
+            department: row.department,
+            avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
+            permissions: Array.isArray(row.permissions) ? row.permissions : [],
+            password: row.password || getDefaultPasswordForRole(row.role),
+          }));
+        if (mappedUsers.length > 0) {
+          usersRef.current = mappedUsers;
+          setUsers(mappedUsers);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(mappedUsers));
+          } catch {}
+          pulledUsers = mappedUsers.length;
+        }
       }
 
       // 3. Pull cab_activities
@@ -6110,8 +6227,7 @@ export default function App() {
         pulledPresFromTable = true;
       }
 
-      // 4. Pull system_cloud_store
-      const { data: storeData, error: storeErr } = await client.from('system_cloud_store').select('*');
+      // 4. Process already-fetched system_cloud_store
       if (!storeErr && storeData) {
         for (const row of storeData) {
           if (row.key === 'categories' && Array.isArray(row.data)) {
@@ -7050,6 +7166,7 @@ export default function App() {
             currentUser={currentUser}
             users={users}
             issues={issues}
+            epaymentJiraTickets={epaymentJiraTickets}
             onSwitchUser={handleSwitchUser}
             onLogout={handleLogout}
             breachedCount={breachedCount}
@@ -7066,6 +7183,13 @@ export default function App() {
             onClearNotifications={() => handleClearAllNotifications(true)}
             onClearSingleNotification={(id) => handleClearSingleNotification(id, true)}
             onSelectTicket={handleSelectTicketById}
+            onSelectJiraTicket={(ticketKey) => {
+              setJiraExternalSearch(ticketKey);
+              setCurrentTab('epayment-jira');
+            }}
+            onUpsertJiraTicketsFromSearch={(found) =>
+              handleBulkUpsertEpaymentJiraTickets(found, 'upsert')
+            }
             onOpenNewTicketModal={() => {
               setEditingIssue(null);
               setShowIssueModal(true);
@@ -7453,6 +7577,8 @@ export default function App() {
             onDeleteTicket={handleDeleteEpaymentJiraTicket}
             onBulkDeleteTickets={handleBulkDeleteEpaymentJiraTickets}
             currentUser={currentUser}
+            externalSearchQuery={jiraExternalSearch}
+            onExternalSearchApplied={() => setJiraExternalSearch('')}
           />
         )}
 

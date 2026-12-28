@@ -9,9 +9,28 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import nodemailer from 'nodemailer';
 
-// Signed in-memory session token setup (env secret with ephemeral crypto fallback)
-const SESSION_SECRET =
-  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+// Signed in-memory session token setup (persisted runtime fallback when SESSION_SECRET env var is unset)
+const RUNTIME_DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'data');
+const resolveSessionSecret = (): string => {
+  const fromEnv = (process.env.SESSION_SECRET || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    if (!fs.existsSync(RUNTIME_DATA_DIR)) {
+      fs.mkdirSync(RUNTIME_DATA_DIR, { recursive: true });
+    }
+    const secretFile = path.join(RUNTIME_DATA_DIR, '.session_secret');
+    if (fs.existsSync(secretFile)) {
+      const saved = fs.readFileSync(secretFile, 'utf-8').trim();
+      if (saved.length >= 32) return saved;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { encoding: 'utf-8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+};
+const SESSION_SECRET = resolveSessionSecret();
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface AuthSessionPayload {
@@ -1112,6 +1131,20 @@ async function syncWithSupabase(force = false) {
               state.epaymentJiraTickets = item.data;
               changed = true;
             }
+          } else if (item.key === 'deleted_user_ids' && Array.isArray(item.data)) {
+            const mergedDeleted = new Set([
+              ...(state.deletedUserIds || []),
+              ...item.data.filter((id: any) => typeof id === 'string' && id.trim()),
+            ]);
+            if (mergedDeleted.size !== (state.deletedUserIds || []).length) {
+              state.deletedUserIds = Array.from(mergedDeleted);
+              changed = true;
+            }
+            const beforeCount = (state.users || []).length;
+            state.users = (state.users || []).filter((u: any) => u?.id && !mergedDeleted.has(u.id));
+            if (state.users.length !== beforeCount) {
+              changed = true;
+            }
           } else if (typeof item.key === 'string' && item.key.startsWith('user_preferences_') && item.data && typeof item.data === 'object') {
             const prefUserId = item.key.slice('user_preferences_'.length);
             if (prefUserId) {
@@ -1798,6 +1831,95 @@ app.delete('/api/issues/:id', requireAuth, (req, res) => {
   res.json({ status: 'ok', message: 'Ticket deleted' });
 });
 
+// API: Delete an existing user account permanently (Admin only)
+app.delete('/api/users/:id', requireAdmin, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const userId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+  const actorQuery = typeof req.query.actor === 'string' ? req.query.actor.trim() : '';
+  const actorName = actorQuery || authUser.username || 'مدير النظام';
+
+  if (!userId || userId.length > 120) {
+    res.status(400).json({ status: 'error', error: 'معرّف المستخدم غير صالح.' });
+    return;
+  }
+
+  if (String(authUser.userId) === userId) {
+    res.status(400).json({
+      status: 'error',
+      code: 'CANNOT_DELETE_SELF',
+      error: 'لا يمكنك حذف حسابك الحالي أثناء تسجيل الدخول.',
+    });
+    return;
+  }
+
+  const currentUsers = Array.isArray(state.users) ? state.users : [];
+  const targetUser = currentUsers.find((u: any) => String(u?.id) === userId);
+  if (!targetUser) {
+    res.status(404).json({ status: 'error', error: 'لم يتم العثور على هذا الحساب.' });
+    return;
+  }
+
+  if (currentUsers.length <= 1) {
+    res.status(400).json({
+      status: 'error',
+      code: 'CANNOT_DELETE_LAST_USER',
+      error: 'لا يمكن حذف الحساب الوحيد المتبقي في المنظومة.',
+    });
+    return;
+  }
+
+  if (targetUser.role === 'Admin') {
+    const remainingAdmins = currentUsers.filter(
+      (u: any) => u?.role === 'Admin' && String(u?.id) !== userId
+    );
+    if (remainingAdmins.length === 0) {
+      res.status(400).json({
+        status: 'error',
+        code: 'CANNOT_DELETE_LAST_ADMIN',
+        error: 'لا يمكن حذف آخر حساب مدير نظام (Admin) في المنظومة.',
+      });
+      return;
+    }
+  }
+
+  if (!Array.isArray(state.deletedUserIds)) state.deletedUserIds = [];
+  if (!state.deletedUserIds.includes(userId)) {
+    state.deletedUserIds.push(userId);
+  }
+
+  state.users = currentUsers.filter((u: any) => String(u?.id) !== userId);
+  if (state.userPreferences && state.userPreferences[userId]) {
+    delete state.userPreferences[userId];
+  }
+  state.isSeeded = true;
+
+  const newLog = {
+    id: `a-${Date.now()}`,
+    time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+    user: actorName,
+    action: 'حذف مستخدم',
+    details: `تم حذف الحساب ${targetUser.name || targetUser.username || userId} نهائياً`,
+  };
+  state.auditLogs = [newLog, ...(state.auditLogs || []).slice(0, 99)];
+
+  saveDatabase();
+  deleteUserFromSupabase(userId).catch(() => {});
+  pushSystemStoreToSupabase('deleted_user_ids', state.deletedUserIds).catch(() => {});
+
+  broadcast({
+    type: 'state:synced',
+    state: sanitizeStateForClient(state),
+    actor: actorName,
+  });
+
+  res.json({
+    status: 'ok',
+    deletedUserId: userId,
+    users: state.users.map(sanitizeUserForAuthResponse),
+    deletedUserIds: state.deletedUserIds,
+  });
+});
+
 // API: Complete Production / Factory Reset (Wipes test data based on custom selected options)
 app.post('/api/system/reset-production', requireAdmin, async (req, res) => {
   const { actor, options } = req.body || {};
@@ -1928,6 +2050,7 @@ app.post('/api/sync-all', requireAuth, (req, res) => {
   if (isAdmin && Array.isArray(payload.deletedUserIds)) {
     const mergedDeletedUsers = new Set([...(state.deletedUserIds || []), ...payload.deletedUserIds.filter((id: any) => typeof id === 'string' && id.trim())]);
     state.deletedUserIds = Array.from(mergedDeletedUsers);
+    pushSystemStoreToSupabase('deleted_user_ids', state.deletedUserIds).catch(() => {});
   }
 
   if (isAdmin && Array.isArray(payload.users)) {
@@ -1963,6 +2086,14 @@ app.post('/api/sync-all', requireAuth, (req, res) => {
     }
     if (state.users.length > 0) {
       pushUsersToSupabase(state.users).catch(() => {});
+    }
+  } else if (isAdmin && Array.isArray(payload.deletedUserIds) && payload.deletedUserIds.length > 0) {
+    const deletedUserSet = new Set(state.deletedUserIds || []);
+    state.users = (state.users || []).filter((u: any) => u?.id && !deletedUserSet.has(u.id));
+    for (const uid of payload.deletedUserIds) {
+      if (typeof uid === 'string' && uid.trim()) {
+        deleteUserFromSupabase(uid.trim()).catch(() => {});
+      }
     }
   }
 
@@ -2782,6 +2913,482 @@ Extraction rules:
       error: isRateLimit
         ? 'تم تجاوز حد الطلبات المؤقت لخدمة الذكاء الاصطناعي، يرجى الانتظار قليلاً والمحاولة مجدداً.'
         : (rawMsg || 'حدث خطأ أثناء تحليل الصورة واستخراج بيانات تذاكر Jira.'),
+    });
+  }
+});
+
+// ============================================================
+// API: Jira Cloud Integration (Aman PMO — amanpmo.atlassian.net)
+// Read-only pull sync; credentials stay strictly on server via process.env
+// ============================================================
+
+const getSafeJiraBaseUrl = (): string => {
+  const raw = (process.env.JIRA_BASE_URL || 'https://amanpmo.atlassian.net').trim().replace(/\/+$/, '');
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+    const isPrivateOrLocal =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      /^169\.254\./.test(host);
+    if (parsed.protocol !== 'https:' || isPrivateOrLocal || !host.endsWith('.atlassian.net')) {
+      return 'https://amanpmo.atlassian.net';
+    }
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return 'https://amanpmo.atlassian.net';
+  }
+};
+
+const getJiraServerConfig = () => {
+  const baseUrl = getSafeJiraBaseUrl();
+  const email = (process.env.JIRA_EMAIL || 'mohamed.abbas@aman.eg').trim();
+  const apiToken = (process.env.JIRA_API_TOKEN || '').trim();
+  const defaultJql = (process.env.JIRA_DEFAULT_JQL || 'textfields ~ "b*"').trim();
+  return {
+    baseUrl,
+    email,
+    apiToken,
+    defaultJql,
+    configured: Boolean(baseUrl && email && apiToken),
+  };
+};
+
+const buildJiraAuthHeaders = (email: string, apiToken: string): Record<string, string> => ({
+  Authorization: `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`,
+  Accept: 'application/json',
+  'Content-Type': 'application/json',
+});
+
+const extractJqlQuery = (rawInput: string | undefined, fallbackJql: string): string => {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return fallbackJql;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const jqlParam = parsed.searchParams.get('jql');
+      if (jqlParam && jqlParam.trim()) {
+        return jqlParam.trim();
+      }
+    } catch {
+      // Fall through if not a valid URL
+    }
+  }
+  return trimmed;
+};
+
+const extractPlainTextFromAdf = (node: any): string => {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) {
+    return node.map(extractPlainTextFromAdf).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  }
+  if (typeof node === 'object') {
+    if (node.type === 'text' && typeof node.text === 'string') {
+      return node.text;
+    }
+    if (node.type === 'hardBreak') return '\n';
+    if (Array.isArray(node.content)) {
+      const sep = node.type === 'paragraph' || node.type === 'heading' || node.type === 'listItem' ? '\n' : '';
+      return node.content.map(extractPlainTextFromAdf).join(node.type === 'paragraph' ? '' : ' ') + sep;
+    }
+  }
+  return '';
+};
+
+const detectJiraStreamFromFields = (text: string): 'E-Payment' | 'Acceptance' | 'Both' => {
+  const lower = String(text || '').toLowerCase();
+  const isAccept =
+    /\b(pos|mpos|softpos|acquir|terminal|settlement|chargeback|refund|void|checkout|3ds|meeza|visa|mastercard|qr)\b/.test(lower) ||
+    /merchant|acceptance|تاجر|ماكينة|قبول/.test(lower);
+  const isEpay =
+    /\b(biller|bill\s*payment|recharge|topup|top-up|wallet|payout|disbursement|instapay|fawry|sahl|epay|e-payment)\b/.test(lower) ||
+    /فواتير|شحن|محفظة|سداد/.test(lower);
+  if (isAccept && isEpay) return 'Both';
+  if (isAccept) return 'Acceptance';
+  return 'E-Payment';
+};
+
+const normalizeJiraPriorityServer = (raw?: string): string => {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'critical' || s === 'blocker') return 'Critical';
+  if (s === 'highest' || s === 'p1') return 'Highest';
+  if (s === 'high' || s === 'p2') return 'High';
+  if (s === 'low' || s === 'p4') return 'Low';
+  if (s === 'lowest' || s === 'trivial') return 'Lowest';
+  return 'Medium';
+};
+
+const mapJiraIssueToLocalTicket = (issue: any, baseUrl: string) => {
+  const fields = issue?.fields || {};
+  const key = String(issue?.key || '').trim();
+  const summary = String(fields.summary || '').trim();
+  const components = Array.isArray(fields.components)
+    ? fields.components.map((c: any) => c?.name).filter(Boolean).join(', ')
+    : '';
+  const labels = Array.isArray(fields.labels) ? fields.labels.filter(Boolean).join(', ') : '';
+  const description = extractPlainTextFromAdf(fields.description).trim();
+  const comments = Array.isArray(fields.comment?.comments) ? fields.comment.comments : [];
+  const latestComment = comments.length > 0 ? comments[comments.length - 1] : null;
+  const latestCommentText = latestComment
+    ? `${latestComment.author?.displayName ? `${latestComment.author.displayName}: ` : ''}${extractPlainTextFromAdf(latestComment.body).trim()}`
+    : '';
+  const projectLabel = fields.project?.name || fields.project?.key || '';
+  const combinedForStream = `${key} ${projectLabel} ${summary} ${components} ${labels} ${description}`;
+
+  return {
+    id: `JIRA-API-${key.replace(/[^a-zA-Z0-9_-]/g, '') || Date.now()}`,
+    ticketKey: key,
+    summary: summary || key,
+    stream: detectJiraStreamFromFields(combinedForStream),
+    issueType: String(fields.issuetype?.name || 'Incident').trim(),
+    status: String(fields.status?.name || 'Open').trim(),
+    priority: normalizeJiraPriorityServer(fields.priority?.name),
+    assignee: String(fields.assignee?.displayName || '').trim(),
+    reporter: String(fields.reporter?.displayName || '').trim(),
+    component: components || projectLabel,
+    merchantOrClient: '',
+    environment: String(fields.environment ? extractPlainTextFromAdf(fields.environment) : 'Production').trim() || 'Production',
+    sprint: labels,
+    description,
+    rootCauseOrNotes: latestCommentText,
+    createdDate: fields.created ? String(fields.created).slice(0, 10) : '',
+    updatedDate: fields.updated ? String(fields.updated).slice(0, 10) : '',
+    dueDate: fields.duedate ? String(fields.duedate).slice(0, 10) : '',
+    jiraUrl: key ? `${baseUrl}/browse/${encodeURIComponent(key)}` : baseUrl,
+    source: 'jira-api' as const,
+    createdAt: fields.created || new Date().toISOString(),
+    updatedAt: fields.updated || new Date().toISOString(),
+  };
+};
+
+// Check Jira integration availability (never exposes JIRA_API_TOKEN)
+app.get('/api/jira/status', requireAuth, (_req, res) => {
+  const cfg = getJiraServerConfig();
+  res.json({
+    status: 'ok',
+    configured: cfg.configured,
+    baseUrl: cfg.baseUrl,
+    email: cfg.email,
+    defaultJql: cfg.defaultJql,
+  });
+});
+
+// Sync issues from Jira Cloud using JQL or pasted Jira Filter URL
+app.post('/api/jira/sync', requireAuth, async (req, res) => {
+  const cfg = getJiraServerConfig();
+  if (!cfg.configured) {
+    res.status(503).json({
+      status: 'error',
+      code: 'JIRA_NOT_CONFIGURED',
+      error: 'متغير JIRA_API_TOKEN غير مضاف بعد في إعدادات الأسرار على الخادم (Settings > Secrets).',
+      baseUrl: cfg.baseUrl,
+      email: cfg.email,
+      defaultJql: cfg.defaultJql,
+    });
+    return;
+  }
+
+  try {
+    const rawJql = extractJqlQuery(req.body?.jqlOrUrl, cfg.defaultJql);
+    const jql = /\border\s+by\b/i.test(rawJql) ? rawJql : `${rawJql} ORDER BY updated DESC`;
+    const maxPerPageRaw = Number(req.body?.maxResults);
+    const pageSize = Number.isFinite(maxPerPageRaw) ? Math.min(Math.max(Math.trunc(maxPerPageRaw), 1), 100) : 100;
+    const maxPages = 50; // up to 5,000 newest tickets per sync
+    const fieldsList = [
+      'summary',
+      'issuetype',
+      'status',
+      'priority',
+      'assignee',
+      'reporter',
+      'components',
+      'environment',
+      'labels',
+      'description',
+      'created',
+      'updated',
+      'duedate',
+      'comment',
+      'project',
+    ];
+    const headers = buildJiraAuthHeaders(cfg.email, cfg.apiToken);
+
+    const rawIssues: any[] = [];
+    let nextPageToken: string | undefined = undefined;
+    let useLegacySearch = false;
+
+    // 1. Primary Atlassian Jira Cloud v3 /search/jql endpoint with nextPageToken pagination
+    for (let page = 0; page < maxPages; page++) {
+      const bodyPayload: Record<string, any> = {
+        jql,
+        maxResults: pageSize,
+        fields: fieldsList,
+      };
+      if (nextPageToken) {
+        bodyPayload.nextPageToken = nextPageToken;
+      }
+
+      const jiraResp = await fetch(`${cfg.baseUrl}/rest/api/3/search/jql`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(bodyPayload),
+      });
+
+      if (page === 0 && (jiraResp.status === 404 || jiraResp.status === 405)) {
+        useLegacySearch = true;
+        break;
+      }
+
+      const jiraPayload: any = await jiraResp.json().catch(() => ({}));
+      if (!jiraResp.ok) {
+        const errMsg =
+          (Array.isArray(jiraPayload?.errorMessages) && jiraPayload.errorMessages.join(' | ')) ||
+          jiraPayload?.message ||
+          `Jira API responded with HTTP ${jiraResp.status}`;
+        res.status(jiraResp.status === 401 || jiraResp.status === 403 ? jiraResp.status : 502).json({
+          status: 'error',
+          error: `تعذر الاتصال بـ Jira (${jiraResp.status}): ${errMsg}`,
+        });
+        return;
+      }
+
+      const batch = Array.isArray(jiraPayload?.issues) ? jiraPayload.issues : [];
+      rawIssues.push(...batch);
+      nextPageToken = typeof jiraPayload?.nextPageToken === 'string' && jiraPayload.nextPageToken.trim()
+        ? jiraPayload.nextPageToken.trim()
+        : undefined;
+
+      if (jiraPayload?.isLast === true || !nextPageToken || batch.length === 0) {
+        break;
+      }
+    }
+
+    // 2. Fallback to /rest/api/3/search with startAt pagination if /search/jql returned 404/405
+    if (useLegacySearch) {
+      let startAt = 0;
+      for (let page = 0; page < maxPages; page++) {
+        const params = new URLSearchParams({
+          jql,
+          startAt: String(startAt),
+          maxResults: String(pageSize),
+          fields: fieldsList.join(','),
+        });
+        const jiraResp = await fetch(`${cfg.baseUrl}/rest/api/3/search?${params.toString()}`, {
+          method: 'GET',
+          headers,
+        });
+        const jiraPayload: any = await jiraResp.json().catch(() => ({}));
+        if (!jiraResp.ok) {
+          const errMsg =
+            (Array.isArray(jiraPayload?.errorMessages) && jiraPayload.errorMessages.join(' | ')) ||
+            jiraPayload?.message ||
+            `Jira API responded with HTTP ${jiraResp.status}`;
+          res.status(jiraResp.status === 401 || jiraResp.status === 403 ? jiraResp.status : 502).json({
+            status: 'error',
+            error: `تعذر الاتصال بـ Jira (${jiraResp.status}): ${errMsg}`,
+          });
+          return;
+        }
+
+        const batch = Array.isArray(jiraPayload?.issues) ? jiraPayload.issues : [];
+        rawIssues.push(...batch);
+        startAt += batch.length;
+        const total = Number(jiraPayload?.total);
+        if (batch.length === 0 || (Number.isFinite(total) && startAt >= total)) {
+          break;
+        }
+      }
+    }
+
+    const mappedTickets = rawIssues.map((issue: any) => mapJiraIssueToLocalTicket(issue, cfg.baseUrl));
+
+    // Upsert synced tickets into server state & broadcast
+    const existingList = Array.isArray(state.epaymentJiraTickets) ? [...state.epaymentJiraTickets] : [];
+    let added = 0;
+    let updated = 0;
+    for (const incoming of mappedTickets) {
+      const normKey = String(incoming.ticketKey || '').trim().toUpperCase();
+      const idx = normKey
+        ? existingList.findIndex((t: any) => String(t?.ticketKey || '').trim().toUpperCase() === normKey)
+        : -1;
+      if (idx !== -1) {
+        existingList[idx] = {
+          ...existingList[idx],
+          ...incoming,
+          id: existingList[idx].id || incoming.id,
+          merchantOrClient: existingList[idx].merchantOrClient || incoming.merchantOrClient,
+          rootCauseOrNotes: existingList[idx].rootCauseOrNotes || incoming.rootCauseOrNotes,
+          stream: existingList[idx].stream || incoming.stream,
+        };
+        updated++;
+      } else {
+        existingList.unshift(incoming);
+        added++;
+      }
+    }
+
+    state.epaymentJiraTickets = existingList;
+    saveDatabase();
+    pushSystemStoreToSupabase('epayment_jira_tickets', existingList).catch(() => {});
+
+    const actorName = ((req as any).authUser as AuthSessionPayload | undefined)?.username || cfg.email;
+    broadcast({
+      type: 'state:synced',
+      state: sanitizeStateForClient(state),
+      actor: actorName,
+    });
+
+    res.json({
+      status: 'ok',
+      jql,
+      totalFetched: mappedTickets.length,
+      added,
+      updated,
+      tickets: mappedTickets,
+      syncedAt: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    console.error('[Jira-Sync] Error:', err?.message || err);
+    res.status(502).json({
+      status: 'error',
+      error: err?.message || 'حدث خطأ أثناء الاتصال بخدمة Jira Cloud.',
+    });
+  }
+});
+
+// Live read-only search in Jira Cloud by ticket key or text (merges found tickets locally)
+app.get('/api/jira/search-live', requireAuth, async (req, res) => {
+  const cfg = getJiraServerConfig();
+  if (!cfg.configured) {
+    res.status(503).json({
+      status: 'error',
+      code: 'JIRA_NOT_CONFIGURED',
+      error: 'متغير JIRA_API_TOKEN غير مضاف بعد في إعدادات الأسرار على الخادم.',
+    });
+    return;
+  }
+
+  const rawQ = String(req.query?.q || '').trim();
+  if (rawQ.length < 2) {
+    res.status(400).json({
+      status: 'error',
+      error: 'يرجى كتابة حرفين على الأقل للبحث في Jira.',
+    });
+    return;
+  }
+
+  try {
+    const isExactKey = /^[A-Z][A-Z0-9_]{0,19}-\d+$/i.test(rawQ);
+    const safeText = rawQ.replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!isExactKey && safeText.length < 2) {
+      res.status(400).json({
+        status: 'error',
+        error: 'يرجى إدخال نص بحث صالح (حرفان على الأقل).',
+      });
+      return;
+    }
+    const jql = isExactKey
+      ? `key = "${rawQ.toUpperCase()}"`
+      : `(summary ~ "${safeText}" OR textfields ~ "${safeText}") ORDER BY updated DESC`;
+
+    const fieldsList = [
+      'summary',
+      'issuetype',
+      'status',
+      'priority',
+      'assignee',
+      'reporter',
+      'components',
+      'environment',
+      'labels',
+      'description',
+      'created',
+      'updated',
+      'duedate',
+      'comment',
+      'project',
+    ];
+    const headers = buildJiraAuthHeaders(cfg.email, cfg.apiToken);
+
+    let jiraResp = await fetch(`${cfg.baseUrl}/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        jql,
+        maxResults: 30,
+        fields: fieldsList,
+      }),
+    });
+
+    if (jiraResp.status === 404 || jiraResp.status === 405) {
+      const params = new URLSearchParams({
+        jql,
+        maxResults: '30',
+        fields: fieldsList.join(','),
+      });
+      jiraResp = await fetch(`${cfg.baseUrl}/rest/api/3/search?${params.toString()}`, {
+        method: 'GET',
+        headers,
+      });
+    }
+
+    const jiraPayload: any = await jiraResp.json().catch(() => ({}));
+    if (!jiraResp.ok) {
+      const errMsg =
+        (Array.isArray(jiraPayload?.errorMessages) && jiraPayload.errorMessages.join(' | ')) ||
+        jiraPayload?.message ||
+        `Jira API responded with HTTP ${jiraResp.status}`;
+      res.status(jiraResp.status === 401 || jiraResp.status === 403 ? jiraResp.status : 502).json({
+        status: 'error',
+        error: `تعذر البحث في Jira (${jiraResp.status}): ${errMsg}`,
+      });
+      return;
+    }
+
+    const rawIssues = Array.isArray(jiraPayload?.issues) ? jiraPayload.issues : [];
+    const mappedTickets = rawIssues.map((issue: any) => mapJiraIssueToLocalTicket(issue, cfg.baseUrl));
+
+    if (mappedTickets.length > 0) {
+      const existingList = Array.isArray(state.epaymentJiraTickets) ? [...state.epaymentJiraTickets] : [];
+      for (const incoming of mappedTickets) {
+        const normKey = String(incoming.ticketKey || '').trim().toUpperCase();
+        const idx = normKey
+          ? existingList.findIndex((t: any) => String(t?.ticketKey || '').trim().toUpperCase() === normKey)
+          : -1;
+        if (idx !== -1) {
+          existingList[idx] = {
+            ...existingList[idx],
+            ...incoming,
+            id: existingList[idx].id || incoming.id,
+            merchantOrClient: existingList[idx].merchantOrClient || incoming.merchantOrClient,
+            rootCauseOrNotes: existingList[idx].rootCauseOrNotes || incoming.rootCauseOrNotes,
+            stream: existingList[idx].stream || incoming.stream,
+          };
+        } else {
+          existingList.unshift(incoming);
+        }
+      }
+      state.epaymentJiraTickets = existingList;
+      saveDatabase();
+      pushSystemStoreToSupabase('epayment_jira_tickets', existingList).catch(() => {});
+    }
+
+    res.json({
+      status: 'ok',
+      query: rawQ,
+      tickets: mappedTickets,
+    });
+  } catch (err: any) {
+    console.error('[Jira-Live-Search] Error:', err?.message || err);
+    res.status(502).json({
+      status: 'error',
+      error: err?.message || 'حدث خطأ أثناء البحث المباشر في Jira.',
     });
   }
 });
