@@ -747,10 +747,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
  },
         {
           id: 'reports',
-          label: 'التقارير المتقدمة والتصدير',
-          desc: 'تصدير التذاكر إلى ملفات CSV وإحصائيات',
+          label: 'واتساب والتقارير الليلية والموبايل',
+          desc: 'إضافة أكثر من رقم واتساب، إشعارات ntfy وTelegram، SMTP، وجدولة التقرير الليلي 9:00 م',
           icon: FileSpreadsheet,
-          badge: 'CSV',
+          badge: 'واتساب',
           badgeColor: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300',
  },
         {

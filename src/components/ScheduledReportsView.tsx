@@ -409,28 +409,51 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
  };
  }, [issues]);
 
-  // Handle Send Test Email / Mailto Dispatch
-  const handleSendEmailSimulation = (schedule: ScheduledReport) => {
-    const subject = encodeURIComponent(`[تقرير دوري] ${schedule.title} - ${generalSettings?.appName || 'TOOL'}`);
-    const body = encodeURIComponent(
- `ملخص تقرير الأداء الدوري:\n\n` +
- `العنوان: ${schedule.title}\n` +
- `تاريخ التقرير: ${new Date().toLocaleDateString('ar-EG')}\n` +
- `-----------------------------------------\n` +
- `• متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة (${analyticsData.avgMttrMinutes} دقيقة)\n` +
- `• نسبة رضا العملاء (CSAT): ${analyticsData.csatSatisfactionRate}% (المتوسط: ${analyticsData.avgCsat}/5)\n` +
- `• نسبة الالتزام باتفاقيات SLA: ${analyticsData.slaComplianceRate}%\n` +
- `• إجمالي التذاكر المحلولة: ${analyticsData.resolvedCount} من أصل ${analyticsData.total}\n` +
- `-----------------------------------------\n` +
- `تم إصدار هذا التقرير آلياً عبر نظام إدارة التذاكر المؤسسي.`
-    );
+  // Build report email subject/body + direct working Gmail & Outlook Web compose URLs
+  const buildReportEmailPayload = (schedule: ScheduledReport) => {
+    const subject = `[تقرير دوري] ${schedule.title} - ${generalSettings?.appName || 'TOOL'}`;
+    const openIssuesList = issues.filter((i) => i.status !== 'Resolved' && i.status !== 'Closed');
+    const breachedList = openIssuesList.filter((i) => isTicketSlaBreached(i.createdAt, i.dueDate, i.status));
+    const lines = [
+      `ملخص تقرير الأداء الدوري:`,
+      ``,
+      `العنوان: ${schedule.title}`,
+      `تاريخ التقرير: ${new Date().toLocaleDateString('ar-EG')}`,
+      `-----------------------------------------`,
+      `• التذاكر المفتوحة حالياً: ${openIssuesList.length}`,
+      `• المتأخرة عن SLA: ${breachedList.length}`,
+      `• متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة (${analyticsData.avgMttrMinutes} دقيقة)`,
+      `• نسبة رضا العملاء (CSAT): ${analyticsData.csatSatisfactionRate}% (المتوسط: ${analyticsData.avgCsat}/5)`,
+      `• نسبة الالتزام باتفاقيات SLA: ${analyticsData.slaComplianceRate}%`,
+      `• إجمالي التذاكر المحلولة: ${analyticsData.resolvedCount} من أصل ${analyticsData.total}`,
+    ];
+    if (openIssuesList.length > 0) {
+      lines.push(`-----------------------------------------`);
+      lines.push(`أهم التذاكر المفتوحة:`);
+      openIssuesList.slice(0, 10).forEach((t) => {
+        const title = (t.desc || t.tag || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+        const breachedMark = isTicketSlaBreached(t.createdAt, t.dueDate, t.status) ? ' [متأخرة]' : '';
+        lines.push(`- [${t.id}] ${title} (${t.priority}${t.owner ? ` • ${t.owner}` : ''})${breachedMark}`);
+      });
+    }
+    lines.push(`-----------------------------------------`);
+    lines.push(`تم إصدار هذا التقرير عبر نظام إدارة التذاكر المؤسسي.`);
+    return {
+      to: schedule.recipients.join(','),
+      subject,
+      body: lines.join('\n'),
+    };
+  };
 
-    const mailtoUrl = `mailto:${schedule.recipients.join(',')}?subject=${subject}&body=${body}`;
-    window.location.href = mailtoUrl;
+  const buildGmailComposeUrl = (schedule: ScheduledReport) => {
+    const { to, subject, body } = buildReportEmailPayload(schedule);
+    return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
 
-    setEmailSentAlert(`تم فتح برنامج البريد الإلكتروني لإرسال التقرير فوراً إلى: ${schedule.recipients.join(', ')}`);
-    setTimeout(() => setEmailSentAlert(null), 6000);
- };
+  const buildOutlookComposeUrl = (schedule: ScheduledReport) => {
+    const { to, subject, body } = buildReportEmailPayload(schedule);
+    return `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(to)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
 
   // Real SMTP Dispatch via Server (with honest smtp_not_configured handling)
   const handleSendViaSmtp = async (schedule: ScheduledReport) => {
@@ -480,7 +503,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       setEmailSentAlert(data.message || `تم إرسال التقرير عبر SMTP إلى: ${schedule.recipients.join(', ')}`);
       setTimeout(() => setEmailSentAlert(null), 6000);
     } catch {
-      showToast('تعذر الاتصال بخادم البريد، يمكنك استخدام خيار الإرسال اليدوي (mailto).', 'error');
+      showToast('تعذر الاتصال بخادم البريد، يمكنك استخدام أزرار Gmail أو Outlook.', 'error');
     } finally {
       setSendingScheduleId(null);
     }
@@ -990,15 +1013,27 @@ SLA: {analyticsData.slaComplianceRate}%
                         <span>واتساب</span>
                       </a>
 
-                      <button
-                        type="button"
-                        onClick={() => handleSendEmailSimulation(schedule)}
-                        className="px-2 py-1 bg-slate-100 dark:bg-slate-700/70 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
-                        title="فتح برنامج البريد الإلكتروني (mailto)"
+                      <a
+                        href={buildGmailComposeUrl(schedule)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2 py-1 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                        title="فتح رسالة جاهزة في Gmail"
                       >
                         <Mail className="w-3 h-3" />
-                        <span>بريد يدوي</span>
-                      </button>
+                        <span>Gmail</span>
+                      </a>
+
+                      <a
+                        href={buildOutlookComposeUrl(schedule)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2 py-1 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                        title="فتح رسالة جاهزة في Outlook"
+                      >
+                        <Mail className="w-3 h-3" />
+                        <span>Outlook</span>
+                      </a>
 
                       <button
                         type="button"
@@ -1562,14 +1597,26 @@ SLA: {analyticsData.slaComplianceRate}%
                   <Send className="w-3.5 h-3.5" />
                   <span>{sendingScheduleId === previewReport.id ? 'جارٍ الإرسال...' : 'إرسال فوري بالنظام'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendEmailSimulation(previewReport)}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                <a
+                  href={buildGmailComposeUrl(previewReport)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-2 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  title="فتح رسالة جاهزة في Gmail"
                 >
                   <Mail className="w-3.5 h-3.5" />
-                  <span>mailto</span>
-                </button>
+                  <span>Gmail</span>
+                </a>
+                <a
+                  href={buildOutlookComposeUrl(previewReport)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-2 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  title="فتح رسالة جاهزة في Outlook"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Outlook</span>
+                </a>
               </div>
             </div>
           </div>

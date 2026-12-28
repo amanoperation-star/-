@@ -7708,6 +7708,28 @@ export default function App() {
         {/* Dedicated Analytics & Recharts Distribution View */}
         {hasPermission(currentUser, 'page.analytics') && currentTab === 'analytics' && (
           <div className="space-y-6">
+            {currentUser.role === 'Admin' && (
+              <div className="p-4 rounded-2xl bg-gradient-to-l from-emerald-50 via-white to-sky-50 dark:from-emerald-950/45 dark:via-slate-900/80 dark:to-sky-950/35 border border-emerald-200 dark:border-emerald-500/35 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-sm font-black text-emerald-900 dark:text-emerald-200">
+                    إعدادات واتساب والموبايل والتقرير الليلي (9:00 م)
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    أضف أكثر من رقم واتساب أو فعّل ntfy وTelegram وSMTP لاستلام التقرير الليلي تلقائياً ومشاركته فوراً.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminSubTab('reports');
+                    setCurrentTab('admin');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer shadow-xs shrink-0"
+                >
+                  فتح إعدادات واتساب والتقرير الليلي
+                </button>
+              </div>
+            )}
             <AdminAnalyticsDashboard
               issues={issues}
               categories={categories}

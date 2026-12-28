@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Mail,
   Send,
@@ -115,8 +115,25 @@ export const ReportDeliverySettingsPanel: React.FC<ReportDeliverySettingsPanelPr
   const [ntfyTopic, setNtfyTopic] = useState('');
   const [showNtfyTopic, setShowNtfyTopic] = useState(false);
 
+  // Keep latest onStatusChange callback in a ref so fetching never loops when parent passes an inline function
+  const onStatusChangeRef = useRef(onStatusChange);
+  useEffect(() => {
+    onStatusChangeRef.current = onStatusChange;
+  }, [onStatusChange]);
+
   // WhatsApp multi-recipient form state (API keys are strictly write-only)
-  const [waDrafts, setWaDrafts] = useState<WhatsAppRecipientDraft[]>([]);
+  const [waDrafts, setWaDrafts] = useState<WhatsAppRecipientDraft[]>([
+    {
+      id: 'wa-initial-1',
+      label: 'رقمي الأساسي',
+      phone: '',
+      apiKey: '',
+      hasApiKey: false,
+      configured: false,
+      showKey: false,
+      isNew: true,
+    },
+  ]);
   const [testingWaId, setTestingWaId] = useState<string | null>(null);
 
   const [savingChannel, setSavingChannel] = useState<string | null>(null);
@@ -168,8 +185,8 @@ export const ReportDeliverySettingsPanel: React.FC<ReportDeliverySettingsPanelPr
               },
             ]
       );
-      if (onStatusChange) {
-        onStatusChange({
+      if (onStatusChangeRef.current) {
+        onStatusChangeRef.current({
           smtpConfigured: Boolean(next.smtp.configured),
           mobileConfigured: Boolean(
             next.telegram.configured || next.ntfy.configured || next.whatsapp?.configured
@@ -185,45 +202,45 @@ export const ReportDeliverySettingsPanel: React.FC<ReportDeliverySettingsPanelPr
         });
       }
     },
-    [defaultRecipientEmail, onStatusChange]
+    [defaultRecipientEmail]
   );
 
-  useEffect(() => {
+  const fetchConfig = useCallback(async () => {
     if (isRateLimitPaused()) {
+      setLoadError('تم إيقاف الطلبات مؤقتاً بسبب كثرة المحاولات — انتظر لحظات ثم اضغط إعادة المحاولة.');
       setLoading(false);
       return;
     }
-    let active = true;
     setLoading(true);
     setLoadError(null);
-    authFetch('/api/report-delivery-config')
-      .then(async (res) => {
-        if (!active) return;
-        if (res.status === 401) {
-          setUnauthenticated(true);
-          return;
-        }
-        if (res.status === 403) {
-          setForbidden(true);
-          return;
-        }
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.config) {
-          setLoadError(data?.error || 'تعذر تحميل إعدادات قنوات الإرسال.');
-          return;
-        }
-        applyPublicConfig(data.config);
-      })
-      .catch(() => {
-        if (active) setLoadError('تعذر الاتصال بالخادم لتحميل إعدادات الإرسال.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    setUnauthenticated(false);
+    setForbidden(false);
+    try {
+      const res = await authFetch('/api/report-delivery-config');
+      if (res.status === 401) {
+        setUnauthenticated(true);
+        return;
+      }
+      if (res.status === 403) {
+        setForbidden(true);
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.config) {
+        setLoadError(data?.error || 'تعذر تحميل إعدادات قنوات الإرسال.');
+        return;
+      }
+      applyPublicConfig(data.config);
+    } catch {
+      setLoadError('تعذر الاتصال بالخادم لتحميل إعدادات الإرسال.');
+    } finally {
+      setLoading(false);
+    }
   }, [applyPublicConfig]);
+
+  useEffect(() => {
+    void fetchConfig();
+  }, [fetchConfig]);
 
   const submitConfigUpdate = async (
     channelKey: string,
@@ -366,16 +383,25 @@ export const ReportDeliverySettingsPanel: React.FC<ReportDeliverySettingsPanelPr
     return (
       <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 flex items-center gap-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
         <ShieldCheck className="w-4 h-4 text-slate-500 shrink-0" />
-        <span>إعدادات قنوات الإرسال الليلي (SMTP / Telegram / ntfy) متاحة لحساب المدير (Admin) فقط لحماية بيانات الاتصال.</span>
+        <span>إعدادات قنوات الإرسال الليلي (WhatsApp / ntfy / Telegram / SMTP) متاحة لحساب المدير (Admin) فقط لحماية بيانات الاتصال.</span>
       </div>
     );
   }
 
   if (loadError) {
     return (
-      <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/70 flex items-center gap-2.5 text-xs font-bold text-rose-700 dark:text-rose-200">
-        <AlertCircle className="w-4 h-4 shrink-0" />
-        <span>{loadError}</span>
+      <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/70 flex flex-wrap items-center justify-between gap-2.5 text-xs font-bold text-rose-700 dark:text-rose-200">
+        <div className="flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void fetchConfig()}
+          className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
+        >
+          إعادة المحاولة
+        </button>
       </div>
     );
   }
