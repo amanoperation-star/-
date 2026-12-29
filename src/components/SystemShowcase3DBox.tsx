@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
-import { TrendingUp, Globe } from 'lucide-react';
-import { ToolLogoMark } from './ToolLogoMark';
+import {
+  BarChart3,
+  ShieldCheck,
+  Users,
+  FileBarChart2,
+  Database,
+  LayoutDashboard,
+  PieChart,
+  Settings,
+} from 'lucide-react';
+import { AmanToolLogo } from './AmanToolLogo';
 
 interface SystemShowcase3DBoxProps {
   systemName: string;
@@ -17,164 +26,350 @@ export const SystemShowcase3DBox: React.FC<SystemShowcase3DBoxProps> = ({
 }) => {
   const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
 
-  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const normX = (e.clientX - rect.left) / rect.width - 0.5;
-    const normY = (e.clientY - rect.top) / rect.height - 0.5;
+    const nx = (e.clientX - rect.left) / rect.width - 0.5;
+    const ny = (e.clientY - rect.top) / rect.height - 0.5;
     setTilt({
-      rx: Math.round(-normY * 14 * 10) / 10,
-      ry: Math.round(normX * 18 * 10) / 10,
+      rx: Math.round(-ny * 8 * 10) / 10,
+      ry: Math.round(nx * 10 * 10) / 10,
     });
   };
 
-  const handleStagePointerLeave = () => {
+  const handlePointerLeave = () => {
     setTilt({ rx: 0, ry: 0 });
   };
+
+  const navItems = [
+    { icon: LayoutDashboard, label: 'Dashboard', active: true },
+    { icon: FileBarChart2, label: 'Reports', active: false },
+    { icon: PieChart, label: 'Analytics', active: false },
+    { icon: Settings, label: 'Settings', active: false },
+  ];
+
+  const kpis = [
+    { label: 'Total Operations', value: '12,540', accent: '#00D5E5', bg: 'bg-[#00D5E5]/10' },
+    { label: 'Success Rate', value: '98%', accent: '#10B981', bg: 'bg-emerald-500/10' },
+    { label: 'Active Users', value: '2,850', accent: '#F36B32', bg: 'bg-[#F36B32]/10' },
+  ];
 
   return (
     <div
       dir="ltr"
-      onPointerMove={handleStagePointerMove}
-      onPointerLeave={handleStagePointerLeave}
-      className="relative w-full max-w-[620px] h-[300px] sm:h-[340px] flex items-center justify-center select-none mx-auto lg:mx-0"
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className="relative w-full max-w-[680px] h-[340px] sm:h-[395px] flex items-center justify-center select-none mx-auto"
     >
       {/* Subtle Concentric Orbital Rings */}
       <svg
         aria-hidden="true"
-        viewBox="0 0 520 320"
-        className="pointer-events-none absolute inset-0 w-full h-full opacity-60"
+        viewBox="0 0 640 380"
+        className="pointer-events-none absolute inset-0 w-full h-full opacity-45"
       >
         <ellipse
-          cx="260"
-          cy="162"
-          rx="154"
-          ry="130"
+          cx="320"
+          cy="196"
+          rx="250"
+          ry="150"
           fill="none"
-          stroke="rgba(139, 92, 246, 0.30)"
+          stroke="rgba(0, 213, 229, 0.25)"
           strokeWidth="1"
         />
         <ellipse
-          cx="268"
-          cy="156"
-          rx="205"
-          ry="146"
+          cx="320"
+          cy="196"
+          rx="298"
+          ry="172"
           fill="none"
-          stroke="rgba(56, 189, 248, 0.22)"
+          stroke="rgba(0, 181, 197, 0.16)"
           strokeWidth="1"
-          transform="rotate(-9 268 156)"
+          strokeDasharray="6 8"
         />
       </svg>
 
-      {/* Soft Glowing Shadow Under Box */}
+      {/* Glossy Glass Floor Reflection & Cyan Ambient Glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 w-60 h-12 rounded-full bg-indigo-500/35 blur-2xl"
-      />
-
-      {/* Floating Warm Gold Sphere (Top Right) */}
-      <div
-        aria-hidden="true"
-        className="tool-orb-float-a pointer-events-none absolute top-7 right-[12%] sm:right-[15%] w-8 h-8 sm:w-9 sm:h-9 rounded-full shadow-[0_12px_26px_rgba(251,191,36,0.45)]"
+        className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 w-[82%] h-20 rounded-[100%]"
         style={{
           background:
-            'radial-gradient(circle at 32% 30%, #FEF08A 0%, #F59E0B 58%, #B45309 100%)',
+            'radial-gradient(ellipse at center, rgba(0, 213, 229, 0.34) 0%, rgba(0, 75, 120, 0.18) 52%, transparent 78%)',
+          filter: 'blur(16px)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2 w-[74%] h-[2px] rounded-full"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent 0%, rgba(0, 213, 229, 0.65) 50%, transparent 100%)',
         }}
       />
 
-      {/* Floating Cyan Sphere (Bottom Left) */}
+      {/* Floating Glass Icon 1: Analytics (Top Left) */}
       <div
         aria-hidden="true"
-        className="tool-orb-float-b pointer-events-none absolute bottom-8 left-[14%] sm:left-[17%] w-5 h-5 rounded-full shadow-[0_8px_18px_rgba(34,211,238,0.55)]"
-        style={{
-          background:
-            'radial-gradient(circle at 32% 30%, #CFFAFE 0%, #22D3EE 58%, #0284C7 100%)',
-        }}
-      />
+        className="tool-orb-float-a absolute top-5 left-2 sm:left-6 z-20 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#003B64]/65 backdrop-blur-md border border-[#00D5E5]/60 shadow-[0_0_26px_rgba(0,213,229,0.32),inset_0_1px_0_rgba(255,255,255,0.28)] flex items-center justify-center text-[#00D5E5]"
+      >
+        <BarChart3 className="w-6 h-6" />
+      </div>
 
-      {/* Left Orbiting Floating Card */}
+      {/* Floating Glass Icon 2: Security Shield (Top Right) */}
+      <div
+        aria-hidden="true"
+        className="tool-orb-float-b absolute top-4 right-2 sm:right-8 z-20 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#003B64]/65 backdrop-blur-md border border-[#00D5E5]/60 shadow-[0_0_26px_rgba(0,213,229,0.32),inset_0_1px_0_rgba(255,255,255,0.28)] flex items-center justify-center text-[#00D5E5]"
+      >
+        <ShieldCheck className="w-6 h-6" />
+      </div>
+
+      {/* Floating Glass Icon 3: Users (Mid Right) */}
+      <div
+        aria-hidden="true"
+        className="tool-orb-float-a absolute top-[44%] -right-1 sm:right-2 z-20 w-11 h-11 sm:w-13 sm:h-13 rounded-2xl bg-[#003B64]/65 backdrop-blur-md border border-[#00B5C5]/60 shadow-[0_0_22px_rgba(0,181,197,0.3),inset_0_1px_0_rgba(255,255,255,0.24)] flex items-center justify-center text-[#7DE8F5]"
+      >
+        <Users className="w-5 h-5 sm:w-6 sm:h-6" />
+      </div>
+
+      {/* Floating Navy Info Card 1 */}
       <button
         type="button"
         onClick={onPrimaryCardClick}
-        className="tool-float-card-a absolute left-0 sm:left-2 top-[43%] z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#0B1B32]/92 hover:bg-[#132948] border border-white/15 hover:border-cyan-300/55 shadow-[0_18px_36px_-8px_rgba(2,12,27,0.78)] backdrop-blur-md transition-colors cursor-pointer"
+        dir="rtl"
+        className="tool-float-card-a absolute left-0 sm:left-3 bottom-14 sm:bottom-16 z-30 flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#003B64]/92 hover:bg-[#004B78] border border-[#00D5E5]/45 shadow-[0_18px_36px_-8px_rgba(0,24,48,0.78),0_0_20px_rgba(0,213,229,0.18)] backdrop-blur-md transition-colors cursor-pointer"
       >
-        <span className="w-7 h-7 rounded-lg bg-indigo-500/25 border border-indigo-400/35 text-indigo-300 flex items-center justify-center shrink-0">
-          <TrendingUp className="w-3.5 h-3.5" />
+        <span className="w-8 h-8 rounded-xl bg-[#00B5C5]/20 border border-[#00D5E5]/45 text-[#00D5E5] flex items-center justify-center shrink-0">
+          <FileBarChart2 className="w-4 h-4" />
         </span>
-        <span className="text-xs font-bold text-white whitespace-nowrap">
-          {isEn ? 'Tickets. Connected.' : 'تذاكرك متصلة لحظياً'}
+        <span className="text-xs font-extrabold text-white whitespace-nowrap">
+          {isEn ? 'Reports available live' : 'تقاريرك متاحة لحظيًا'}
         </span>
       </button>
 
-      {/* Right Orbiting Floating Card - Customer Portal & Ticket Tracking */}
+      {/* Floating Navy Info Card 2 */}
       <button
         type="button"
         onClick={onSecondaryCardClick}
-        className="tool-float-card-b absolute right-0 sm:right-2 bottom-7 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#0B1B32]/92 hover:bg-[#132948] border border-white/15 hover:border-cyan-300/55 shadow-[0_18px_36px_-8px_rgba(2,12,27,0.78)] backdrop-blur-md transition-colors cursor-pointer"
+        dir="rtl"
+        className="tool-float-card-b absolute right-0 sm:right-3 bottom-5 sm:bottom-7 z-30 flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#003B64]/92 hover:bg-[#004B78] border border-[#00D5E5]/45 shadow-[0_18px_36px_-8px_rgba(0,24,48,0.78),0_0_20px_rgba(0,181,197,0.18)] backdrop-blur-md transition-colors cursor-pointer"
       >
-        <span className="w-7 h-7 rounded-lg bg-cyan-500/25 border border-cyan-400/35 text-cyan-300 flex items-center justify-center shrink-0">
-          <Globe className="w-3.5 h-3.5" />
+        <span className="w-8 h-8 rounded-xl bg-[#00B5C5]/20 border border-[#00D5E5]/45 text-[#00D5E5] flex items-center justify-center shrink-0">
+          <Database className="w-4 h-4" />
         </span>
-        <span className="text-xs font-bold text-white whitespace-nowrap">
-          {isEn ? 'Customer Portal & Ticket Tracking' : 'بوابة العملاء ومتابعة البلاغات'}
+        <span className="text-xs font-extrabold text-white whitespace-nowrap">
+          {isEn ? 'Work Portal & Data Tracking' : 'بوابة العمل ومتابعة البيانات'}
         </span>
       </button>
 
-      {/* Central Large 3D Interactive System Box */}
+      {/* Central 3D Laptop Mockup with Real AMAN TOOL Dashboard */}
       <div
-        className="relative z-10 transition-transform duration-300 ease-out"
+        className="relative z-10 w-[86%] max-w-[495px] transition-transform duration-300 ease-out"
         style={{
-          perspective: '1150px',
+          perspective: '1300px',
           transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-          transformStyle: 'preserve-3d',
         }}
       >
-        <div className="tool-cube-float relative w-[186px] h-[198px] sm:w-[220px] sm:h-[234px]">
-          {/* Top 3D Bevel Lid */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-x-2.5 -top-4.5 h-8 rounded-t-[22px] border border-white/25 pointer-events-none"
-            style={{
-              background: 'linear-gradient(135deg, #A78BFA 0%, #60A5FA 100%)',
-              transform: 'rotateX(62deg) translateZ(10px) skewX(-18deg)',
-              transformOrigin: 'bottom center',
-            }}
-          />
+        {/* Screen Outer Shell */}
+        <div
+          className="relative rounded-t-[20px] p-[6px] sm:p-[8px] border border-[#00D5E5]/45 shadow-[0_24px_60px_-10px_rgba(0,18,38,0.85),0_0_40px_rgba(0,213,229,0.22)]"
+          style={{
+            background: 'linear-gradient(155deg, #0D2D49 0%, #071E33 65%, #0B2A44 100%)',
+          }}
+        >
+          {/* Webcam Dot */}
+          <div className="absolute top-[2.5px] sm:top-[3px] left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#00D5E5]/55" />
 
-          {/* Right 3D Side Wall */}
-          <div
-            aria-hidden="true"
-            className="absolute top-1.5 -right-5.5 bottom-1.5 w-8 rounded-r-[22px] border border-white/15 pointer-events-none"
-            style={{
-              background: 'linear-gradient(180deg, #7C3AED 0%, #4338CA 60%, #0E7490 100%)',
-              transform: 'rotateY(62deg) translateZ(-2px) skewY(-16deg)',
-              transformOrigin: 'left center',
-            }}
-          />
+          {/* Screen Display Panel */}
+          <div className="rounded-[12px] overflow-hidden bg-[#061D31] border border-white/10 flex min-h-[215px] sm:min-h-[255px]">
+            {/* Dashboard Sidebar */}
+            <aside className="w-[104px] sm:w-[122px] shrink-0 bg-[#002944] border-r border-white/10 p-2.5 flex flex-col gap-3">
+              <div className="pt-0.5 pb-1 border-b border-white/10 flex justify-center">
+                <AmanToolLogo systemName={systemName} variant="dark" size="sm" />
+              </div>
+              <nav className="space-y-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={item.label}
+                      className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-bold transition ${
+                        item.active
+                          ? 'bg-gradient-to-r from-[#00B5C5]/30 to-[#00D5E5]/10 text-[#00D5E5] border border-[#00D5E5]/35'
+                          : 'text-slate-300/80'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </div>
+                  );
+                })}
+              </nav>
+            </aside>
 
-          {/* Front Main Face */}
-          <div
-            className="relative w-full h-full rounded-[28px] p-4 sm:p-4.5 flex flex-col items-center justify-between border border-white/30 shadow-[0_26px_54px_-10px_rgba(99,102,241,0.58),inset_0_1px_0_rgba(255,255,255,0.45)]"
-            style={{
-              background:
-                'linear-gradient(145deg, #8B5CF6 0%, #6366F1 42%, #0EA5E9 88%, #22D3EE 100%)',
-              transform: 'translateZ(14px)',
-            }}
-          >
-            {/* White Center Emblem Plate */}
-            <div className="w-full flex-1 rounded-[20px] bg-white shadow-[0_8px_22px_rgba(15,23,42,0.18)] flex flex-col items-center justify-center p-3.5 gap-2 overflow-hidden">
-              <ToolLogoMark className="w-18 h-14 sm:w-22 sm:h-18" />
-              <span className="text-xl sm:text-2xl font-black tracking-[0.06em] text-[#072642] leading-none truncate max-w-full">
-                {systemName}
-              </span>
-            </div>
+            {/* Dashboard Main Area */}
+            <div className="flex-1 p-2.5 sm:p-3.5 flex flex-col gap-2.5 bg-gradient-to-br from-[#07233B] to-[#041828]">
+              {/* Dashboard Top Strip */}
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] sm:text-[11px] font-extrabold text-white tracking-wide">
+                  AMAN TOOL Overview
+                </span>
+                <span className="flex items-center gap-1 text-[9px] font-bold text-[#00D5E5]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Live
+                </span>
+              </div>
 
-            {/* Bottom System Name Strip */}
-            <div className="pt-3 pb-0.5 text-center w-full">
-              <span className="block text-xs sm:text-[13px] font-extrabold tracking-[0.22em] text-white uppercase drop-shadow-xs truncate">
-                {systemName}
-              </span>
+              {/* 3 KPI Cards */}
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                {kpis.map((k) => (
+                  <div
+                    key={k.label}
+                    className={`rounded-lg p-1.5 sm:p-2 border border-white/10 ${k.bg}`}
+                  >
+                    <div className="text-[8px] sm:text-[9px] text-slate-300 font-semibold truncate">
+                      {k.label}
+                    </div>
+                    <div
+                      className="text-xs sm:text-[15px] font-black leading-tight mt-0.5 font-['Plus_Jakarta_Sans',sans-serif]"
+                      style={{ color: k.accent }}
+                    >
+                      {k.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Charts Row: Line Chart + Donut Chart */}
+              <div className="grid grid-cols-12 gap-2 flex-1 min-h-[108px] sm:min-h-[126px]">
+                {/* Line Chart */}
+                <div className="col-span-7 rounded-lg bg-white/[0.04] border border-white/10 p-2 flex flex-col">
+                  <div className="text-[8px] sm:text-[9px] font-bold text-slate-200 mb-1">
+                    Operations Trend
+                  </div>
+                  <svg viewBox="0 0 200 84" className="w-full flex-1" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="amanLineGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#00D5E5" stopOpacity="0.45" />
+                        <stop offset="100%" stopColor="#00D5E5" stopOpacity="0.02" />
+                      </linearGradient>
+                    </defs>
+                    {/* Subtle horizontal grid */}
+                    <line x1="0" y1="22" x2="200" y2="22" stroke="rgba(255,255,255,0.08)" strokeDasharray="3 4" />
+                    <line x1="0" y1="48" x2="200" y2="48" stroke="rgba(255,255,255,0.08)" strokeDasharray="3 4" />
+                    <line x1="0" y1="74" x2="200" y2="74" stroke="rgba(255,255,255,0.08)" />
+                    {/* Area fill */}
+                    <path
+                      d="M0,66 C26,62 36,42 64,46 C92,50 108,24 136,28 C162,32 178,12 200,10 L200,84 L0,84 Z"
+                      fill="url(#amanLineGrad)"
+                    />
+                    {/* Cyan Line */}
+                    <path
+                      d="M0,66 C26,62 36,42 64,46 C92,50 108,24 136,28 C162,32 178,12 200,10"
+                      fill="none"
+                      stroke="#00D5E5"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                    {/* Blue secondary trend line */}
+                    <path
+                      d="M0,74 C30,68 54,58 84,60 C114,62 132,44 162,40 C180,38 190,32 200,28"
+                      fill="none"
+                      stroke="#38BDF8"
+                      strokeWidth="1.5"
+                      strokeOpacity="0.65"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="64" cy="46" r="3" fill="#00D5E5" />
+                    <circle cx="136" cy="28" r="3" fill="#10B981" />
+                    <circle cx="198" cy="10" r="3.2" fill="#F36B32" />
+                  </svg>
+                </div>
+
+                {/* Donut Chart */}
+                <div className="col-span-5 rounded-lg bg-white/[0.04] border border-white/10 p-2 flex flex-col items-center justify-between">
+                  <div className="w-full text-[8px] sm:text-[9px] font-bold text-slate-200">
+                    Distribution
+                  </div>
+                  <svg viewBox="0 0 80 80" className="w-16 h-16 sm:w-[74px] sm:h-[74px]">
+                    <circle cx="40" cy="40" r="28" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="11" />
+                    {/* Cyan segment */}
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="28"
+                      fill="none"
+                      stroke="#00D5E5"
+                      strokeWidth="11"
+                      strokeDasharray="72 176"
+                      strokeDashoffset="0"
+                      transform="rotate(-90 40 40)"
+                    />
+                    {/* Blue segment */}
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="28"
+                      fill="none"
+                      stroke="#0284C7"
+                      strokeWidth="11"
+                      strokeDasharray="48 176"
+                      strokeDashoffset="-74"
+                      transform="rotate(-90 40 40)"
+                    />
+                    {/* Green segment */}
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="28"
+                      fill="none"
+                      stroke="#10B981"
+                      strokeWidth="11"
+                      strokeDasharray="34 176"
+                      strokeDashoffset="-124"
+                      transform="rotate(-90 40 40)"
+                    />
+                    {/* Orange segment */}
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="28"
+                      fill="none"
+                      stroke="#F36B32"
+                      strokeWidth="11"
+                      strokeDasharray="18 176"
+                      strokeDashoffset="-160"
+                      transform="rotate(-90 40 40)"
+                    />
+                    <text
+                      x="40"
+                      y="43"
+                      textAnchor="middle"
+                      fontSize="12"
+                      fontWeight="800"
+                      fill="#FFFFFF"
+                    >
+                      98%
+                    </text>
+                  </svg>
+                  <div className="flex items-center gap-1.5 text-[7px] text-slate-300">
+                    <span className="inline-flex items-center gap-0.5"><span className="w-1.5 h-1.5 rounded-full bg-[#00D5E5]" />Ops</span>
+                    <span className="inline-flex items-center gap-0.5"><span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />SLA</span>
+                    <span className="inline-flex items-center gap-0.5"><span className="w-1.5 h-1.5 rounded-full bg-[#F36B32]" />Alert</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
+        </div>
+
+        {/* Metallic Laptop Base / Deck */}
+        <div
+          className="relative -mx-[4%] h-3 sm:h-3.5 rounded-b-[14px] border-t border-white/30 shadow-[0_14px_30px_rgba(0,12,28,0.75)]"
+          style={{
+            background: 'linear-gradient(180deg, #B8D4E3 0%, #5B89A6 55%, #163C56 100%)',
+          }}
+        >
+          {/* Thumb notch */}
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-14 sm:w-20 h-1 sm:h-1.5 rounded-b-md bg-[#0A253A]/75" />
         </div>
       </div>
     </div>

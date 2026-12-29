@@ -20,6 +20,10 @@ import {
   Mail,
   Send,
   Info,
+  Activity,
+  UserCheck,
+  Award,
+  RefreshCw,
 } from 'lucide-react';
 import { AppUser, GeneralSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -35,7 +39,7 @@ import {
   isSupabaseNetworkError,
   markSupabaseUrlUnreachable,
 } from '../utils/supabaseClient';
-import { ToolLogoMark } from './ToolLogoMark';
+import { AmanToolLogo } from './AmanToolLogo';
 import { SystemShowcase3DBox } from './SystemShowcase3DBox';
 import toolBgImage from '../assets/tool-bg.jpg';
 
@@ -625,31 +629,49 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div
-      className={`min-h-screen w-full relative overflow-x-hidden bg-[#00243A] text-white flex flex-col selection:bg-[#00B4C7] selection:text-white ${
+      dir="rtl"
+      className={`min-h-screen w-full relative overflow-x-hidden bg-[#003B64] text-white flex flex-col selection:bg-[#00D5E5] selection:text-[#003B64] ${
         isEn ? "font-['Plus_Jakarta_Sans',sans-serif]" : "font-['Cairo',sans-serif]"
       }`}
     >
-      {/* Full-Screen Original Attached Background (Proportions Preserved Strictly) */}
-      <div className="fixed inset-0 z-0 pointer-events-none select-none bg-[#05324E]" dir="ltr">
+      {/* Full-Screen Deep Navy -> Teal/Cyan Curved Geometric Background */}
+      <div className="fixed inset-0 z-0 pointer-events-none select-none bg-[#003B64]" dir="ltr">
         <img
           src={toolBgImage}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-right brightness-[1.32] contrast-[1.03] saturate-[1.10]"
+          className="w-full h-full object-cover object-right opacity-45 brightness-[1.15] contrast-[1.08]"
         />
-        {/* Luminous ambient lighting aligned with TOOL palette */}
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(circle at 18% 28%, rgba(34, 211, 238, 0.24) 0%, transparent 50%), radial-gradient(circle at 60% 85%, rgba(56, 189, 248, 0.18) 0%, transparent 46%)',
+              'linear-gradient(132deg, rgba(0, 59, 100, 0.92) 0%, rgba(0, 75, 120, 0.84) 48%, rgba(0, 181, 197, 0.42) 100%)',
           }}
         />
+        {/* Soft Ambient Cyan Glows */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 22% 35%, rgba(0, 213, 229, 0.24) 0%, transparent 48%), radial-gradient(circle at 82% 82%, rgba(0, 181, 197, 0.22) 0%, transparent 44%)',
+          }}
+        />
+        {/* Curved Geometric Edge Shapes */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1440 900"
+          preserveAspectRatio="none"
+          className="absolute inset-0 w-full h-full opacity-25"
+        >
+          <path d="M0,0 L420,0 C260,260 190,480 0,720 Z" fill="#00D5E5" fillOpacity="0.18" />
+          <path d="M1440,900 L960,900 C1120,660 1260,480 1440,300 Z" fill="#00B5C5" fillOpacity="0.22" />
+        </svg>
       </div>
 
-      {/* Top Right Corner Language Selector (Single Trigger Element in Transparent Rounded Frame) */}
-      <header dir="ltr" className="w-full max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12 pt-5 sm:pt-7 flex justify-end relative z-40">
+      {/* Top Corner Language Selector */}
+      <header dir="ltr" className="w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 pt-4 sm:pt-6 flex justify-end relative z-40">
         <div className="relative" ref={langMenuRef}>
           <button
             type="button"
@@ -723,60 +745,47 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       </header>
 
-      {/* Main Split-Screen Container (Maintains visual balance against navy left & cyan ring right) */}
+      {/* Main Split-Screen Container: Desktop 40% Right Login Card | 60% Left Branding & 3D Laptop; Mobile Login First */}
       <main
         dir="ltr"
-        className="w-full max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12 pb-10 pt-3 lg:py-8 flex-1 flex items-center relative z-10"
+        className="w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 pb-6 pt-2 flex-1 flex items-center relative z-10"
       >
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* LEFT SIDE – Brand Headline + Interactive 3D Floating System Box */}
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          {/* LEFT SIDE (60%) – AMAN TOOL Branding + Headline + 3D Laptop Showcase */}
           <section
             dir={direction}
-            aria-label={isEn ? `${systemName} Brand Overview` : `نبذة عن منظومة ${systemName}`}
-            className="lg:col-span-7 flex flex-col justify-center space-y-5 lg:space-y-6 tool-fade-up"
+            aria-label={isEn ? 'AMAN TOOL Brand Overview' : 'نبذة عن منظومة AMAN TOOL'}
+            className="order-2 lg:order-1 lg:col-span-7 flex flex-col items-center text-center justify-center space-y-4 sm:space-y-5 tool-fade-up"
           >
-            {/* Brand Lockup + Slogan */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-3.5">
-                <ToolLogoMark className="w-12 h-10 sm:w-14 sm:h-12 drop-shadow-[0_10px_24px_rgba(8,102,255,0.35)] shrink-0" />
-                <span className="text-3xl sm:text-4xl font-extrabold tracking-[0.06em] text-white leading-none font-['Plus_Jakarta_Sans',sans-serif]">
-                  {systemName}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm font-medium text-slate-200/90 tracking-wide">
-                {sloganWords.map((word, idx) => (
-                  <React.Fragment key={word}>
-                    <span>{word}</span>
-                    {idx < sloganWords.length - 1 && (
-                      <span className="text-[#00B4C7] font-bold" aria-hidden="true">
-                        •
-                      </span>
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
+            {/* 1. Main Logo */}
+            <div className="flex items-center justify-center">
+              <AmanToolLogo
+                systemName={systemName}
+                variant="dark"
+                size="lg"
+                className="drop-shadow-[0_12px_28px_rgba(0,24,48,0.45)]"
+              />
             </div>
 
-            {/* Headline & Short Description */}
-            <div className="space-y-2 max-w-xl tool-fade-up tool-fade-delay-1">
-              <h1 className="text-2xl sm:text-3xl lg:text-[38px] font-extrabold leading-[1.18] tracking-tight text-balance">
+            {/* 2. Exact Headline & Description */}
+            <div className="space-y-2.5 max-w-2xl tool-fade-up tool-fade-delay-1">
+              <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black leading-[1.2] tracking-tight text-balance">
                 <span className="text-white">
-                  {isEn ? 'Smarter Operations. ' : 'عمليات أكثر ذكاءً.. '}
+                  {isEn ? 'Smarter Operations.. ' : 'عمليات أكثر ذكاءً.. '}
                 </span>
-                <span className="bg-gradient-to-r from-[#00B4C7] via-[#2B8CFF] to-[#8B24FF] bg-clip-text text-transparent">
-                  {isEn ? 'Greater Impact.' : 'وتأثير أكبر.'}
+                <span className="text-[#00D5E5]">
+                  {isEn ? 'Greater Impact' : 'وتأثير أكبر'}
                 </span>
               </h1>
-              <p className="text-xs sm:text-sm lg:text-[15px] text-slate-200/85 leading-relaxed">
+              <p className="text-xs sm:text-sm lg:text-[15px] text-slate-200/90 leading-relaxed max-w-xl mx-auto">
                 {isEn
-                  ? `A new dimension for ${systemName}. Manage your tickets, connect workflows, and keep operational performance in view.`
-                  : `بُعد جديد لإدارة أعمالك عبر ${systemName}؛ تابع التذاكر، اربط فرقك، وراقب الأداء التشغيلي واتفاقيات الخدمة في مكان واحد.`}
+                  ? 'A new dimension to manage your business through Aman. Track your operations, connect your services, and monitor performance and reports in one place.'
+                  : 'تعدد جديد لإدارة أعمالك عبر أمان، تابع أعمال شركتك، اربط خدماتك وراقب الأداء والتقارير في مكان واحد.'}
               </p>
             </div>
 
-            {/* Interactive 3D Floating System Showcase Box */}
-            <div className="pt-1 tool-fade-up tool-fade-delay-2">
+            {/* 3. Realistic 3D Laptop + Dashboard + Floating Icons & Info Cards */}
+            <div className="w-full pt-1 tool-fade-up tool-fade-delay-2">
               <SystemShowcase3DBox
                 systemName={systemName}
                 isEn={isEn}
@@ -792,40 +801,42 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 }}
               />
             </div>
-
-            {/* Concise Feature Strip */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-200/85 pt-1 tool-fade-up tool-fade-delay-3">
-              {features.map((feat) => {
-                const Icon = feat.icon;
-                return (
-                  <div key={feat.label} className="inline-flex items-center gap-2 select-none">
-                    <Icon className="w-4 h-4 text-[#38DFF2] shrink-0" />
-                    <span className="font-semibold whitespace-nowrap">{feat.label}</span>
-                  </div>
-                );
-              })}
-            </div>
           </section>
 
-          {/* RIGHT SIDE – White Premium Glass / Clean UI Login Card */}
+          {/* RIGHT SIDE (40%) – Large White Enterprise Login Card */}
           <section
             dir={direction}
             aria-label={isEn ? 'Sign in form' : 'نموذج تسجيل الدخول'}
-            className="lg:col-span-5 flex flex-col items-center lg:items-end tool-fade-up tool-fade-delay-1"
+            className="order-1 lg:order-2 lg:col-span-5 flex flex-col items-center lg:items-end tool-fade-up tool-fade-delay-1"
           >
-            <div className="w-full max-w-[445px] bg-white/95 backdrop-blur-xl rounded-[28px] shadow-[0_28px_64px_-12px_rgba(0,18,36,0.58)] border border-white p-7 sm:p-9 text-[#00243A]">
-              {/* 1. System Logo at Top of Card */}
-              <div className="flex items-center justify-center gap-3 mb-4">
-                <ToolLogoMark className="w-12 h-10 shrink-0" />
-                <span className="text-3xl font-extrabold tracking-[0.05em] text-[#00243A] leading-none font-['Plus_Jakarta_Sans',sans-serif]">
-                  {systemName}
-                </span>
+            <div className="w-full max-w-[455px] bg-white rounded-[30px] shadow-[0_30px_70px_-14px_rgba(0,22,44,0.62)] border border-white/90 p-7 sm:p-9 text-[#07365A] relative overflow-hidden">
+              {/* Subtle top-right cyan ambient accent */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full opacity-20"
+                style={{
+                  background: 'radial-gradient(circle, #00D5E5 0%, transparent 70%)',
+                }}
+              />
+
+              {/* Login Header: Original AMAN TOOL Logo */}
+              <div className="flex items-center justify-center mb-4 relative z-10">
+                <AmanToolLogo systemName={systemName} variant="light" size="lg" />
               </div>
 
-              {/* 2. Title */}
-              <h2 className="text-xl sm:text-[22px] font-bold text-[#00243A] text-center mb-6">
-                {isEn ? 'Sign in to your account' : 'تسجيل الدخول إلى حسابك'}
-              </h2>
+              {/* Title + delicate cyan underline */}
+              <div className="text-center mb-6 relative z-10">
+                <h2 className="text-xl sm:text-[22px] font-extrabold text-[#07365A]">
+                  {isEn ? 'Sign in to your account' : 'تسجيل الدخول إلى حسابك'}
+                </h2>
+                <div
+                  aria-hidden="true"
+                  className="mx-auto mt-2.5 h-[2px] w-48 max-w-[78%] rounded-full"
+                  style={{
+                    background: 'linear-gradient(90deg, transparent 0%, #00D5E5 50%, transparent 100%)',
+                  }}
+                />
+              </div>
 
               {/* Feedback Status Message (Validation / Auth Error / Connection / Success / Microsoft Info) */}
               {notice && (
@@ -878,8 +889,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         setIdentifier(e.target.value);
                         if (notice) setNotice(null);
                       }}
-                      placeholder={isEn ? 'Username or Email Address' : 'اسم المستخدم أو البريد الإلكتروني'}
-                      className="w-full bg-transparent px-3.5 py-3 text-sm text-[#00243A] placeholder:text-slate-400 focus:outline-none font-medium"
+                      placeholder="Mohamed.abbas"
+                      className="w-full bg-transparent px-3.5 py-3 text-sm text-[#07365A] placeholder:text-slate-400 focus:outline-none font-semibold"
                     />
                   </div>
                 </div>
@@ -906,8 +917,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         setPassword(e.target.value);
                         if (notice) setNotice(null);
                       }}
-                      placeholder={isEn ? 'Password' : 'كلمة المرور'}
-                      className="w-full bg-transparent px-3.5 py-3 text-sm text-[#00243A] placeholder:text-slate-400 focus:outline-none font-medium"
+                      placeholder="••••••••"
+                      className="w-full bg-transparent px-3.5 py-3 text-sm text-[#07365A] placeholder:text-slate-400 focus:outline-none font-medium"
                     />
                     <button
                       type="button"
@@ -962,13 +973,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </button>
                 </div>
 
-                {/* 8. Sign In Button (Cyan -> Electric Blue -> Purple) */}
+                {/* 8. Sign In Button (Cyan -> Ocean Blue matching أمان | TOOL identity) */}
                 <button
                   type="submit"
                   disabled={isLoading || isMsLoading}
-                  className="w-full py-3.5 px-5 rounded-xl text-white font-bold text-sm sm:text-[15px] shadow-[0_12px_28px_-6px_rgba(8,102,255,0.48)] hover:shadow-[0_16px_34px_-6px_rgba(139,36,255,0.52)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0866FF]"
+                  className="w-full py-3.5 px-5 rounded-xl text-white font-bold text-sm sm:text-[15px] shadow-[0_12px_28px_-6px_rgba(0,130,184,0.52)] hover:shadow-[0_16px_34px_-6px_rgba(0,90,167,0.56)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00A8C6]"
                   style={{
-                    background: 'linear-gradient(90deg, #00B4C7 0%, #0866FF 50%, #8B24FF 100%)',
+                    background: 'linear-gradient(90deg, #00D5E5 0%, #00B5C5 48%, #004B78 100%)',
                   }}
                 >
                   {isLoading ? (
@@ -1024,6 +1035,45 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </section>
         </div>
       </main>
+
+      {/* Bottom Features Bar (4 items in Navy Rounded Bar) */}
+      <footer
+        dir={direction}
+        className="w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 pb-6 pt-2 relative z-20"
+      >
+        <div
+          className={`w-full rounded-2xl bg-[#003B64]/88 backdrop-blur-xl border border-[#00D5E5]/30 shadow-[0_16px_40px_-10px_rgba(0,18,38,0.65)] px-4 sm:px-6 py-3.5 grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-0 lg:divide-x ${
+            isEn ? '' : 'lg:divide-x-reverse'
+          } divide-white/15`}
+        >
+          {[
+            { icon: Activity, ar: 'تابع الأنشطة', en: 'Activity Tracking' },
+            { icon: UserCheck, ar: 'موقف العميل', en: 'Customer Status' },
+            { icon: Award, ar: 'تقارير CSAT', en: 'CSAT Reports' },
+            { icon: RefreshCw, ar: 'مزامنة SLA', en: 'SLA Synchronization' },
+          ].map((feat) => {
+            const Icon = feat.icon;
+            return (
+              <div
+                key={feat.en}
+                className="flex items-center justify-center gap-2.5 px-3 py-1 select-none"
+              >
+                <span className="w-8 h-8 rounded-xl bg-[#00D5E5]/15 border border-[#00D5E5]/35 text-[#00D5E5] flex items-center justify-center shrink-0">
+                  <Icon className="w-4 h-4" />
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <div className="text-xs sm:text-[13px] font-extrabold text-white truncate">
+                    {isEn ? feat.en : feat.ar}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#7DE8F5]/85 truncate">
+                    {isEn ? feat.ar : feat.en}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </footer>
 
       {/* Forgot Password Modal */}
       {showForgotModal && (

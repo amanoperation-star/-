@@ -34,6 +34,7 @@ import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync'
 import { hasPermission } from '../utils/permissions';
 import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
+import { AmanToolLogo } from './AmanToolLogo';
 
 export interface SidebarProps {
   currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
@@ -460,30 +461,47 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {/* Sidebar Header: Brand & Collapse Toggle */}
         <div className="h-16 px-4 border-b border-sky-200/80 dark:border-[#38BDF8]/28 flex items-center justify-between shrink-0 bg-sky-100/60 dark:bg-[#083E61]/85">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-                (generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo'
-                  ? 'bg-white dark:bg-[#0A4A72]/95 border border-sky-300 dark:border-[#38BDF8]/45 shadow-sm shadow-sky-600/15 dark:shadow-[#22D3EE]/25'
-                  : `bg-gradient-to-tr ${getGradientClass()} text-white shadow-md`
- }`}
-            >
-              {getLogoIcon()}
-            </div>
-            {!isCollapsed && (
-              <div className="min-w-0 flex-1 truncate">
-                <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {isCollapsed ? (
+              <AmanToolLogo
+                systemName={generalSettings?.appName || 'TOOL'}
+                compact
+                size="sm"
+              />
+            ) : (generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo' ? (
+              <div className="min-w-0 flex flex-col">
+                <AmanToolLogo
+                  systemName={generalSettings?.appName || 'TOOL'}
+                  variant="light"
+                  size="sm"
+                  className="dark:hidden"
+                />
+                <AmanToolLogo
+                  systemName={generalSettings?.appName || 'TOOL'}
+                  variant="dark"
+                  size="sm"
+                  className="hidden dark:inline-flex"
+                />
+              </div>
+            ) : (
+              <>
+                <div
+                  className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 bg-gradient-to-tr ${getGradientClass()} text-white shadow-md`}
+                >
+                  {getLogoIcon()}
+                </div>
+                <div className="min-w-0 flex-1 truncate">
                   <h2 className="text-base font-black tracking-[0.06em] text-slate-900 dark:text-white truncate">
                     {generalSettings?.appName || 'TOOL'}
                   </h2>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="text-[10px] font-bold text-sky-700 dark:text-[#38DFF2] bg-sky-100 dark:bg-[#002B43]/80 px-1.5 py-0.2 rounded border border-sky-300 dark:border-[#00B4C7]/30">
+                      {generalSettings?.appBadge || 'T.O.O.L'}
+                    </span>
+                    <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">v9.4</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[10px] font-bold text-sky-700 dark:text-[#38DFF2] bg-sky-100 dark:bg-[#002B43]/80 px-1.5 py-0.2 rounded border border-sky-300 dark:border-[#00B4C7]/30">
-                    {generalSettings?.appBadge || 'T.O.O.L'}
-                  </span>
-                  <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">v9.4</span>
-                </div>
-              </div>
+              </>
             )}
           </div>
 
