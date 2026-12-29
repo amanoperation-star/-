@@ -7837,6 +7837,7 @@ export default function App() {
             personalTasks={personalTasks.filter((pt) => String(pt.userId) === String(currentUser.id))}
             savedPresentations={savedPresentations}
             slaSettings={slaSettings}
+            onLogout={handleLogout}
           />
         )}
       </main>

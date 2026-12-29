@@ -138,6 +138,7 @@ interface AdminViewProps {
   personalTasks?: PersonalTask[];
   savedPresentations?: any[];
   slaSettings?: SlaSettings;
+  onLogout?: () => void;
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -193,6 +194,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   personalTasks = [],
   savedPresentations = [],
   slaSettings,
+  onLogout,
   onImportCloudData,
 }) => {
   const [adminTab, setAdminTab] = useState<'general' | 'backup' | 'users' | 'login_history' | 'tags' | 'audio' | 'reports' | 'categories' | 'canned' | 'supabase' | 'csat' | 'audit' | 'vendors' | 'sla_page' | 'attachments' | 'analytics' | 'table_editor'>(
@@ -747,10 +749,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
  },
         {
           id: 'reports',
-          label: 'واتساب والتقارير الليلية والموبايل',
-          desc: 'إضافة أكثر من رقم واتساب، إشعارات ntfy وTelegram، SMTP، وجدولة التقرير الليلي 9:00 م',
+          label: 'واتساب والتقارير اليومية التلقائية',
+          desc: 'اربط الواتساب بكود QR مرة واحدة وحدد الوقت ليُجهَّز التقرير ويُرسل تلقائياً كل يوم',
           icon: FileSpreadsheet,
-          badge: 'واتساب',
+          badge: 'واتساب QR',
           badgeColor: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300',
  },
         {
@@ -2212,6 +2214,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             categories={categories}
             generalSettings={generalSettings}
             onExportCSV={() => exportTicketsToCSV(issues)}
+            onRequestRelogin={onLogout}
           />
 
           {/* Quick Instant Export Tools Box */}

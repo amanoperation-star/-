@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { showToast } from '../utils/toast';
 import { authFetch, isRateLimitPaused } from '../utils/authSession';
 import {
@@ -45,6 +46,7 @@ interface ScheduledReportsViewProps {
   categories: CategoryRule[];
   generalSettings?: GeneralSettings;
   onExportCSV?: () => void;
+  onRequestRelogin?: () => void;
 }
 
 const STORAGE_KEY = 'ENTERPRISE_SCHEDULED_REPORTS';
@@ -88,10 +90,11 @@ const DEFAULT_SCHEDULES: ScheduledReport[] = [
 ];
 
 export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
-  issues,
-  categories,
+  issues = [],
+  categories = [],
   generalSettings,
   onExportCSV,
+  onRequestRelogin,
 }) => {
   const [pendingDeleteScheduleId, setPendingDeleteScheduleId] = useState<string | null>(null);
   // Schedules List State
@@ -180,6 +183,58 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
   const [previewReport, setPreviewReport] = useState<ScheduledReport | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [emailSentAlert, setEmailSentAlert] = useState<string | null>(null);
+  const [showPreviewWaPicker, setShowPreviewWaPicker] = useState(false);
+
+  const handleDeliveryStatusChange = useCallback(
+    (next: {
+      smtpConfigured: boolean;
+      mobileConfigured: boolean;
+      anyDeliveryConfigured: boolean;
+      whatsappPhone?: string;
+      whatsappRecipients?: WhatsAppPublicRecipient[];
+    }) => {
+      setSmtpConfigured(next.smtpConfigured);
+      setMobileConfigured(next.mobileConfigured);
+      setAnyDeliveryConfigured(next.anyDeliveryConfigured);
+      if (typeof next.whatsappPhone === 'string') {
+        setWhatsappPhone(next.whatsappPhone);
+      }
+      if (Array.isArray(next.whatsappRecipients)) {
+        setWhatsappRecipients(next.whatsappRecipients);
+      }
+    },
+    []
+  );
+
+  // Escape key & body scroll lock for Preview / Create modals
+  useEffect(() => {
+    if (!previewReport && !isModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (previewReport) {
+          setPreviewReport(null);
+          setShowPreviewWaPicker(false);
+        } else if (isModalOpen) {
+          setIsModalOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [previewReport, isModalOpen]);
+
+  const jumpToDeliverySettings = () => {
+    setShowDeliverySettings(true);
+    setTimeout(() => {
+      const el = document.getElementById('report-delivery-settings');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   // Form Fields for Add / Edit
   const [formTitle, setFormTitle] = useState('');
@@ -202,8 +257,8 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       setFormFreq(schedule.frequency);
       setFormDayOfWeek(schedule.dayOfWeek ?? 0);
       setFormDayOfMonth(schedule.dayOfMonth ?? 1);
-      setFormTime(schedule.time);
-      setFormRecipientsInput(schedule.recipients.join(', '));
+      setFormTime(schedule.time || '09:00');
+      setFormRecipientsInput(Array.isArray(schedule.recipients) ? schedule.recipients.join(', ') : '');
       setFormIncludeMttr(schedule.includeMttr);
       setFormIncludeCsat(schedule.includeCsat);
       setFormIncludeSla(schedule.includeSla);
@@ -410,14 +465,26 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
  }, [issues]);
 
   // Build report email subject/body + direct working Gmail & Outlook Web compose URLs
+  const getSafeRecipients = (schedule?: ScheduledReport | null): string[] =>
+    Array.isArray(schedule?.recipients)
+      ? schedule.recipients.map((r) => String(r || '').trim()).filter(Boolean)
+      : [];
+
+  const formatSafeDate = (iso?: string): string => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('ar-EG');
+  };
+
   const buildReportEmailPayload = (schedule: ScheduledReport) => {
-    const subject = `[تقرير دوري] ${schedule.title} - ${generalSettings?.appName || 'TOOL'}`;
+    const safeTitle = String(schedule?.title || 'التقرير الليلي للتذاكر المفتوحة');
+    const subject = `[تقرير دوري] ${safeTitle} - ${generalSettings?.appName || 'TOOL'}`;
     const openIssuesList = issues.filter((i) => i.status !== 'Resolved' && i.status !== 'Closed');
     const breachedList = openIssuesList.filter((i) => isTicketSlaBreached(i.createdAt, i.dueDate, i.status));
     const lines = [
       `ملخص تقرير الأداء الدوري:`,
       ``,
-      `العنوان: ${schedule.title}`,
+      `العنوان: ${safeTitle}`,
       `تاريخ التقرير: ${new Date().toLocaleDateString('ar-EG')}`,
       `-----------------------------------------`,
       `• التذاكر المفتوحة حالياً: ${openIssuesList.length}`,
@@ -431,7 +498,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       lines.push(`-----------------------------------------`);
       lines.push(`أهم التذاكر المفتوحة:`);
       openIssuesList.slice(0, 10).forEach((t) => {
-        const title = (t.desc || t.tag || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+        const title = String(t.desc || t.tag || '').replace(/\s+/g, ' ').trim().slice(0, 70);
         const breachedMark = isTicketSlaBreached(t.createdAt, t.dueDate, t.status) ? ' [متأخرة]' : '';
         lines.push(`- [${t.id}] ${title} (${t.priority}${t.owner ? ` • ${t.owner}` : ''})${breachedMark}`);
       });
@@ -439,7 +506,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
     lines.push(`-----------------------------------------`);
     lines.push(`تم إصدار هذا التقرير عبر نظام إدارة التذاكر المؤسسي.`);
     return {
-      to: schedule.recipients.join(','),
+      to: getSafeRecipients(schedule).join(','),
       subject,
       body: lines.join('\n'),
     };
@@ -478,7 +545,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       if (data?.status === 'smtp_not_configured') {
         const msg =
           data.message ||
-          'لا توجد قناة إرسال مفعّلة بعد. فعّل SMTP أو Telegram أو ntfy من لوحة الإعدادات بالأعلى.';
+          'الواتساب غير مربوط بعد. افتح قسم الربط بالأعلى وامسح كود QR من موبايلك.';
         showToast(msg, 'warning');
         setEmailSentAlert(msg);
         setShowDeliverySettings(true);
@@ -487,7 +554,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       }
 
       if (!res.ok || data?.status !== 'ok') {
-        showToast(data?.message || data?.error || 'تعذر إرسال التقرير عبر خادم البريد.', 'error');
+        showToast(data?.message || data?.error || 'تعذر إرسال التقرير الآن.', 'error');
         return;
       }
 
@@ -499,33 +566,52 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
         } catch {}
         return next;
       });
-      showToast(data.message || 'تم إرسال التقرير بالبريد بنجاح.', 'success');
-      setEmailSentAlert(data.message || `تم إرسال التقرير عبر SMTP إلى: ${schedule.recipients.join(', ')}`);
+      showToast(data.message || 'تم إرسال التقرير بنجاح.', 'success');
+      setEmailSentAlert(data.message || 'تم إرسال التقرير بنجاح.');
       setTimeout(() => setEmailSentAlert(null), 6000);
     } catch {
-      showToast('تعذر الاتصال بخادم البريد، يمكنك استخدام أزرار Gmail أو Outlook.', 'error');
+      showToast('تعذر الاتصال بالخادم حالياً، حاول مرة أخرى أو استخدم زر واتساب.', 'error');
     } finally {
       setSendingScheduleId(null);
     }
   };
 
-  // Copy Executive Text Summary
-  const handleCopySummary = () => {
-    const summaryText = 
- `ملخص تقرير الأداء الدوري (${generalSettings?.appName || 'TOOL'})\n` +
- `التاريخ: ${new Date().toLocaleDateString('ar-EG')}\n` +
- `-----------------------------------------\n` +
- `متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة\n` +
- `⭐ نسبة رضا العملاء (CSAT): ${analyticsData.csatSatisfactionRate}% (التقييم: ${analyticsData.avgCsat}/5)\n` +
- `نسبة الالتزام بـ SLA: ${analyticsData.slaComplianceRate}%\n` +
- `تذاكر محلولة: ${analyticsData.resolvedCount} | قيد المتابعة: ${analyticsData.openCount}\n` +
- `-----------------------------------------\n` +
- `جاهز للعرض والاعتماد الإداري.`;
+  // Copy Executive Text Summary (with iframe-safe fallback)
+  const handleCopySummary = async () => {
+    const summaryText =
+      `ملخص تقرير الأداء الدوري (${generalSettings?.appName || 'TOOL'})\n` +
+      `التاريخ: ${new Date().toLocaleDateString('ar-EG')}\n` +
+      `-----------------------------------------\n` +
+      `التذاكر المفتوحة: ${analyticsData.openCount} | المتأخرة SLA: ${analyticsData.breachedCount}\n` +
+      `متوسط وقت الحل (MTTR): ${analyticsData.avgMttrHours} ساعة\n` +
+      `نسبة رضا العملاء (CSAT): ${analyticsData.csatSatisfactionRate}% (التقييم: ${analyticsData.avgCsat}/5)\n` +
+      `نسبة الالتزام بـ SLA: ${analyticsData.slaComplianceRate}%\n` +
+      `تذاكر محلولة: ${analyticsData.resolvedCount} | الإجمالي: ${analyticsData.total}\n` +
+      `-----------------------------------------\n` +
+      `جاهز للعرض والاعتماد الإداري.`;
 
-    navigator.clipboard.writeText(summaryText);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(summaryText);
+      } else {
+        throw new Error('clipboard_unavailable');
+      }
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = summaryText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch {}
+      document.body.removeChild(ta);
+    }
     setCopiedSummary(true);
+    showToast('تم نسخ ملخص التقرير إلى الحافظة.', 'success');
     setTimeout(() => setCopiedSummary(false), 2500);
- };
+  };
 
   // Build formatted WhatsApp share URL (direct to a specific saved mobile number when provided)
   const buildWhatsAppShareUrl = (reportTitle?: string, overridePhone?: string) => {
@@ -550,7 +636,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       lines.push(`*أهم التذاكر المفتوحة:*`);
       sortedOpen.slice(0, 10).forEach((t) => {
         const breachedMark = isTicketSlaBreached(t.createdAt, t.dueDate, t.status) ? ' [متأخرة]' : '';
-        const title = (t.desc || t.tag || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        const title = String(t.desc || t.tag || '').replace(/\s+/g, ' ').trim().slice(0, 60);
         const owner = t.owner ? ` • ${t.owner}` : '';
         lines.push(`- [${t.id}] ${title} (${t.priority}${owner})${breachedMark}`);
       });
@@ -560,11 +646,18 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
     } else {
       lines.push(`لا توجد تذاكر مفتوحة حالياً.`);
     }
-    const rawTarget = overridePhone !== undefined ? overridePhone : whatsappPhone;
+    const rawTarget = String(overridePhone !== undefined ? overridePhone : whatsappPhone || '');
     const cleanPhone = rawTarget.replace(/[^\d]/g, '');
     const target = /^\d{8,15}$/.test(cleanPhone) ? cleanPhone : '';
     return `https://wa.me/${target}?text=${encodeURIComponent(lines.join('\n'))}`;
   };
+
+  const prioritizedOpenTickets = useMemo(() => {
+    const rank: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+    return issues
+      .filter((i) => i.status !== 'Resolved' && i.status !== 'Closed')
+      .sort((a, b) => (rank[a.priority] ?? 4) - (rank[b.priority] ?? 4));
+  }, [issues]);
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -639,54 +732,54 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       </div>
 
       {/* Delivery Channels Configuration Status Strip */}
-      {smtpConfigured !== null && (
-        <div
-          className={`px-4 py-2.5 rounded-2xl border text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${
-            anyDeliveryConfigured
-              ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
-              : 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {mobileConfigured ? (
-              <Smartphone className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Mail className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>
-              {anyDeliveryConfigured
-                ? 'الإرسال الليلي التلقائي مفعّل — ستصلك التقارير تلقائياً في موعدها عبر القنوات النشطة.'
-                : 'لم تُفعّل قناة إرسال تلقائي بعد: افتح تبويب واتساب بالأسفل لحفظ رقمك (للمشاركة الفورية أو الإرسال التلقائي ليلاً) أو فعّل ntfy / Telegram / SMTP.'}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-current/20 text-[10px] font-bold">
-              {smtpConfigured ? 'SMTP نشط' : 'SMTP غير مفعّل'}
-            </span>
-            <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-current/20 text-[10px] font-bold">
-              {mobileConfigured ? 'الموبايل نشط' : 'الموبايل غير مفعّل'}
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowDeliverySettings((prev) => !prev)}
-              className="px-2.5 py-0.5 rounded-lg bg-slate-900/90 dark:bg-white text-white dark:text-slate-900 text-[10px] font-black flex items-center gap-1 cursor-pointer hover:opacity-90"
-            >
-              <SlidersHorizontal className="w-3 h-3" />
-              <span>{showDeliverySettings ? 'إخفاء الإعدادات' : 'إعدادات SMTP والموبايل'}</span>
-            </button>
-          </div>
+      <div
+        className={`px-4 py-2.5 rounded-2xl border text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${
+          anyDeliveryConfigured
+            ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
+            : 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200'
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          {mobileConfigured ? (
+            <Smartphone className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <Mail className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>
+            {anyDeliveryConfigured
+              ? 'الربط التلقائي جاهز — سيتجهز التقرير ويُرسل كل يوم في الوقت الذي حددته.'
+              : 'للإرسال التلقائي: اضغط زر الربط بكود QR بالأسفل وامسحه من واتساب موبايلك مرة واحدة، ثم اختر وقت الإرسال اليومي.'}
+          </span>
         </div>
-      )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-current/20 text-[10px] font-bold">
+            {mobileConfigured ? 'واتساب مربوط' : 'واتساب غير مربوط'}
+          </span>
+          {smtpConfigured && (
+            <span className="px-2 py-0.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-current/20 text-[10px] font-bold">
+              البريد نشط
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowDeliverySettings((prev) => !prev)}
+            className="px-2.5 py-0.5 rounded-lg bg-slate-900/90 dark:bg-white text-white dark:text-slate-900 text-[10px] font-black flex items-center gap-1 cursor-pointer hover:opacity-90"
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            <span>{showDeliverySettings ? 'إخفاء الربط' : 'ربط واتساب QR والجدولة'}</span>
+          </button>
+        </div>
+      </div>
 
       {/* Quick 1-Click Nightly Open-Tickets Report Activation */}
       <div className="p-4 rounded-2xl bg-gradient-to-l from-indigo-50 via-white to-sky-50 dark:from-indigo-950/45 dark:via-slate-900/70 dark:to-sky-950/40 border border-indigo-200 dark:border-indigo-500/35 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
           <div className="text-xs font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            <span>التقرير الليلي التلقائي للتذاكر المفتوحة (يومياً 9:00 مساءً)</span>
+            <span>التقرير اليومي التلقائي للتذاكر المفتوحة على واتساب</span>
           </div>
           <p className="text-[11px] text-slate-600 dark:text-slate-300">
-            يُرسل كل ليلة تلقائياً على موبايلك عبر واتساب (CallMeBot) أو ntfy أو Telegram أو البريد (SMTP)، مع زر مشاركة فورية على واتساب بضغطة واحدة.
+            اربط واتساب بكود QR مرة واحدة وحدد الوقت بالأسفل، وسيُجهَّز التقرير ويُرسل تلقائياً كل يوم بدون أي تدخل منك.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -749,13 +842,23 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
             </a>
           )}
 
+          <button
+            type="button"
+            onClick={jumpToDeliverySettings}
+            className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/70 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>إضافة / تعديل الأرقام</span>
+          </button>
+
           {(() => {
             const existingNightly = schedules.find((s) => s.id === 'nightly-open-tickets');
             if (existingNightly && existingNightly.status === 'active') {
+              const firstRecipient = getSafeRecipients(existingNightly)[0] || '—';
               return (
                 <span className="px-3.5 py-2 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-500/40 text-xs font-black flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>مفعّل يومياً {existingNightly.time} ({existingNightly.recipients[0]})</span>
+                  <span>مفعّل يومياً {existingNightly.time} ({firstRecipient})</span>
                 </span>
               );
             }
@@ -800,17 +903,8 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       {showDeliverySettings && (
         <ReportDeliverySettingsPanel
           defaultRecipientEmail="mohamedrabas520@gmail.com"
-          onStatusChange={(next) => {
-            setSmtpConfigured(next.smtpConfigured);
-            setMobileConfigured(next.mobileConfigured);
-            setAnyDeliveryConfigured(next.anyDeliveryConfigured);
-            if (typeof next.whatsappPhone === 'string') {
-              setWhatsappPhone(next.whatsappPhone);
-            }
-            if (Array.isArray(next.whatsappRecipients)) {
-              setWhatsappRecipients(next.whatsappRecipients);
-            }
-          }}
+          onRequestRelogin={onRequestRelogin}
+          onStatusChange={handleDeliveryStatusChange}
         />
       )}
 
@@ -937,7 +1031,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                     <div>
                       <span className="text-[10px] text-slate-400 block mb-1 font-semibold">المستلمون عبر البريد:</span>
                       <div className="flex flex-wrap gap-1.5">
-                        {schedule.recipients.map((rec, i) => (
+                        {getSafeRecipients(schedule).map((rec, i) => (
                           <span
                             key={i}
                             className="bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/80 px-2 py-0.5 rounded-lg text-[10px] font-mono flex items-center gap-1"
@@ -975,16 +1069,19 @@ SLA: {analyticsData.slaComplianceRate}%
                   </div>
 
                   {/* Actions Bar */}
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2 text-xs">
                     <span className="text-[10px] text-slate-400 font-mono">
-                      التنفيذ القادم: {new Date(schedule.nextRun).toLocaleDateString('ar-EG')} {schedule.time}
+                      التنفيذ القادم: {formatSafeDate(schedule.nextRun)} {schedule.time || '—'}
                     </span>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setPreviewReport(schedule)}
-                        className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 rounded-lg text-xs font-bold transition flex items-center gap-1"
+                        onClick={() => {
+                          setShowPreviewWaPicker(false);
+                          setPreviewReport(schedule);
+                        }}
+                        className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
                         title="معاينة التقرير"
                       >
                         <Eye className="w-3.5 h-3.5" />
@@ -996,7 +1093,7 @@ SLA: {analyticsData.slaComplianceRate}%
                         onClick={() => handleSendViaSmtp(schedule)}
                         disabled={sendingScheduleId === schedule.id}
                         className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-                        title="إرسال فوري عبر خادم البريد (SMTP)"
+                        title="إرسال هذا التقرير الآن عبر الواتساب المربوط"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>{sendingScheduleId === schedule.id ? 'جارٍ الإرسال...' : 'إرسال فوري'}</span>
@@ -1248,9 +1345,18 @@ SLA: {analyticsData.slaComplianceRate}%
       {/* ======================================================== */}
       {/* 3. MODAL: CREATE / EDIT SCHEDULE                        */}
       {/* ======================================================== */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-xl rounded-3xl shadow-2xl p-6 space-y-4 text-xs my-auto">
+      {isModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            dir="rtl"
+            onClick={() => setIsModalOpen(false)}
+          >
+            <div
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-xl rounded-3xl shadow-2xl p-6 space-y-4 text-xs my-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <Calendar className="w-5 h-5 text-indigo-500" />
@@ -1429,199 +1535,338 @@ SLA: {analyticsData.slaComplianceRate}%
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* ======================================================== */}
       {/* 4. MODAL: LIVE EXECUTIVE REPORT DIGEST PREVIEW & SEND   */}
       {/* ======================================================== */}
-      {previewReport && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-3xl rounded-3xl shadow-2xl p-6 space-y-5 text-xs my-auto max-h-[92vh] flex flex-col">
-            {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold">
-                  <Sparkles className="w-4 h-4" />
+      {previewReport &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            dir="rtl"
+            onClick={() => {
+              setPreviewReport(null);
+              setShowPreviewWaPicker(false);
+            }}
+          >
+            <div
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-3xl rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs my-auto max-h-[92vh] flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
+                      معاينة التقرير التنفيذي الدوري ({previewReport.title || 'تقرير دوري'})
+                    </h3>
+                    <p className="text-[10px] text-slate-400">
+                      هذا النموذج المنسق هو ما يتم توليده وإرساله إلى المستلمين المحددين
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                    معاينة التقرير التنفيذي الدوري ({previewReport.title})
-                  </h3>
-                  <p className="text-[10px] text-slate-400">
-                    هذا النموذج المنسق هو ما يتم توليده وإرساله إلى المستلمين المحددين
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewReport(null);
+                    setShowPreviewWaPicker(false);
+                  }}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-400 hover:text-slate-600 flex items-center justify-center transition cursor-pointer shrink-0"
+                  title="إغلاق المعاينة"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Document Body (Printable & Viewable) */}
+              <div className="overflow-y-auto flex-1 space-y-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+                {/* Document Banner */}
+                <div className="bg-gradient-to-r from-slate-900 to-indigo-950 text-white p-5 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] bg-indigo-500/30 text-indigo-300 px-2 py-0.5 rounded-full font-bold">
+                      تقرير أداء دوري معتمد
+                    </span>
+                    <h2 className="text-base font-black mt-1">{previewReport.title || 'تقرير دوري'}</h2>
+                    <p className="text-xs text-slate-300 mt-0.5">
+                      الجهة: {generalSettings?.appName || 'TOOL'} • الفترة الحالية
+                    </p>
+                  </div>
+                  <div className="text-left font-mono text-xs text-slate-400">
+                    <span className="block font-bold text-white">{new Date().toLocaleDateString('ar-EG')}</span>
+                    <span className="text-[10px]">توقيت: {previewReport.time || '—'}</span>
+                  </div>
+                </div>
+
+                {/* 4 Core Executive KPI Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
+                    <span className="text-[10px] text-slate-500 block font-bold">التذاكر المفتوحة</span>
+                    <span className="text-xl font-black text-sky-600 dark:text-sky-400 font-mono block mt-0.5">
+                      {analyticsData.openCount}
+                    </span>
+                    <span className="text-[9px] text-rose-500 font-semibold block">
+                      {analyticsData.breachedCount} متأخرة عن SLA
+                    </span>
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
+                    <span className="text-[10px] text-slate-500 block font-bold">متوسط وقت الحل (MTTR)</span>
+                    <span className="text-xl font-black text-indigo-600 dark:text-indigo-400 font-mono block mt-0.5">
+                      {analyticsData.avgMttrHours} س
+                    </span>
+                    <span className="text-[9px] text-slate-400 font-semibold block">
+                      {analyticsData.avgMttrMinutes} دقيقة
+                    </span>
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
+                    <span className="text-[10px] text-slate-500 block font-bold">نسبة رضا العملاء (CSAT)</span>
+                    <span className="text-xl font-black text-amber-500 font-mono block mt-0.5">
+                      {analyticsData.csatSatisfactionRate}%
+                    </span>
+                    <span className="text-[9px] text-slate-400 font-semibold block">{analyticsData.avgCsat} من 5</span>
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
+                    <span className="text-[10px] text-slate-500 block font-bold">نسبة الالتزام بالـ SLA</span>
+                    <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 font-mono block mt-0.5">
+                      {analyticsData.slaComplianceRate}%
+                    </span>
+                    <span className="text-[9px] text-emerald-600 font-semibold block">
+                      {analyticsData.resolvedCount} محلولة من {analyticsData.total}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Open Tickets Snapshot Table */}
+                <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-bold text-slate-900 dark:text-white text-xs">
+                      قائمة التذاكر المفتوحة حالياً ({prioritizedOpenTickets.length})
+                    </h4>
+                    {prioritizedOpenTickets.length > 20 && (
+                      <span className="text-[10px] text-slate-400">عرض أول 20 تذكرة حسب الأولوية</span>
+                    )}
+                  </div>
+                  {prioritizedOpenTickets.length === 0 ? (
+                    <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                      لا توجد تذاكر مفتوحة حالياً.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-right text-[11px]">
+                        <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-800">
+                          <tr>
+                            <th className="p-2">الكود</th>
+                            <th className="p-2">العميل / الوصف</th>
+                            <th className="p-2">الأولوية</th>
+                            <th className="p-2">المسؤول</th>
+                            <th className="p-2">الحالة</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                          {prioritizedOpenTickets.slice(0, 20).map((t) => {
+                            const late = isTicketSlaBreached(t.createdAt, t.dueDate, t.status);
+                            return (
+                              <tr key={t.id}>
+                                <td className="p-2 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                                  {t.id}
+                                </td>
+                                <td className="p-2 text-slate-700 dark:text-slate-300 max-w-[220px] truncate">
+                                  {t.client || String(t.desc || t.tag || '—').slice(0, 60)}
+                                </td>
+                                <td className="p-2 whitespace-nowrap font-bold">{t.priority || 'Medium'}</td>
+                                <td className="p-2 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                  {t.owner || '—'}
+                                </td>
+                                <td className="p-2 whitespace-nowrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      late
+                                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                        : 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                                    }`}
+                                  >
+                                    {t.status}{late ? ' • متأخرة' : ''}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Executive Summary Narrative */}
+                <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs leading-relaxed">
+                  <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                    <span>الخلاصة الإدارية والتنفيذية للفترة الحالية:</span>
+                  </h4>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    أظهرت مؤشرات الأداء الحالية التزاماً باتفاقيات مستوى الخدمة (SLA) بنسبة <strong>{analyticsData.slaComplianceRate}%</strong>،
+                    مع متوسط وقت حل للبلاغات (MTTR) يبلغ <strong>{analyticsData.avgMttrHours} ساعة</strong>،
+                    وإجمالي <strong>{analyticsData.openCount}</strong> تذكرة مفتوحة ({analyticsData.breachedCount} متأخرة)،
+                    ونسبة رضا عملاء <strong>{analyticsData.csatSatisfactionRate}%</strong>.
                   </p>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewReport(null)}
-                className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-400 hover:text-slate-600 flex items-center justify-center transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            {/* Document Body (Printable & Viewable) */}
-            <div className="overflow-y-auto flex-1 space-y-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white custom-scrollbar">
-              {/* Document Banner */}
-              <div className="bg-gradient-to-r from-slate-900 to-indigo-950 text-white p-5 rounded-2xl flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] bg-indigo-500/30 text-indigo-300 px-2 py-0.5 rounded-full font-bold">
-                    تقرير أداء دوري معتمد
-                  </span>
-                  <h2 className="text-base font-black mt-1">{previewReport.title}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    الجهة: {generalSettings?.appName || 'TOOL'} • الفترة الحالية
-                  </p>
-                </div>
-                <div className="text-left font-mono text-xs text-slate-400">
-                  <span className="block font-bold text-white">{new Date().toLocaleDateString('ar-EG')}</span>
-                  <span className="text-[10px]">توقيت: {previewReport.time}</span>
-                </div>
-              </div>
-
-              {/* 4 Core Executive KPI Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
-                  <span className="text-[10px] text-slate-500 block font-bold">متوسط وقت الحل (MTTR)</span>
-                  <span className="text-xl font-black text-indigo-600 dark:text-indigo-400 font-mono block mt-0.5">
-                    {analyticsData.avgMttrHours} س
-                  </span>
-                  <span className="text-[9px] text-emerald-600 font-semibold block">أسرع بـ 18%</span>
-                </div>
-
-                <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
-                  <span className="text-[10px] text-slate-500 block font-bold">نسبة رضا العملاء (CSAT)</span>
-                  <span className="text-xl font-black text-amber-500 font-mono block mt-0.5">
-                    {analyticsData.csatSatisfactionRate}%
-                  </span>
-                  <span className="text-[9px] text-slate-400 font-semibold block">{analyticsData.avgCsat} من 5</span>
-                </div>
-
-                <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
-                  <span className="text-[10px] text-slate-500 block font-bold">نسبة الالتزام بالـ SLA</span>
-                  <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 font-mono block mt-0.5">
-                    {analyticsData.slaComplianceRate}%
-                  </span>
-                  <span className="text-[9px] text-emerald-600 font-semibold block">ضمن المستهدف</span>
-                </div>
-
-                <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-center">
-                  <span className="text-[10px] text-slate-500 block font-bold">التذاكر المنجزة</span>
-                  <span className="text-xl font-black text-slate-900 dark:text-white font-mono block mt-0.5">
-                    {analyticsData.resolvedCount}
-                  </span>
-                  <span className="text-[9px] text-slate-400 font-semibold block">من إجمالي {analyticsData.total}</span>
-                </div>
-              </div>
-
-              {/* Executive Summary Narrative */}
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs leading-relaxed">
-                <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                  <span>الخلاصة الإدارية والتنفيذية للفترة الحالية:</span>
-                </h4>
-                <p className="text-slate-600 dark:text-slate-300">
-                  أظهرت مؤشرات الأداء الحالية التزاماً ممتازاً باتفاقيات مستوى الخدمة (SLA) بنسبة بلغت <strong>{analyticsData.slaComplianceRate}%</strong>،
-                  مع انخفاض ملحوظ في متوسط وقت حل البلاغات (MTTR) ليصل إلى <strong>{analyticsData.avgMttrHours} ساعة</strong>. 
-                  كما حافظت المنظومة على معدل رضا استثنائي لدى العملاء بنسبة <strong>{analyticsData.csatSatisfactionRate}%</strong> مع انعدام الشكاوى الحرجة غير المعالجة.
-                </p>
-              </div>
-
-              {/* Department breakdown snapshot */}
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-                <h4 className="font-bold text-slate-900 dark:text-white text-xs">توزيع الأداء على الأقسام:</h4>
-                <div className="space-y-1.5 text-xs">
-                  {categories.map((c) => {
-                    const cCount = issues.filter((i) => i.type === c.name).length;
-                    return (
-                      <div key={c.id} className="flex justify-between items-center py-1 border-b border-slate-100 dark:border-slate-800 last:border-none">
-                        <span className="font-semibold text-slate-700 dark:text-slate-300">{c.name}</span>
-                        <div className="flex items-center gap-3">
-                          <span className="text-slate-400 text-[10px]">{c.assignedTeam}</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">{cCount} تذكرة</span>
+                {/* Department breakdown snapshot */}
+                <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <h4 className="font-bold text-slate-900 dark:text-white text-xs">توزيع الأداء على الأقسام:</h4>
+                  <div className="space-y-1.5 text-xs">
+                    {categories.map((c) => {
+                      const cCount = issues.filter((i) => i.type === c.name).length;
+                      return (
+                        <div key={c.id} className="flex justify-between items-center py-1 border-b border-slate-100 dark:border-slate-800 last:border-none">
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">{c.name}</span>
+                          <div className="flex items-center gap-3">
+                            <span className="text-slate-400 text-[10px]">{c.assignedTeam}</span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">{cCount} تذكرة</span>
+                          </div>
                         </div>
-                      </div>
-                    );
- })}
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Actions Toolbar */}
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySummary()}
+                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{copiedSummary ? 'تم النسخ بنجاح!' : 'نسخ الملخص للإدارة'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>طباعة كـ PDF</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewReport(null);
+                      setShowPreviewWaPicker(false);
+                    }}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl font-bold transition cursor-pointer"
+                  >
+                    إغلاق المعاينة
+                  </button>
+
+                  {whatsappRecipients.length > 1 ? (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowPreviewWaPicker((v) => !v)}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>مشاركة عبر واتساب ({whatsappRecipients.length})</span>
+                      </button>
+                      {showPreviewWaPicker && (
+                        <div className="absolute bottom-full left-0 mb-2 w-64 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-2 z-50 space-y-1">
+                          <div className="px-2 py-1 text-[10px] font-bold text-slate-400">
+                            اختر رقم واتساب:
+                          </div>
+                          {whatsappRecipients.map((r) => (
+                            <a
+                              key={r.id}
+                              href={buildWhatsAppShareUrl(previewReport.title, r.phone)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => setShowPreviewWaPicker(false)}
+                              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-xs transition"
+                            >
+                              <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                                {r.label || 'رقم محفوظ'}
+                              </span>
+                              <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-300 shrink-0" dir="ltr">
+                                {r.phone}
+                              </span>
+                            </a>
+                          ))}
+                          <div className="border-t border-slate-100 dark:border-slate-800 my-1" />
+                          <a
+                            href={buildWhatsAppShareUrl(previewReport.title, '')}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => setShowPreviewWaPicker(false)}
+                            className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>اختيار رقم / جروب آخر...</span>
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <a
+                      href={buildWhatsAppShareUrl(previewReport.title)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>مشاركة عبر واتساب</span>
+                    </a>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleSendViaSmtp(previewReport)}
+                    disabled={sendingScheduleId === previewReport.id}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{sendingScheduleId === previewReport.id ? 'جارٍ الإرسال...' : 'إرسال فوري بالنظام'}</span>
+                  </button>
+                  <a
+                    href={buildGmailComposeUrl(previewReport)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                    title="فتح رسالة جاهزة في Gmail"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Gmail</span>
+                  </a>
+                  <a
+                    href={buildOutlookComposeUrl(previewReport)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
+                    title="فتح رسالة جاهزة في Outlook"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Outlook</span>
+                  </a>
                 </div>
               </div>
             </div>
-
-            {/* Bottom Actions Toolbar */}
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopySummary}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition flex items-center gap-1.5"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>{copiedSummary ? 'تم النسخ بنجاح!' : 'نسخ الملخص للإدارة'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>طباعة كـ PDF</span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPreviewReport(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 rounded-xl font-bold transition"
-                >
-                  إغلاق المعاينة
-                </button>
-                <a
-                  href={buildWhatsAppShareUrl(previewReport.title)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>مشاركة عبر واتساب</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => handleSendViaSmtp(previewReport)}
-                  disabled={sendingScheduleId === previewReport.id}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{sendingScheduleId === previewReport.id ? 'جارٍ الإرسال...' : 'إرسال فوري بالنظام'}</span>
-                </button>
-                <a
-                  href={buildGmailComposeUrl(previewReport)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-2 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
-                  title="فتح رسالة جاهزة في Gmail"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>Gmail</span>
-                </a>
-                <a
-                  href={buildOutlookComposeUrl(previewReport)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-2 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer"
-                  title="فتح رسالة جاهزة في Outlook"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>Outlook</span>
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
       <ConfirmActionModal
         isOpen={Boolean(pendingDeleteScheduleId)}
         title="حذف الجدولة الدورية"

@@ -8,11 +8,29 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import nodemailer from 'nodemailer';
+import { whatsappBridge, normalizeWhatsAppPhone } from './whatsappBridge.ts';
+import { buildDailyTicketsReport } from './dailyReportBuilder.ts';
 
-// Signed session token setup (in-memory CSPRNG fallback when SESSION_SECRET env var is unset)
-const SESSION_SECRET =
-  (process.env.SESSION_SECRET || '').trim() ||
-  crypto.randomBytes(32).toString('hex');
+// Signed session token setup (persisted in gitignored /data/.session_secret when SESSION_SECRET env var is unset)
+const resolveSessionSecret = (): string => {
+  const fromEnv = (process.env.SESSION_SECRET || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const secretDir = path.join(process.cwd(), 'data');
+    const secretFile = path.join(secretDir, '.session_secret');
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    fs.mkdirSync(secretDir, { recursive: true });
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { mode: 0o600, encoding: 'utf8' });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+};
+const SESSION_SECRET = resolveSessionSecret();
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface AuthSessionPayload {
@@ -212,6 +230,7 @@ const isNtfyConfigured = (): boolean => {
 };
 
 const isWhatsAppConfigured = (): boolean =>
+  whatsappBridge.isConnected() ||
   getEffectiveWhatsAppRecipients().some(
     (r) => /^\d{8,15}$/.test(r.phone) && Boolean(r.apiKey && r.apiKey.length >= 4)
   );
@@ -255,15 +274,19 @@ const buildPublicDeliveryStatus = () => {
       configured: isNtfyConfigured(),
     },
     whatsapp: {
-      phone: waRecipients[0]?.phone || '',
+      phone: whatsappBridge.getStatus().phone || waRecipients[0]?.phone || '',
       hasApiKey: waRecipients.some((r) => Boolean(r.apiKey)),
       configured: isWhatsAppConfigured(),
+      qrConnected: whatsappBridge.isConnected(),
       recipients: waRecipients.map((r) => ({
         id: r.id,
         label: r.label || '',
         phone: r.phone,
         hasApiKey: Boolean(r.apiKey),
-        configured: Boolean(/^\d{8,15}$/.test(r.phone) && r.apiKey && r.apiKey.length >= 4),
+        configured: Boolean(
+          whatsappBridge.isConnected() ||
+            (/^\d{8,15}$/.test(r.phone) && r.apiKey && r.apiKey.length >= 4)
+        ),
       })),
     },
     anyConfigured: isAnyReportDeliveryConfigured(),
@@ -295,18 +318,26 @@ const sendNtfyReport = async (title: string, text: string): Promise<void> => {
   if (!isNtfyConfigured()) {
     throw new Error('اسم قناة ntfy غير صالح (4-64 حرفاً إنجليزياً أو أرقاماً أو - أو _).');
   }
-  const resp = await fetch(`${ntfy.serverUrl}/${encodeURIComponent(ntfy.topic)}`, {
+  const cleanTitle = String(title || 'TOOL Report').replace(/[\r\n]+/g, ' ').trim().slice(0, 140);
+  const resp = await fetch(`${ntfy.serverUrl}/`, {
     method: 'POST',
     headers: {
-      Title: title.replace(/[\r\n]+/g, ' ').slice(0, 120),
-      Priority: 'high',
-      Tags: 'clipboard,bell',
-      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Type': 'application/json; charset=utf-8',
     },
-    body: text.slice(0, 3800),
+    body: JSON.stringify({
+      topic: ntfy.topic,
+      title: cleanTitle,
+      message: String(text || '').slice(0, 3800),
+      priority: 4,
+      tags: ['clipboard', 'bell'],
+    }),
   });
   if (!resp.ok) {
-    throw new Error(`ntfy push error (${resp.status})`);
+    if (resp.status === 429) {
+      throw new Error('وصل خادم ntfy.sh للحد اليومي المجاني على هذا السيرفر (429). استخدم زر «واتساب الآن» أو فعّل Telegram / CallMeBot / SMTP للإرسال التلقائي بدون حدود يومية.');
+    }
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`ntfy push error (${resp.status})${errText ? `: ${errText.slice(0, 120)}` : ''}`);
   }
 };
 
@@ -327,12 +358,25 @@ const sendWhatsAppToSingle = async (recipient: WhatsAppRecipient, text: string):
 
 const sendWhatsAppReport = async (
   text: string,
-  targetRecipientId?: string
+  targetRecipientId?: string,
+  attachment?: {
+    buffer: Buffer;
+    fileName: string;
+    mimetype: string;
+    caption?: string;
+  }
 ): Promise<{ sentCount: number; totalReady: number; errors: string[] }> => {
   const allRecipients = getEffectiveWhatsAppRecipients();
   const pool = targetRecipientId
     ? allRecipients.filter((r) => r.id === targetRecipientId)
     : allRecipients;
+
+  // Preferred path: send directly over the linked WhatsApp Web QR session (zero API keys needed!)
+  if (whatsappBridge.isConnected()) {
+    const res = await whatsappBridge.sendToMany(pool, text, attachment);
+    return { sentCount: res.sentCount, totalReady: res.total, errors: res.errors };
+  }
+
   const ready = pool.filter(
     (r) => /^\d{8,15}$/.test(r.phone) && Boolean(r.apiKey && r.apiKey.length >= 4)
   );
@@ -3649,112 +3693,24 @@ app.post('/api/supabase-config', requireAdmin, (req, res) => {
   res.json({ status: 'ok', supabaseConfig: state.supabaseConfig });
 });
 
-// Helper: build text/html summary for scheduled & mobile reports
-const buildOpenTicketsReportContent = (schedule?: any) => {
-  const allIssues = Array.isArray(state.issues) ? state.issues : [];
-  const total = allIssues.length;
-  const openTickets = allIssues
-    .filter((i: any) => i.status !== 'Resolved' && i.status !== 'Closed')
-    .sort((a: any, b: any) => {
-      const rank: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
-      return (rank[a.priority] ?? 4) - (rank[b.priority] ?? 4);
-    });
-  const resolved = allIssues.filter((i: any) => i.status === 'Resolved' || i.status === 'Closed');
-  const openCount = openTickets.length;
-  const breached = openTickets.filter(
-    (i: any) => i.dueDate && new Date(i.dueDate).getTime() < Date.now()
-  ).length;
-  const slaRate = total > 0 ? Math.round(((total - breached) / total) * 100) : 100;
-  const rated = allIssues.filter((i: any) => typeof i.csat === 'number' && i.csat > 0);
-  const avgCsat = rated.length > 0 ? (rated.reduce((s: number, i: any) => s + i.csat, 0) / rated.length).toFixed(1) : 'N/A';
-
-  const openJiraCount = (Array.isArray(state.epaymentJiraTickets) ? state.epaymentJiraTickets : []).filter(
-    (t: any) => !['Done', 'Closed', 'Resolved', 'Cancelled'].includes(String(t?.status || ''))
-  ).length;
-  const openCrisisCount = (Array.isArray(state.crisisIncidents) ? state.crisisIncidents : []).filter(
-    (c: any) => String(c?.status || '').toLowerCase() !== 'closed'
-  ).length;
-
-  const appNameRaw = state.generalSettings?.appName || 'TOOL';
-  const appName = escapeHtml(appNameRaw);
-  const titleRaw = schedule?.title || 'التقرير الليلي للتذاكر المفتوحة';
-  const titleSafe = escapeHtml(titleRaw);
-  const dateLabel = new Date().toLocaleDateString('ar-EG');
-
-  const topOpenTickets = openTickets.slice(0, 40);
-  const openTicketsTextLines = topOpenTickets.map((t: any, idx: number) => {
-    const isLate = t.dueDate && new Date(t.dueDate).getTime() < Date.now();
-    return `${idx + 1}. [${t.id}] ${t.client || 'عميل'} | ${t.priority || 'Medium'} | ${t.status || 'Open'} | ${t.owner || 'غير محدد'}${isLate ? ' (متأخرة SLA)' : ''}`;
+// Helper: build text/html summary + multi-sheet styled ExcelJS workbook for scheduled & mobile reports
+const buildOpenTicketsReportContent = async (schedule?: any) => {
+  const built = await buildDailyTicketsReport(state, {
+    title: schedule?.title || 'التقرير اليومي للتذاكر',
   });
-
-  const textBody = [
-    `[${appNameRaw}] ${titleRaw}`,
-    `التاريخ: ${dateLabel}`,
-    `إجمالي التذاكر: ${total} | المفتوحة: ${openCount} | المحلولة: ${resolved.length}`,
-    `متأخرة عن SLA: ${breached} | نسبة الالتزام: ${slaRate}% | CSAT: ${avgCsat}`,
-    `تذاكر Jira المفتوحة: ${openJiraCount} | الأزمات النشطة: ${openCrisisCount}`,
-    '',
-    openCount > 0 ? 'تفاصيل التذاكر المفتوحة حالياً:' : 'لا توجد تذاكر داخلية مفتوحة حالياً.',
-    ...openTicketsTextLines,
-    openTickets.length > topOpenTickets.length
-      ? `... ويوجد ${openTickets.length - topOpenTickets.length} تذكرة أخرى داخل المنظومة.`
-      : '',
-  ]
-    .filter((l) => l !== undefined)
-    .join('\n');
-
-  const openTicketsRowsHtml = topOpenTickets
-    .map((t: any) => {
-      const isLate = t.dueDate && new Date(t.dueDate).getTime() < Date.now();
-      return `
-        <tr>
-          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:11px;color:#0f172a;">${escapeHtml(t.id)}</td>
-          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#0f172a;">${escapeHtml(t.client || 'عميل')}</td>
-          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;color:#475569;">${escapeHtml(t.priority || 'Medium')}</td>
-          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;color:#475569;">${escapeHtml(t.owner || '—')}</td>
-          <td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:bold;color:${isLate ? '#dc2626' : '#0284c7'};">${escapeHtml(t.status || 'Open')}${isLate ? ' (متأخرة)' : ''}</td>
-        </tr>`;
-    })
-    .join('');
-
-  const htmlBody = `
-    <div dir="rtl" style="font-family:Segoe UI,Tahoma,Arial,sans-serif;background:#f4f7fb;padding:20px;">
-      <div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #e2e8f0;padding:20px;">
-        <h2 style="margin:0 0 6px;color:#0f172a;font-size:18px;">${titleSafe}</h2>
-        <p style="margin:0 0 16px;color:#64748b;font-size:12px;">${appName} • ${escapeHtml(dateLabel)}</p>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:18px;">
-          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">إجمالي التذاكر</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0f172a;">${total}</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">التذاكر المفتوحة حالياً</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0284c7;">${openCount}</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">التذاكر المحلولة</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#059669;">${resolved.length}</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">الالتزام بـ SLA</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:${breached > 0 ? '#dc2626' : '#059669'};">${slaRate}% (${breached} متأخرة)</td></tr>
-          <tr><td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#475569;">تذاكر Jira المفتوحة / الأزمات النشطة</td><td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0f172a;">${openJiraCount} Jira • ${openCrisisCount} أزمة</td></tr>
-          <tr><td style="padding:8px;color:#475569;">متوسط رضا العملاء CSAT</td><td style="padding:8px;font-weight:bold;color:#0f172a;">${escapeHtml(avgCsat)}</td></tr>
-        </table>
-        ${
-          openCount > 0
-            ? `<h3 style="margin:0 0 8px;color:#0f172a;font-size:14px;">قائمة التذاكر المفتوحة حالياً (${topOpenTickets.length}${openTickets.length > topOpenTickets.length ? ` من ${openTickets.length}` : ''})</h3>
-               <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
-                 <thead>
-                   <tr style="background:#f8fafc;text-align:right;font-size:11px;color:#475569;">
-                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">الكود</th>
-                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">العميل</th>
-                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">الأولوية</th>
-                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">المسؤول</th>
-                     <th style="padding:8px;border-bottom:1px solid #e2e8f0;">الحالة</th>
-                   </tr>
-                 </thead>
-                 <tbody>${openTicketsRowsHtml}</tbody>
-               </table>`
-            : `<p style="padding:12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;color:#065f46;font-size:12px;font-weight:bold;">لا توجد تذاكر داخلية مفتوحة حالياً.</p>`
-        }
-      </div>
-    </div>
-  `;
-
-  return { subject: `[${appNameRaw}] ${titleRaw}`, textBody, htmlBody };
+  return {
+    subject: built.subject,
+    textBody: built.whatsappText,
+    htmlBody: built.htmlBody,
+    excelBuffer: built.excelBuffer,
+    excelMimeType: built.excelMimeType,
+    fileName: built.fileName,
+    documentCaption: built.documentCaption,
+    stats: built.stats,
+  };
 };
 
-// Helper: send a scheduled report across all configured channels (SMTP, Telegram, ntfy)
+// Helper: send a scheduled report across all configured channels (WhatsApp + Excel, SMTP + Excel, Telegram, ntfy)
 const buildAndSendScheduledReport = async (
   schedule: any
 ): Promise<{ ok: boolean; smtpNotConfigured?: boolean; message: string; sentChannels?: string[] }> => {
@@ -3770,11 +3726,11 @@ const buildAndSendScheduledReport = async (
     return {
       ok: false,
       smtpNotConfigured: true,
-      message: 'لا توجد قناة إرسال مفعّلة بعد. افتح "إعدادات الإرسال الليلي والموبايل" بالأسفل لإعداد واتساب أو ntfy أو Telegram أو البريد (SMTP).',
+      message: 'الواتساب غير مربوط بعد. اضغط «إظهار كود QR للربط» في الأعلى وامسحه من واتساب موبايلك أولاً.',
     };
   }
 
-  const { subject, textBody, htmlBody } = buildOpenTicketsReportContent(schedule);
+  const report = await buildOpenTicketsReportContent(schedule);
   const sentChannels: string[] = [];
   const errors: string[] = [];
 
@@ -3785,9 +3741,16 @@ const buildAndSendScheduledReport = async (
       await transporter.sendMail({
         from: smtp.from || smtp.user,
         to: recipients.join(', '),
-        subject,
-        text: textBody,
-        html: htmlBody,
+        subject: report.subject,
+        text: report.textBody,
+        html: report.htmlBody,
+        attachments: [
+          {
+            filename: report.fileName,
+            content: report.excelBuffer,
+            contentType: report.excelMimeType,
+          },
+        ],
       });
       sentChannels.push(`البريد (${recipients.length})`);
     } catch (err: any) {
@@ -3797,7 +3760,7 @@ const buildAndSendScheduledReport = async (
 
   if (tgReady) {
     try {
-      await sendTelegramReport(textBody);
+      await sendTelegramReport(report.textBody);
       sentChannels.push('Telegram');
     } catch (err: any) {
       errors.push(`Telegram: ${err?.message || 'فشل'}`);
@@ -3806,7 +3769,7 @@ const buildAndSendScheduledReport = async (
 
   if (ntfyReady) {
     try {
-      await sendNtfyReport(subject, textBody);
+      await sendNtfyReport(report.subject, report.textBody);
       sentChannels.push('ntfy');
     } catch (err: any) {
       errors.push(`ntfy: ${err?.message || 'فشل'}`);
@@ -3815,8 +3778,13 @@ const buildAndSendScheduledReport = async (
 
   if (waReady) {
     try {
-      const waResult = await sendWhatsAppReport(textBody);
-      sentChannels.push(`WhatsApp (${waResult.sentCount}/${waResult.totalReady})`);
+      const waResult = await sendWhatsAppReport(report.textBody, undefined, {
+        buffer: report.excelBuffer,
+        fileName: report.fileName,
+        mimetype: report.excelMimeType,
+        caption: report.documentCaption,
+      });
+      sentChannels.push(`WhatsApp + Excel (${waResult.sentCount}/${waResult.totalReady})`);
       if (waResult.errors.length > 0) {
         errors.push(`WhatsApp: ${waResult.errors.join(' • ')}`);
       }
@@ -3898,12 +3866,12 @@ app.post('/api/scheduled-reports/send', requireAuth, async (req, res) => {
   }
 });
 
-// API: Report Delivery Settings (WhatsApp + Telegram + ntfy + SMTP)
-app.get('/api/report-delivery-config', requireAuth, (_req, res) => {
+// API: Report Delivery Settings (Admin-only: WhatsApp + Telegram + ntfy + SMTP)
+app.get('/api/report-delivery-config', requireAdmin, (_req, res) => {
   res.json({ status: 'ok', config: buildPublicDeliveryStatus() });
 });
 
-app.post('/api/report-delivery-config', requireAuth, (req, res) => {
+app.post('/api/report-delivery-config', requireAdmin, (req, res) => {
   const body = req.body || {};
   const prev: ReportDeliveryConfig = state.reportDeliveryConfig || {};
   const next: ReportDeliveryConfig = { ...prev };
@@ -4012,16 +3980,11 @@ app.post('/api/report-delivery-config', requireAuth, (req, res) => {
   res.json({ status: 'ok', config: buildPublicDeliveryStatus() });
 });
 
-app.post('/api/report-delivery-config/test', requireAuth, async (req, res) => {
-  const authUser = (req as any).authUser as AuthSessionPayload;
-  if (authUser.role !== 'Admin') {
-    res.status(403).json({ status: 'error', error: 'اختبار قنوات الإرسال متاح للمدير (Admin) فقط.' });
-    return;
-  }
+app.post('/api/report-delivery-config/test', requireAdmin, async (req, res) => {
 
   try {
     const { channel, recipient } = req.body || {};
-    const { subject, textBody, htmlBody } = buildOpenTicketsReportContent({
+    const { subject, textBody, htmlBody } = await buildOpenTicketsReportContent({
       title: 'رسالة اختبار التقرير الليلي',
     });
 
@@ -4071,6 +4034,476 @@ app.post('/api/report-delivery-config/test', requireAuth, async (req, res) => {
     res.status(400).json({ status: 'error', error: 'قناة غير معروفة.' });
   } catch (err: any) {
     res.status(502).json({ status: 'error', error: err?.message || 'فشل إرسال رسالة الاختبار.' });
+  }
+});
+
+// 1-Click Mobile Setup: auto-generate a private ntfy topic, ensure nightly 9 PM schedule, and send a live test push
+app.post('/api/report-delivery-config/quick-ntfy', requireAdmin, async (req, res) => {
+  try {
+    const prev: ReportDeliveryConfig = state.reportDeliveryConfig || {};
+    const regenerate = Boolean(req.body?.regenerate);
+    const existingTopic = (prev.ntfyTopic || '').trim();
+    const topic =
+      !regenerate && existingTopic && /^[A-Za-z0-9_-]{4,64}$/.test(existingTopic)
+        ? existingTopic
+        : `aman-ops-${crypto.randomBytes(6).toString('hex')}`;
+
+    state.reportDeliveryConfig = {
+      ...prev,
+      ntfyServerUrl: 'https://ntfy.sh',
+      ntfyTopic: topic,
+    };
+
+    // Ensure the nightly 9:00 PM open-tickets schedule is active
+    const list = Array.isArray(state.scheduledReports) ? state.scheduledReports : [];
+    const hasNightly = list.some((s: any) => s?.id === 'nightly-open-tickets');
+    if (!hasNightly) {
+      const now = new Date();
+      const next = new Date(now);
+      next.setHours(21, 0, 0, 0);
+      if (next <= now) next.setDate(next.getDate() + 1);
+      state.scheduledReports = [
+        {
+          id: 'nightly-open-tickets',
+          title: 'التقرير الليلي للتذاكر المفتوحة والمتأخرة عن SLA',
+          frequency: 'daily',
+          time: '21:00',
+          recipients: [prev.smtpUser || 'mohamedrabas520@gmail.com'],
+          includeMttr: true,
+          includeCsat: true,
+          includeSla: true,
+          includeCategories: true,
+          status: 'active',
+          format: 'email_digest',
+          nextRun: next.toISOString(),
+          createdAt: now.toISOString(),
+        },
+        ...list,
+      ];
+      pushSystemStoreToSupabase('scheduled_reports', state.scheduledReports).catch(() => {});
+    }
+
+    saveDatabase();
+
+    let testSent = false;
+    let testError = '';
+    try {
+      const { subject, textBody } = await buildOpenTicketsReportContent({
+        title: 'تم تفعيل التقرير الليلي على موبايلك بنجاح!',
+      });
+      await sendNtfyReport(subject, textBody);
+      testSent = true;
+    } catch (err: any) {
+      testError = err?.message || 'تعذر إرسال الإشعار التجريبي الآن.';
+    }
+
+    res.json({
+      status: 'ok',
+      config: buildPublicDeliveryStatus(),
+      generatedTopic: topic,
+      subscribeUrl: `https://ntfy.sh/${encodeURIComponent(topic)}`,
+      testSent,
+      testError: testError || undefined,
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', error: err?.message || 'تعذر تفعيل الربط السريع للموبايل.' });
+  }
+});
+
+// =========================================================================
+// API: Direct WhatsApp Web QR Linking & Automatic Daily Report Scheduler
+// =========================================================================
+const buildNextDailyRunIso = (timeStr: string): string => {
+  const [hhRaw, mmRaw] = String(timeStr || '21:00').split(':');
+  const hh = Math.min(Math.max(Number(hhRaw) || 0, 0), 23);
+  const mm = Math.min(Math.max(Number(mmRaw) || 0, 0), 59);
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(hh, mm, 0, 0);
+  if (next.getTime() <= now.getTime() + 1000) {
+    next.setDate(next.getDate() + 1);
+  }
+  return next.toISOString();
+};
+
+const buildNextWeeklyRunIso = (dayOfWeek: number, timeStr: string): string => {
+  const targetDay = Math.min(Math.max(Math.round(Number(dayOfWeek) || 0), 0), 6);
+  const [hhRaw, mmRaw] = String(timeStr || '09:00').split(':');
+  const hh = Math.min(Math.max(Number(hhRaw) || 0, 0), 23);
+  const mm = Math.min(Math.max(Number(mmRaw) || 0, 0), 59);
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(hh, mm, 0, 0);
+  let diff = (targetDay - next.getDay() + 7) % 7;
+  if (diff === 0 && next.getTime() <= now.getTime() + 1000) {
+    diff = 7;
+  }
+  next.setDate(next.getDate() + diff);
+  return next.toISOString();
+};
+
+const buildNextMonthlyRunIso = (dayOfMonth: number, timeStr: string): string => {
+  const targetDate = Math.min(Math.max(Math.round(Number(dayOfMonth) || 1), 1), 28);
+  const [hhRaw, mmRaw] = String(timeStr || '10:00').split(':');
+  const hh = Math.min(Math.max(Number(hhRaw) || 0, 0), 23);
+  const mm = Math.min(Math.max(Number(mmRaw) || 0, 0), 59);
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(hh, mm, 0, 0);
+  next.setDate(targetDate);
+  if (next.getTime() <= now.getTime() + 1000) {
+    next.setMonth(next.getMonth() + 1);
+    next.setDate(targetDate);
+  }
+  return next.toISOString();
+};
+
+const getNightlyScheduleSummary = () => {
+  const list = Array.isArray(state.scheduledReports) ? state.scheduledReports : [];
+  const nightly = list.find((s: any) => s?.id === 'nightly-open-tickets') || null;
+  return {
+    enabled: Boolean(nightly && nightly.status === 'active'),
+    time: typeof nightly?.time === 'string' && /^\d{2}:\d{2}$/.test(nightly.time) ? nightly.time : '21:00',
+    lastRun: nightly?.lastRun || null,
+    nextRun: nightly?.nextRun || null,
+  };
+};
+
+const getWeeklyScheduleSummary = () => {
+  const list = Array.isArray(state.scheduledReports) ? state.scheduledReports : [];
+  const weekly =
+    list.find((s: any) => s?.id === 'sched-1') ||
+    list.find((s: any) => s?.frequency === 'weekly') ||
+    null;
+  const rawDay = Number(weekly?.dayOfWeek);
+  return {
+    enabled: Boolean(weekly && weekly.status === 'active'),
+    dayOfWeek: Number.isFinite(rawDay) && rawDay >= 0 && rawDay <= 6 ? Math.round(rawDay) : 0,
+    time: typeof weekly?.time === 'string' && /^\d{2}:\d{2}$/.test(weekly.time) ? weekly.time : '09:00',
+    lastRun: weekly?.lastRun || null,
+    nextRun: weekly?.nextRun || null,
+  };
+};
+
+const getMonthlyScheduleSummary = () => {
+  const list = Array.isArray(state.scheduledReports) ? state.scheduledReports : [];
+  const monthly =
+    list.find((s: any) => s?.id === 'sched-2') ||
+    list.find((s: any) => s?.frequency === 'monthly') ||
+    null;
+  const rawDate = Number(monthly?.dayOfMonth);
+  return {
+    enabled: Boolean(monthly && monthly.status === 'active'),
+    dayOfMonth: Number.isFinite(rawDate) && rawDate >= 1 && rawDate <= 28 ? Math.round(rawDate) : 1,
+    time: typeof monthly?.time === 'string' && /^\d{2}:\d{2}$/.test(monthly.time) ? monthly.time : '10:00',
+    lastRun: monthly?.lastRun || null,
+    nextRun: monthly?.nextRun || null,
+  };
+};
+
+app.get('/api/whatsapp-link/status', requireAdmin, (_req, res) => {
+  const waRecipients = getEffectiveWhatsAppRecipients().map((r) => ({
+    id: r.id,
+    label: r.label || '',
+    phone: r.phone,
+  }));
+  res.json({
+    status: 'ok',
+    bridge: whatsappBridge.getStatus(),
+    recipients: waRecipients,
+    nightlySchedule: getNightlyScheduleSummary(),
+    weeklySchedule: getWeeklyScheduleSummary(),
+    monthlySchedule: getMonthlyScheduleSummary(),
+    publicDelivery: buildPublicDeliveryStatus(),
+  });
+});
+
+app.post('/api/whatsapp-link/start', requireAdmin, async (_req, res) => {
+  try {
+    const bridge = await whatsappBridge.startPairing();
+    res.json({
+      status: 'ok',
+      bridge,
+      publicDelivery: buildPublicDeliveryStatus(),
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', error: err?.message || 'تعذر تشغيل ربط الواتساب.' });
+  }
+});
+
+app.post('/api/whatsapp-link/logout', requireAdmin, async (_req, res) => {
+  try {
+    const bridge = await whatsappBridge.disconnectAndLogout();
+    res.json({
+      status: 'ok',
+      bridge,
+      publicDelivery: buildPublicDeliveryStatus(),
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', error: err?.message || 'تعذر فصل ربط الواتساب.' });
+  }
+});
+
+app.post('/api/whatsapp-link/schedule', requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const enabled = body.enabled !== false;
+  const rawTime = String(body.time || '21:00').trim();
+  if (!/^\d{2}:\d{2}$/.test(rawTime)) {
+    res.status(400).json({ status: 'error', error: 'صيغة وقت التقرير اليومي غير صالحة.' });
+    return;
+  }
+
+  const weeklyInput = body.weekly && typeof body.weekly === 'object' ? body.weekly : null;
+  const monthlyInput = body.monthly && typeof body.monthly === 'object' ? body.monthly : null;
+
+  if (weeklyInput) {
+    const wTime = String(weeklyInput.time || '09:00').trim();
+    if (!/^\d{2}:\d{2}$/.test(wTime)) {
+      res.status(400).json({ status: 'error', error: 'صيغة وقت التقرير الأسبوعي غير صالحة.' });
+      return;
+    }
+    const wDay = Number(weeklyInput.dayOfWeek);
+    if (!Number.isFinite(wDay) || wDay < 0 || wDay > 6) {
+      res.status(400).json({ status: 'error', error: 'اختر يوماً صحيحاً للتقرير الأسبوعي.' });
+      return;
+    }
+  }
+
+  if (monthlyInput) {
+    const mTime = String(monthlyInput.time || '10:00').trim();
+    if (!/^\d{2}:\d{2}$/.test(mTime)) {
+      res.status(400).json({ status: 'error', error: 'صيغة وقت التقرير الشهري غير صالحة.' });
+      return;
+    }
+    const mDate = Number(monthlyInput.dayOfMonth);
+    if (!Number.isFinite(mDate) || mDate < 1 || mDate > 28) {
+      res.status(400).json({ status: 'error', error: 'اختر يوماً بين 1 و 28 للتقرير الشهري.' });
+      return;
+    }
+  }
+
+  const prev: ReportDeliveryConfig = state.reportDeliveryConfig || {};
+  const existingList = getEffectiveWhatsAppRecipients();
+  const existingById = new Map<string, WhatsAppRecipient>();
+  for (const ex of existingList) existingById.set(ex.id, ex);
+
+  const sanitizedRecipients: WhatsAppRecipient[] = [];
+  if (Array.isArray(body.recipients)) {
+    for (let i = 0; i < Math.min(body.recipients.length, 20); i++) {
+      const raw = body.recipients[i] || {};
+      const phone = normalizeWhatsAppPhone(raw.phone);
+      if (!phone) {
+        if (String(raw.phone || '').trim()) {
+          res.status(400).json({
+            status: 'error',
+            error: `رقم موبايل غير صالح (${raw.phone}). أدخل الرقم مع كود الدولة (مثال: 201012345678 أو 01012345678).`,
+          });
+          return;
+        }
+        continue;
+      }
+      const id =
+        typeof raw.id === 'string' && raw.id.trim()
+          ? raw.id.trim().slice(0, 64)
+          : `wa-${Date.now()}-${i}`;
+      const label = typeof raw.label === 'string' ? raw.label.trim().slice(0, 60) : '';
+      const matched = existingById.get(id);
+      if (!sanitizedRecipients.some((item) => item.phone === phone)) {
+        sanitizedRecipients.push({
+          id,
+          label,
+          phone,
+          apiKey: matched?.apiKey || '',
+        });
+      }
+    }
+  }
+
+  state.reportDeliveryConfig = {
+    ...prev,
+    whatsappRecipients: sanitizedRecipients,
+    whatsappPhone: sanitizedRecipients[0]?.phone || '',
+    whatsappApiKey: sanitizedRecipients[0]?.apiKey || '',
+  };
+
+  const currentSchedules = Array.isArray(state.scheduledReports) ? state.scheduledReports : [];
+  const defaultEmail = prev.smtpUser || 'mohamedrabas520@gmail.com';
+
+  // 1) Upsert Daily schedule (nightly-open-tickets)
+  const existingNightly = currentSchedules.find((s: any) => s?.id === 'nightly-open-tickets');
+  const updatedNightly = {
+    id: 'nightly-open-tickets',
+    title: 'التقرير اليومي التلقائي للتذاكر المفتوحة والمتأخرة عن SLA',
+    frequency: 'daily',
+    time: rawTime,
+    recipients:
+      Array.isArray(existingNightly?.recipients) && existingNightly.recipients.length > 0
+        ? existingNightly.recipients
+        : [defaultEmail],
+    includeMttr: true,
+    includeCsat: true,
+    includeSla: true,
+    includeCategories: true,
+    status: enabled ? 'active' : 'paused',
+    format: 'email_digest',
+    lastRun: existingNightly?.lastRun,
+    nextRun: buildNextDailyRunIso(rawTime),
+    createdAt: existingNightly?.createdAt || new Date().toISOString(),
+  };
+
+  // 2) Upsert Weekly schedule (sched-1) if provided
+  const existingWeekly =
+    currentSchedules.find((s: any) => s?.id === 'sched-1') ||
+    currentSchedules.find((s: any) => s?.frequency === 'weekly');
+  const updatedWeekly = weeklyInput
+    ? {
+        id: existingWeekly?.id || 'sched-1',
+        title: existingWeekly?.title || 'التقرير الأسبوعي للأداء التنفيذي و SLA',
+        frequency: 'weekly',
+        dayOfWeek: Math.round(Number(weeklyInput.dayOfWeek)),
+        time: String(weeklyInput.time || '09:00').trim(),
+        recipients:
+          Array.isArray(existingWeekly?.recipients) && existingWeekly.recipients.length > 0
+            ? existingWeekly.recipients
+            : [defaultEmail],
+        includeMttr: true,
+        includeCsat: true,
+        includeSla: true,
+        includeCategories: true,
+        status: weeklyInput.enabled !== false ? 'active' : 'paused',
+        format: existingWeekly?.format || 'email_digest',
+        lastRun: existingWeekly?.lastRun,
+        nextRun: buildNextWeeklyRunIso(
+          Math.round(Number(weeklyInput.dayOfWeek)),
+          String(weeklyInput.time || '09:00').trim()
+        ),
+        createdAt: existingWeekly?.createdAt || new Date().toISOString(),
+      }
+    : existingWeekly;
+
+  // 3) Upsert Monthly schedule (sched-2) if provided
+  const existingMonthly =
+    currentSchedules.find((s: any) => s?.id === 'sched-2') ||
+    currentSchedules.find((s: any) => s?.frequency === 'monthly');
+  const updatedMonthly = monthlyInput
+    ? {
+        id: existingMonthly?.id || 'sched-2',
+        title: existingMonthly?.title || 'التقرير الشهري الشامل لرضا العملاء ومتوسط وقت الحل MTTR',
+        frequency: 'monthly',
+        dayOfMonth: Math.round(Number(monthlyInput.dayOfMonth)),
+        time: String(monthlyInput.time || '10:00').trim(),
+        recipients:
+          Array.isArray(existingMonthly?.recipients) && existingMonthly.recipients.length > 0
+            ? existingMonthly.recipients
+            : [defaultEmail],
+        includeMttr: true,
+        includeCsat: true,
+        includeSla: true,
+        includeCategories: true,
+        status: monthlyInput.enabled !== false ? 'active' : 'paused',
+        format: existingMonthly?.format || 'pdf_summary',
+        lastRun: existingMonthly?.lastRun,
+        nextRun: buildNextMonthlyRunIso(
+          Math.round(Number(monthlyInput.dayOfMonth)),
+          String(monthlyInput.time || '10:00').trim()
+        ),
+        createdAt: existingMonthly?.createdAt || new Date().toISOString(),
+      }
+    : existingMonthly;
+
+  const replacedIds = new Set<string>(['nightly-open-tickets']);
+  if (updatedWeekly?.id) replacedIds.add(updatedWeekly.id);
+  if (updatedMonthly?.id) replacedIds.add(updatedMonthly.id);
+
+  state.scheduledReports = [
+    updatedNightly,
+    ...(updatedWeekly ? [updatedWeekly] : []),
+    ...(updatedMonthly ? [updatedMonthly] : []),
+    ...currentSchedules.filter((s: any) => s?.id && !replacedIds.has(s.id)),
+  ];
+
+  saveDatabase();
+  pushSystemStoreToSupabase('scheduled_reports', state.scheduledReports).catch(() => {});
+
+  const activeParts: string[] = [];
+  if (enabled) activeParts.push(`يومي (${rawTime})`);
+  if (updatedWeekly && updatedWeekly.status === 'active') {
+    activeParts.push(`أسبوعي (${updatedWeekly.time})`);
+  }
+  if (updatedMonthly && updatedMonthly.status === 'active') {
+    activeParts.push(`شهري (يوم ${updatedMonthly.dayOfMonth} - ${updatedMonthly.time})`);
+  }
+
+  res.json({
+    status: 'ok',
+    recipients: sanitizedRecipients.map((r) => ({ id: r.id, label: r.label || '', phone: r.phone })),
+    nightlySchedule: getNightlyScheduleSummary(),
+    weeklySchedule: getWeeklyScheduleSummary(),
+    monthlySchedule: getMonthlyScheduleSummary(),
+    scheduledReports: state.scheduledReports,
+    publicDelivery: buildPublicDeliveryStatus(),
+    message:
+      activeParts.length > 0
+        ? `تم الحفظ بنجاح! المواعيد المفعّلة: ${activeParts.join(' • ')}.`
+        : 'تم حفظ الأرقام وإيقاف الجداول التلقائية مؤقتاً.',
+  });
+});
+
+app.get('/api/whatsapp-link/export-excel', requireAdmin, async (_req, res) => {
+  try {
+    const report = await buildDailyTicketsReport(state, {
+      title: 'التقرير اليومي للتذاكر',
+    });
+    res.setHeader('Content-Type', report.excelMimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${report.fileName}"`
+    );
+    res.send(report.excelBuffer);
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      error: err?.message || 'تعذر تجهيز ملف Excel للتقرير.',
+    });
+  }
+});
+
+app.post('/api/whatsapp-link/send-now', requireAdmin, async (_req, res) => {
+  try {
+    if (!whatsappBridge.isConnected()) {
+      res.status(400).json({
+        status: 'error',
+        error: 'الواتساب غير مربوط بعد. اضغط «إظهار كود QR للربط» وامسحه من موبايلك أولاً.',
+      });
+      return;
+    }
+    const report = await buildDailyTicketsReport(state, {
+      title: 'التقرير اليومي للتذاكر',
+    });
+    const recipients = getEffectiveWhatsAppRecipients().map((r) => ({
+      label: r.label || '',
+      phone: r.phone,
+    }));
+    const result = await whatsappBridge.sendToMany(recipients, report.whatsappText, {
+      buffer: report.excelBuffer,
+      fileName: report.fileName,
+      mimetype: report.excelMimeType,
+      caption: report.documentCaption,
+    });
+    const partialNote = result.errors.length > 0 ? ` (تنبيه: ${result.errors.join(' • ')})` : '';
+    res.json({
+      status: 'ok',
+      sentCount: result.sentCount,
+      total: result.total,
+      fileName: report.fileName,
+      stats: report.stats,
+      message: `تم إرسال التقرير المنظم + شيت Excel على الواتساب بنجاح (${result.sentCount}/${result.total})${partialNote}!`,
+    });
+  } catch (err: any) {
+    res.status(502).json({
+      status: 'error',
+      error: err?.message || 'فشل إرسال التقرير على الواتساب.',
+    });
   }
 });
 
@@ -5463,6 +5896,8 @@ export const removeStyle = (id) => {
     syncWithSupabase(true).catch((err) => {
       console.warn('[Startup] Supabase initial sync warning:', err);
     });
+    // Silently reconnect previously linked WhatsApp QR session if creds exist
+    whatsappBridge.restoreSessionOnBoot();
   });
 }
 
