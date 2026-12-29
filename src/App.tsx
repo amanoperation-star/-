@@ -80,7 +80,7 @@ import {
   resetSupabaseReachability,
 } from './utils/supabaseClient';
 import { hasPermission } from './utils/permissions';
-import { LoginScreen } from './components/LoginScreen';
+import { LoginScreen, PublicAdminContact } from './components/LoginScreen';
 import { BadgeStyleProvider } from './components/Badges';
 import { collisionManager } from './utils/collisionDetector';
 import { useLanguage } from './context/LanguageContext';
@@ -136,7 +136,24 @@ export default function App() {
   useEffect(() => {
     installAuthFetchInterceptor();
   }, []);
-  // Core states
+  const [adminContacts, setAdminContacts] = useState<PublicAdminContact[]>([]);
+  const [publicCreatedTickets, setPublicCreatedTickets] = useState<Issue[]>([]);
+
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    try {
+      // Clear any legacy localStorage to ensure any fresh link opens on login screen
+      localStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED');
+      const sessionAuth = sessionStorage.getItem(STORAGE_KEY + '_IS_AUTHENTICATED');
+      if (sessionAuth === 'true' && Boolean(getSessionToken())) return true;
+      if (sessionAuth === 'true') {
+        sessionStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED');
+      }
+    } catch {}
+    // Default to false: Any team member opening the link must log in with username and password!
+    return false;
+  });
+
+  // Core states (issues are only hydrated from localStorage when a valid session token exists)
   const [issues, setIssues] = useState<Issue[]>(() => {
     try {
       const legacyKeys = [
@@ -147,6 +164,10 @@ export default function App() {
       legacyKeys.forEach((k) => {
         try { localStorage.removeItem(k); } catch {}
       });
+
+      const hasValidSession =
+        sessionStorage.getItem(STORAGE_KEY + '_IS_AUTHENTICATED') === 'true' && Boolean(getSessionToken());
+      if (!hasValidSession) return [];
 
       let deletedSet = new Set<string>();
       try {
@@ -173,24 +194,17 @@ export default function App() {
 
   const [users, setUsers] = useState<AppUser[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY + '_USERS');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      const hasValidSession =
+        sessionStorage.getItem(STORAGE_KEY + '_IS_AUTHENTICATED') === 'true' && Boolean(getSessionToken());
+      if (hasValidSession) {
+        const saved = localStorage.getItem(STORAGE_KEY + '_USERS');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
       }
     } catch {}
     return INITIAL_USERS;
-  });
-
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    try {
-      // Clear any legacy localStorage to ensure any fresh link opens on login screen
-      localStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED');
-      const sessionAuth = sessionStorage.getItem(STORAGE_KEY + '_IS_AUTHENTICATED');
-      if (sessionAuth === 'true') return true;
-    } catch {}
-    // Default to false: Any team member opening the link must log in with username and password!
-    return false;
   });
 
   const [currentUser, setCurrentUser] = useState<AppUser>(() => {
@@ -2091,18 +2105,20 @@ export default function App() {
     }
   };
 
-  // Save ALL core states to LocalStorage synchronously on every change
+  // Save ALL core states to LocalStorage synchronously on every change (only when authenticated)
   useEffect(() => {
+    if (!isAuthenticated) return;
     try {
       localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(issues));
     } catch (e) {
       console.warn('LocalStorage Quota Warning (Issues)', e);
     }
-  }, [issues]);
+  }, [issues, isAuthenticated]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(users)); } catch {}
-  }, [users]);
+  }, [users, isAuthenticated]);
 
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY + '_CATEGORIES', JSON.stringify(categories)); } catch {}
@@ -2247,8 +2263,9 @@ export default function App() {
     };
   }, []);
 
-  // Initialize Supabase channel once health is verified; only re-pull when credentials change after mount
+  // Initialize Supabase channel only after authentication & health check
   useEffect(() => {
+    if (!isAuthenticated) return;
     const isInitialMount = !hasMountedSupabaseConfigRef.current;
     hasMountedSupabaseConfigRef.current = true;
 
@@ -2271,7 +2288,7 @@ export default function App() {
       }
     }, isInitialMount ? 600 : 250);
     return () => clearTimeout(timer);
-  }, [supabaseConfig.url, supabaseConfig.key, getCachedServerHealth]);
+  }, [isAuthenticated, supabaseConfig.url, supabaseConfig.key, getCachedServerHealth]);
 
   const mapSingleRowToUser = (row: any): AppUser => {
     return {
@@ -2704,286 +2721,322 @@ export default function App() {
     };
   };
 
-  // Instant Central Cloud & Local Server Hydration immediately on page load
-  useEffect(() => {
-    let isMounted = true;
-    const hydrateCloudData = async () => {
-      try {
-        // Always let the user's own browser test Supabase directly (even if the server sandbox cannot reach Supabase)
-        const shouldSkipSupabase = !isSupabaseUrlReachable(supabaseConfigRef.current?.url);
+  // Authenticated workspace hydration (runs after verifying session token, never pre-login)
+  const hydrateAuthenticatedWorkspace = useCallback(async () => {
+    if (!isAuthenticatedRef.current || !getSessionToken()) return;
+    try {
+      const shouldSkipSupabase = !isSupabaseUrlReachable(supabaseConfigRef.current?.url);
 
-        if (shouldSkipSupabase) {
-          if (!hasAppliedInitialServerStateRef.current) {
-            const srvRes = await authFetch('/api/state').catch(() => null);
-            if (srvRes && srvRes.ok && isMounted) {
-              const srvData = await srvRes.json().catch(() => null);
-              if (srvData) {
-                applyAuthoritativeServerState(srvData.state || srvData);
-              }
-            }
-          }
-          return;
-        }
-
-        const client = supabase;
-
-        // Fetch direct Supabase tables in parallel
-        const [sbIssuesRes, sbUsersRes, sbCabRes, sbCrisisRes, sbJiraRes, sbManagedRes, sbPresRes, sbStoreRes] = await Promise.all([
-          Promise.resolve(client.from('issues').select('*').order('created_at', { ascending: false })).catch(() => null),
-          Promise.resolve(client.from('app_users').select('*')).catch(() => null),
-          Promise.resolve(client.from('cab_activities').select('*')).catch(() => null),
-          Promise.resolve(client.from('crisis_incidents').select('*')).catch(() => null),
-          Promise.resolve(client.from('epayment_jira_tickets').select('*')).catch(() => null),
-          Promise.resolve(client.from('managed_issues').select('*')).catch(() => null),
-          Promise.resolve(client.from('saved_presentations').select('*')).catch(() => null),
-          Promise.resolve(client.from('system_cloud_store').select('*')).catch(() => null),
-        ]);
-
-        if (!isMounted) return;
-
-        // 0. Extract deleted tombstones from system_cloud_store if present
-        if (sbStoreRes && !sbStoreRes.error && Array.isArray(sbStoreRes.data)) {
-          const tombstonesRow = sbStoreRes.data.find((r: any) => r.key === 'deleted_issue_ids');
-          if (tombstonesRow && Array.isArray(tombstonesRow.data)) {
-            tombstonesRow.data.forEach((id: string) => deletedIssueIdsRef.current.add(id));
-            try {
-              localStorage.setItem(
-                STORAGE_KEY + '_DELETED_ISSUE_IDS',
-                JSON.stringify(Array.from(deletedIssueIdsRef.current))
-              );
-            } catch {}
-          }
-          const userTombstonesRow = sbStoreRes.data.find((r: any) => r.key === 'deleted_user_ids');
-          if (userTombstonesRow && Array.isArray(userTombstonesRow.data)) {
-            userTombstonesRow.data.forEach((id: string) => deletedUserIdsRef.current.add(id));
-            try {
-              localStorage.setItem(
-                STORAGE_KEY + '_DELETED_USER_IDS',
-                JSON.stringify(Array.from(deletedUserIdsRef.current))
-              );
-            } catch {}
-          }
-        }
-
-        // 1. Issues: fetch records and map explicitly
-        if (sbIssuesRes) {
-          if (sbIssuesRes.error) {
-            if (!handleSupabaseFailure(sbIssuesRes.error)) {
-              console.warn('Supabase Fetch Notice:', sbIssuesRes.error.message || sbIssuesRes.error);
-            }
-          } else if (Array.isArray(sbIssuesRes.data)) {
-            const validRows = sbIssuesRes.data.filter((row: any) => !deletedIssueIdsRef.current.has(row.id));
-            if (validRows.length > 0) {
-              const mappedIssues: Issue[] = validRows.map(mapSingleRowToIssue);
-              issuesRef.current = mappedIssues;
-              setIssues(mappedIssues);
-              try {
-                localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(mappedIssues));
-              } catch {}
-            }
-          }
-        }
-
-        // 2. Users: merge live Supabase users while respecting deletedUserIds
-        let loadedUsersFromSupabase = false;
-        if (sbUsersRes && !sbUsersRes.error && Array.isArray(sbUsersRes.data) && sbUsersRes.data.length > 0) {
-          const mappedUsers: AppUser[] = sbUsersRes.data
-            .filter((row: any) => row?.id && !deletedUserIdsRef.current.has(row.id))
-            .map((row: any) => ({
-              id: row.id,
-              name: row.name,
-              username: row.username,
-              email: row.email,
-              role: row.role,
-              department: row.department,
-              avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
-              permissions: Array.isArray(row.permissions) ? row.permissions : [],
-              password: row.password || getDefaultPasswordForRole(row.role),
-            }));
-          if (mappedUsers.length > 0) {
-            const mergedMap = new Map<string, AppUser>();
-            for (const u of usersRef.current) {
-              if (u?.id && !deletedUserIdsRef.current.has(u.id)) mergedMap.set(u.id, u);
-            }
-            for (const u of mappedUsers) {
-              mergedMap.set(u.id, u);
-            }
-            const nextUsers = Array.from(mergedMap.values());
-            usersRef.current = nextUsers;
-            setUsers(nextUsers);
-            try {
-              localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers));
-            } catch {}
-            loadedUsersFromSupabase = true;
-          }
-        }
-
-        // Always fall back to local server state when Supabase didn't return users or failed
-        if (!loadedUsersFromSupabase && !hasAppliedInitialServerStateRef.current) {
+      if (shouldSkipSupabase) {
+        if (!hasAppliedInitialServerStateRef.current) {
           const srvRes = await authFetch('/api/state').catch(() => null);
-          if (srvRes && srvRes.ok && isMounted) {
+          if (srvRes?.status === 401) {
+            clearSessionToken();
+            isAuthenticatedRef.current = false;
+            setIsAuthenticated(false);
+            try { sessionStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED'); } catch {}
+            return;
+          }
+          if (srvRes && srvRes.ok && isAuthenticatedRef.current) {
             const srvData = await srvRes.json().catch(() => null);
             if (srvData) {
               applyAuthoritativeServerState(srvData.state || srvData);
             }
           }
         }
+        return;
+      }
 
-        // 3. CAB Activities: prefer live Supabase if available
-        if (sbCabRes && Array.isArray(sbCabRes.data) && sbCabRes.data.length > 0) {
-          const mappedCab: CabBusinessActivity[] = sbCabRes.data.map((row: any) => ({
-            id: row.id,
-            activityName: row.activity_name || row.activityName || 'نشاط صيانة',
-            scope: row.scope,
-            impactedServices: row.impacted_services || row.impactedServices,
-            serviceImpact: row.service_impact || row.serviceImpact,
-            stopServiceTargetSystem: row.stop_service_target_system || row.stopServiceTargetSystem,
-            stoppedSystemName: row.stopped_system_name || row.stoppedSystemName,
-            downtimeRequired: row.downtime_required || row.downtimeRequired || 'No',
-            date: row.date,
-            startTime: row.start_time || row.startTime,
-            endTime: row.end_time || row.endTime,
-            maintenanceWindow: row.maintenance_window || row.maintenanceWindow,
-            requestor: row.requestor,
-            tpm: row.tpm,
-            changeManagement: row.change_management || row.changeManagement,
-            status: row.status || 'Pending Approval',
-            riskLevel: row.risk_level || row.riskLevel || 'Low',
-            rollbackPlan: row.rollback_plan || row.rollbackPlan,
-            rollbackReason: row.rollback_reason || row.rollbackReason,
-            comments: row.comments || [],
-            auditTrail: row.audit_trail || row.auditTrail || [],
-            createdAt: row.created_at || row.createdAt || new Date().toISOString(),
-          }));
-          cabActivitiesRef.current = mappedCab;
-          setCabActivities(mappedCab);
+      const client = supabase;
+
+      // Fetch direct Supabase tables in parallel
+      const [sbIssuesRes, sbUsersRes, sbCabRes, sbCrisisRes, sbJiraRes, sbManagedRes, sbPresRes, sbStoreRes] = await Promise.all([
+        Promise.resolve(client.from('issues').select('*').order('created_at', { ascending: false })).catch(() => null),
+        Promise.resolve(client.from('app_users').select('*')).catch(() => null),
+        Promise.resolve(client.from('cab_activities').select('*')).catch(() => null),
+        Promise.resolve(client.from('crisis_incidents').select('*')).catch(() => null),
+        Promise.resolve(client.from('epayment_jira_tickets').select('*')).catch(() => null),
+        Promise.resolve(client.from('managed_issues').select('*')).catch(() => null),
+        Promise.resolve(client.from('saved_presentations').select('*')).catch(() => null),
+        Promise.resolve(client.from('system_cloud_store').select('*')).catch(() => null),
+      ]);
+
+      if (!isAuthenticatedRef.current) return;
+
+      // 0. Extract deleted tombstones from system_cloud_store if present
+      if (sbStoreRes && !sbStoreRes.error && Array.isArray(sbStoreRes.data)) {
+        const tombstonesRow = sbStoreRes.data.find((r: any) => r.key === 'deleted_issue_ids');
+        if (tombstonesRow && Array.isArray(tombstonesRow.data)) {
+          tombstonesRow.data.forEach((id: string) => deletedIssueIdsRef.current.add(id));
           try {
-            localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(mappedCab));
+            localStorage.setItem(
+              STORAGE_KEY + '_DELETED_ISSUE_IDS',
+              JSON.stringify(Array.from(deletedIssueIdsRef.current))
+            );
           } catch {}
         }
-
-        // 3.5 Crisis Management Incidents: prefer live Supabase if available
-        if (sbCrisisRes && Array.isArray(sbCrisisRes.data) && sbCrisisRes.data.length > 0) {
-          const mappedCrisis: CrisisIncident[] = sbCrisisRes.data.map(mapSingleRowToCrisis);
-          crisisIncidentsRef.current = mappedCrisis;
-          setCrisisIncidents(mappedCrisis);
+        const userTombstonesRow = sbStoreRes.data.find((r: any) => r.key === 'deleted_user_ids');
+        if (userTombstonesRow && Array.isArray(userTombstonesRow.data)) {
+          userTombstonesRow.data.forEach((id: string) => deletedUserIdsRef.current.add(id));
           try {
-            localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(mappedCrisis));
+            localStorage.setItem(
+              STORAGE_KEY + '_DELETED_USER_IDS',
+              JSON.stringify(Array.from(deletedUserIdsRef.current))
+            );
           } catch {}
         }
+      }
 
-        // 3.6 Dedicated Supabase tables (fallback to system_cloud_store if not created yet)
-        let loadedJiraFromTable = false;
-        if (sbJiraRes && !sbJiraRes.error && Array.isArray(sbJiraRes.data) && sbJiraRes.data.length > 0) {
-          const mappedJira = sbJiraRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
-          epaymentJiraTicketsRef.current = mappedJira;
-          setEpaymentJiraTickets(mappedJira);
-          try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(mappedJira)); } catch {}
-          loadedJiraFromTable = true;
-        }
-        let loadedManagedFromTable = false;
-        if (sbManagedRes && !sbManagedRes.error && Array.isArray(sbManagedRes.data) && sbManagedRes.data.length > 0) {
-          const mappedManaged = sbManagedRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
-          managedIssuesRef.current = mappedManaged;
-          setManagedIssues(mappedManaged);
-          try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(mappedManaged)); } catch {}
-          loadedManagedFromTable = true;
-        }
-        let loadedPresFromTable = false;
-        if (sbPresRes && !sbPresRes.error && Array.isArray(sbPresRes.data) && sbPresRes.data.length > 0) {
-          const mappedPres = sbPresRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
-          savedPresentationsRef.current = mappedPres;
-          setSavedPresentations(mappedPres);
-          try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(mappedPres)); } catch {}
-          loadedPresFromTable = true;
-        }
-
-        // 4. system_cloud_store integration for settings, categories, tags, canned responses, etc.
-        if (sbStoreRes && !sbStoreRes.error && Array.isArray(sbStoreRes.data)) {
-          for (const row of sbStoreRes.data) {
-            if (row.key === 'categories' && Array.isArray(row.data)) {
-              setCategories(row.data);
-              try { localStorage.setItem(STORAGE_KEY + '_CATEGORIES', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'tags' && Array.isArray(row.data)) {
-              setTags(row.data);
-              try { localStorage.setItem(STORAGE_KEY + '_TAGS', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'canned_responses' && Array.isArray(row.data)) {
-              setCannedResponses(row.data);
-              try { localStorage.setItem(STORAGE_KEY + '_CANNED', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'general_settings' && row.data && typeof row.data === 'object') {
-              const normalized = normalizeLegacyBranding(row.data as GeneralSettings);
-              setGeneralSettings(normalized);
-              try { localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(normalized)); } catch {}
-            } else if (row.key === 'sound_settings' && row.data && typeof row.data === 'object') {
-              setSoundSettings(row.data);
-              try { localStorage.setItem(STORAGE_KEY + '_SOUND', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'audit_logs' && Array.isArray(row.data)) {
-              setAuditLogs(row.data);
-              try { localStorage.setItem(STORAGE_KEY + '_AUDIT', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'external_vendors' && Array.isArray(row.data)) {
-              setExternalVendors(row.data);
-              try { localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'sla_settings' && row.data && typeof row.data === 'object') {
-              setSlaSettings(row.data);
-              try { localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(row.data)); } catch {}
-            } else if (!loadedJiraFromTable && row.key === 'epayment_jira_tickets' && Array.isArray(row.data)) {
-              epaymentJiraTicketsRef.current = row.data;
-              setEpaymentJiraTickets(row.data);
-              try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(row.data)); } catch {}
-            } else if (row.key === 'google_meet_rooms' && Array.isArray(row.data)) {
-              meetRoomsRef.current = row.data;
-              setMeetRooms(row.data);
-              try { localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(row.data)); } catch {}
-            } else if (!loadedManagedFromTable && row.key === 'managed_issues' && Array.isArray(row.data)) {
-              managedIssuesRef.current = row.data;
-              setManagedIssues(row.data);
-              try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(row.data)); } catch {}
-            } else if (!loadedPresFromTable && row.key === 'saved_presentations' && Array.isArray(row.data)) {
-              savedPresentationsRef.current = row.data;
-              setSavedPresentations(row.data);
-              try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(row.data)); } catch {}
-            }
+      // 1. Issues: fetch records and map explicitly
+      if (sbIssuesRes) {
+        if (sbIssuesRes.error) {
+          if (!handleSupabaseFailure(sbIssuesRes.error)) {
+            console.warn('Supabase Fetch Notice:', sbIssuesRes.error.message || sbIssuesRes.error);
+          }
+        } else if (Array.isArray(sbIssuesRes.data)) {
+          const validRows = sbIssuesRes.data.filter((row: any) => !deletedIssueIdsRef.current.has(row.id));
+          if (validRows.length > 0) {
+            const mappedIssues: Issue[] = validRows.map(mapSingleRowToIssue);
+            issuesRef.current = mappedIssues;
+            setIssues(mappedIssues);
+            try {
+              localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(mappedIssues));
+            } catch {}
           }
         }
+      }
 
-        const anySupabaseOk = Boolean(
-          (sbIssuesRes && !sbIssuesRes.error) ||
-          (sbUsersRes && !sbUsersRes.error) ||
-          (sbCabRes && !sbCabRes.error) ||
-          (sbCrisisRes && !sbCrisisRes.error) ||
-          (sbJiraRes && !sbJiraRes.error) ||
-          (sbManagedRes && !sbManagedRes.error) ||
-          (sbPresRes && !sbPresRes.error) ||
-          (sbStoreRes && !sbStoreRes.error)
-        );
-        if (anySupabaseOk && isMounted) {
-          setSupabaseConfig((prev) => ({
-            ...prev,
-            connected: true,
-            lastSync: new Date().toLocaleTimeString('ar-EG'),
+      // 2. Users: merge live Supabase users while respecting deletedUserIds
+      let loadedUsersFromSupabase = false;
+      if (sbUsersRes && !sbUsersRes.error && Array.isArray(sbUsersRes.data) && sbUsersRes.data.length > 0) {
+        const mappedUsers: AppUser[] = sbUsersRes.data
+          .filter((row: any) => row?.id && !deletedUserIdsRef.current.has(row.id))
+          .map((row: any) => ({
+            id: row.id,
+            name: row.name,
+            username: row.username,
+            email: row.email,
+            role: row.role,
+            department: row.department,
+            avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
+            permissions: Array.isArray(row.permissions) ? row.permissions : [],
+            password: row.password || getDefaultPasswordForRole(row.role),
           }));
-          recordCloudSyncEvent({
-            target: 'Supabase',
-            action: 'تحميل تلقائي عند الفتح',
-            status: 'ok',
-            message: 'تم استرجاع البيانات من السحابة بنجاح',
-          });
+        if (mappedUsers.length > 0) {
+          const mergedMap = new Map<string, AppUser>();
+          for (const u of usersRef.current) {
+            if (u?.id && !deletedUserIdsRef.current.has(u.id)) mergedMap.set(u.id, u);
+          }
+          for (const u of mappedUsers) {
+            mergedMap.set(u.id, u);
+          }
+          const nextUsers = Array.from(mergedMap.values());
+          usersRef.current = nextUsers;
+          setUsers(nextUsers);
+          try {
+            localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(nextUsers));
+          } catch {}
+          loadedUsersFromSupabase = true;
         }
-      } catch (err) {
-        console.warn('[Cloud] Immediate state fetch error:', err);
-      } finally {
+      }
+
+      // Always fall back to local server state when Supabase didn't return users or failed
+      if (!loadedUsersFromSupabase && !hasAppliedInitialServerStateRef.current) {
+        const srvRes = await authFetch('/api/state').catch(() => null);
+        if (srvRes?.status === 401) {
+          clearSessionToken();
+          isAuthenticatedRef.current = false;
+          setIsAuthenticated(false);
+          try { sessionStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED'); } catch {}
+          return;
+        }
+        if (srvRes && srvRes.ok && isAuthenticatedRef.current) {
+          const srvData = await srvRes.json().catch(() => null);
+          if (srvData) {
+            applyAuthoritativeServerState(srvData.state || srvData);
+          }
+        }
+      }
+
+      // 3. CAB Activities: prefer live Supabase if available
+      if (sbCabRes && Array.isArray(sbCabRes.data) && sbCabRes.data.length > 0) {
+        const mappedCab: CabBusinessActivity[] = sbCabRes.data.map((row: any) => ({
+          id: row.id,
+          activityName: row.activity_name || row.activityName || 'نشاط صيانة',
+          scope: row.scope,
+          impactedServices: row.impacted_services || row.impactedServices,
+          serviceImpact: row.service_impact || row.serviceImpact,
+          stopServiceTargetSystem: row.stop_service_target_system || row.stopServiceTargetSystem,
+          stoppedSystemName: row.stopped_system_name || row.stoppedSystemName,
+          downtimeRequired: row.downtime_required || row.downtimeRequired || 'No',
+          date: row.date,
+          startTime: row.start_time || row.startTime,
+          endTime: row.end_time || row.endTime,
+          maintenanceWindow: row.maintenance_window || row.maintenanceWindow,
+          requestor: row.requestor,
+          tpm: row.tpm,
+          changeManagement: row.change_management || row.changeManagement,
+          status: row.status || 'Pending Approval',
+          riskLevel: row.risk_level || row.riskLevel || 'Low',
+          rollbackPlan: row.rollback_plan || row.rollbackPlan,
+          rollbackReason: row.rollback_reason || row.rollbackReason,
+          comments: row.comments || [],
+          auditTrail: row.audit_trail || row.auditTrail || [],
+          createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+        }));
+        cabActivitiesRef.current = mappedCab;
+        setCabActivities(mappedCab);
+        try {
+          localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(mappedCab));
+        } catch {}
+      }
+
+      // 3.5 Crisis Management Incidents: prefer live Supabase if available
+      if (sbCrisisRes && Array.isArray(sbCrisisRes.data) && sbCrisisRes.data.length > 0) {
+        const mappedCrisis: CrisisIncident[] = sbCrisisRes.data.map(mapSingleRowToCrisis);
+        crisisIncidentsRef.current = mappedCrisis;
+        setCrisisIncidents(mappedCrisis);
+        try {
+          localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(mappedCrisis));
+        } catch {}
+      }
+
+      // 3.6 Dedicated Supabase tables (fallback to system_cloud_store if not created yet)
+      let loadedJiraFromTable = false;
+      if (sbJiraRes && !sbJiraRes.error && Array.isArray(sbJiraRes.data) && sbJiraRes.data.length > 0) {
+        const mappedJira = sbJiraRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+        epaymentJiraTicketsRef.current = mappedJira;
+        setEpaymentJiraTickets(mappedJira);
+        try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(mappedJira)); } catch {}
+        loadedJiraFromTable = true;
+      }
+      let loadedManagedFromTable = false;
+      if (sbManagedRes && !sbManagedRes.error && Array.isArray(sbManagedRes.data) && sbManagedRes.data.length > 0) {
+        const mappedManaged = sbManagedRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+        managedIssuesRef.current = mappedManaged;
+        setManagedIssues(mappedManaged);
+        try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(mappedManaged)); } catch {}
+        loadedManagedFromTable = true;
+      }
+      let loadedPresFromTable = false;
+      if (sbPresRes && !sbPresRes.error && Array.isArray(sbPresRes.data) && sbPresRes.data.length > 0) {
+        const mappedPres = sbPresRes.data.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+        savedPresentationsRef.current = mappedPres;
+        setSavedPresentations(mappedPres);
+        try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(mappedPres)); } catch {}
+        loadedPresFromTable = true;
+      }
+
+      // 4. system_cloud_store integration for settings, categories, tags, canned responses, etc.
+      if (sbStoreRes && !sbStoreRes.error && Array.isArray(sbStoreRes.data)) {
+        for (const row of sbStoreRes.data) {
+          if (row.key === 'categories' && Array.isArray(row.data)) {
+            setCategories(row.data);
+            try { localStorage.setItem(STORAGE_KEY + '_CATEGORIES', JSON.stringify(row.data)); } catch {}
+          } else if (row.key === 'tags' && Array.isArray(row.data)) {
+            setTags(row.data);
+            try { localStorage.setItem(STORAGE_KEY + '_TAGS', JSON.stringify(row.data)); } catch {}
+          } else if (row.key === 'canned_responses' && Array.isArray(row.data)) {
+            setCannedResponses(row.data);
+            try { localStorage.setItem(STORAGE_KEY + '_CANNED', JSON.stringify(row.data)); } catch {}
+          } else if (row.key === 'general_settings' && row.data && typeof row.data === 'object') {
+            const normalized = normalizeLegacyBranding(row.data as GeneralSettings);
+            setGeneralSettings(normalized);
+            try { localStorage.setItem(STORAGE_KEY + '_GENERAL', JSON.stringify(normalized)); } catch {}
+          } else if (row.key === 'sound_settings' && row.data && typeof row.data === 'object') {
+            setSoundSettings(row.data);
+            try { localStorage.setItem(STORAGE_KEY + '_SOUND', JSON.stringify(row.data)); } catch {}
+          } else if (row.key === 'audit_logs' && Array.isArray(row.data)) {
+            setAuditLogs(row.data);
+            try { localStorage.setItem(STORAGE_KEY + '_AUDIT', JSON.stringify(row.data)); } catch {}
+          } else if (row.key === 'external_vendors' && Array.isArray(row.data)) {
+            setExternalVendors(row.data);
+            try { localStorage.setItem(STORAGE_KEY + '_EXTERNAL_VENDORS', JSON.stringify(row.data)); } catch {}
+          } else if (row.key === 'sla_settings' && row.data && typeof row.data === 'object') {
+            setSlaSettings(row.data);
+            try { localStorage.setItem(STORAGE_KEY + '_SLA_SETTINGS', JSON.stringify(row.data)); } catch {}
+          } else if (!loadedJiraFromTable && row.key === 'epayment_jira_tickets' && Array.isArray(row.data)) {
+            epaymentJiraTicketsRef.current = row.data;
+            setEpaymentJiraTickets(row.data);
+            try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(row.data)); } catch {}
+          } else if (row.key === 'google_meet_rooms' && Array.isArray(row.data)) {
+            meetRoomsRef.current = row.data;
+            setMeetRooms(row.data);
+            try { localStorage.setItem('ENTERPRISE_GOOGLE_MEET_ROOMS_V1', JSON.stringify(row.data)); } catch {}
+          } else if (!loadedManagedFromTable && row.key === 'managed_issues' && Array.isArray(row.data)) {
+            managedIssuesRef.current = row.data;
+            setManagedIssues(row.data);
+            try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(row.data)); } catch {}
+          } else if (!loadedPresFromTable && row.key === 'saved_presentations' && Array.isArray(row.data)) {
+            savedPresentationsRef.current = row.data;
+            setSavedPresentations(row.data);
+            try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(row.data)); } catch {}
+          }
+        }
+      }
+
+      const anySupabaseOk = Boolean(
+        (sbIssuesRes && !sbIssuesRes.error) ||
+        (sbUsersRes && !sbUsersRes.error) ||
+        (sbCabRes && !sbCabRes.error) ||
+        (sbCrisisRes && !sbCrisisRes.error) ||
+        (sbJiraRes && !sbJiraRes.error) ||
+        (sbManagedRes && !sbManagedRes.error) ||
+        (sbPresRes && !sbPresRes.error) ||
+        (sbStoreRes && !sbStoreRes.error)
+      );
+      if (anySupabaseOk && isAuthenticatedRef.current) {
+        setSupabaseConfig((prev) => ({
+          ...prev,
+          connected: true,
+          lastSync: new Date().toLocaleTimeString('ar-EG'),
+        }));
+        recordCloudSyncEvent({
+          target: 'Supabase',
+          action: 'تحميل تلقائي عند الفتح',
+          status: 'ok',
+          message: 'تم استرجاع البيانات من السحابة بنجاح',
+        });
+      }
+    } catch (err) {
+      console.warn('[Cloud] Immediate state fetch error:', err);
+    } finally {
+      if (isAuthenticatedRef.current && getSessionToken()) {
         suppressAutoSyncUntilRef.current = Date.now() + 2000;
         const fp = computeSyncFingerprint(buildFullSyncPayload());
         lastSyncedStateFingerprintRef.current = fp;
         lastSupabaseSyncedFingerprintRef.current = fp;
         isHydratedRef.current = true;
       }
+    }
+  }, []);
+
+  // Load minimal public bootstrap on page open; load workspace data only if already authenticated
+  useEffect(() => {
+    let isMounted = true;
+    const loadPublicBootstrap = async () => {
+      try {
+        const res = await fetch('/api/public/bootstrap');
+        if (!res.ok || !isMounted) return;
+        const data = await res.json().catch(() => null);
+        if (!data || !isMounted) return;
+        if (data.generalSettings && typeof data.generalSettings === 'object') {
+          const normalized = normalizeLegacyBranding(data.generalSettings as GeneralSettings);
+          setGeneralSettings((prev) => ({ ...prev, ...normalized }));
+        }
+        if (Array.isArray(data.adminContacts)) {
+          setAdminContacts(data.adminContacts as PublicAdminContact[]);
+        }
+      } catch {}
     };
-    hydrateCloudData();
+    loadPublicBootstrap();
+    if (isAuthenticatedRef.current && getSessionToken()) {
+      void hydrateAuthenticatedWorkspace();
+    }
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [hydrateAuthenticatedWorkspace]);
 
   // Sync details modal with active issue
   useEffect(() => {
@@ -4343,7 +4396,37 @@ export default function App() {
   }, [isAuthenticated, currentUser, personalTasks]);
 
   // Add or Update Ticket
-  const handleSaveIssue = (data: Partial<Issue>) => {
+  const handleSaveIssue = async (data: Partial<Issue>) => {
+    if (!isAuthenticatedRef.current) {
+      try {
+        const res = await fetch('/api/public/customer-tickets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            client: data.client || '',
+            clientEmail: data.clientEmail,
+            clientPhone: data.clientPhone,
+            tag: data.tag,
+            type: data.type,
+            desc: data.desc || '',
+            priority: data.priority || 'Medium',
+          }),
+        });
+        const resp = await res.json().catch(() => null);
+        if (res.ok && resp?.ticket) {
+          setPublicCreatedTickets((prev) => [resp.ticket as Issue, ...prev]);
+          setShowIssueModal(false);
+          setEditingIssue(null);
+          showToast(`تم استلام بلاغك بنجاح برقم (${resp.ticket.id})`, 'success');
+        } else {
+          showToast(resp?.error || 'تعذر تسجيل البلاغ، يرجى المحاولة مجدداً.', 'error');
+        }
+      } catch {
+        showToast('تعذر الاتصال بالخادم، يرجى المحاولة مجدداً.', 'error');
+      }
+      return;
+    }
+
     const nowIso = new Date().toISOString();
     const currentCat = categories.find((c) => c.name === data.type);
     const slaH = currentCat?.slaHours[data.priority || 'Medium'] || 24;
@@ -5227,6 +5310,7 @@ export default function App() {
     setCurrentTabState(getFirstAllowedTab(user));
     setIsAuthenticated(true);
     realtimeSync.identifyUserToken(getSessionToken());
+    void hydrateAuthenticatedWorkspace();
     try {
       sessionStorage.setItem(STORAGE_KEY + '_IS_AUTHENTICATED', 'true');
       sessionStorage.setItem(STORAGE_KEY + '_CURRENT_USER_ID', user.id);
@@ -5256,22 +5340,28 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    addAuditLog('تسجيل خروج', `قام الموظف ${currentUser.name} بتسجيل الخروج من المنظومة.`);
     clearSessionToken();
     realtimeSync.identifyUserToken(null);
     prefsLoadedForUserRef.current = null;
     isAuthenticatedRef.current = false;
+    hasAppliedInitialServerStateRef.current = false;
+    isHydratedRef.current = false;
     personalTasksRef.current = [];
     setPersonalTasks([]);
     setDueAlarmTasks([]);
+    issuesRef.current = [];
+    setIssues([]);
     setIsAuthenticated(false);
     try {
       sessionStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED');
       sessionStorage.removeItem(STORAGE_KEY + '_CURRENT_USER_ID');
       localStorage.removeItem(STORAGE_KEY + '_IS_AUTHENTICATED');
+      localStorage.removeItem(STORAGE_KEY + '_ISSUES');
+      localStorage.removeItem(STORAGE_KEY + '_USERS');
     } catch (e) {
       console.error(e);
     }
-    addAuditLog('تسجيل خروج', `قام الموظف ${currentUser.name} بتسجيل الخروج من المنظومة.`);
   };
 
   const handleSwitchUser = (user: AppUser) => {
@@ -7014,12 +7104,14 @@ export default function App() {
           </div>
           <div className="flex-1 overflow-y-auto">
             <CustomerPortalView
-              issues={issues}
+              issues={publicCreatedTickets}
               initialTicketId={deepLinkedTicketId}
-              onSelectTicket={handleSelectTicketById}
-              onUpdateIssue={handleUpdateIssue}
-              onAddComment={handleAddComment}
-              currentUser={currentUser}
+              publicMode={true}
+              onUpdateIssue={(id, updates) => {
+                setPublicCreatedTickets((prev) =>
+                  prev.map((t) => (t.id === id ? { ...t, ...updates } : t))
+                );
+              }}
               onOpenNewTicketModal={() => {
                 setIsClientSubmission(true);
                 setEditingIssue(null);
@@ -7038,33 +7130,11 @@ export default function App() {
             initialData={editingIssue}
             categories={categories}
             tags={tags}
-            users={users}
-            currentUser={currentUser}
-            externalVendors={externalVendors}
+            users={[]}
+            currentUser={{ ...currentUser, name: 'عميل البوابة', role: 'Agent' }}
+            externalVendors={[]}
             onSaveVendor={handleAddExternalVendor}
-            issues={issues}
-          />
-
-          <DetailsModal
-            isOpen={showDetailsModal}
-            onClose={() => {
-              setShowDetailsModal(false);
-              setDetailIssue(null);
-            }}
-            issue={detailIssue}
-            currentUser={currentUser}
-            cannedResponses={cannedResponses}
-            onToggleTimer={handleToggleTimer}
-            onStartTimer={handleStartTimer}
-            onPauseTimer={handlePauseTimer}
-            onUpdateCsat={handleUpdateCsat}
-            onAddComment={handleAddComment}
-            onOpenCustomerProfile={handleOpenCustomerProfile}
-            onOpenMergeModal={handleOpenMergeModal}
-            onNavigateToTicket={handleSelectTicketById}
-            onUpdatePhone={handleUpdateIssuePhone}
-            onUpdateIssue={handleUpdateIssue}
-            issues={issues}
+            issues={publicCreatedTickets}
           />
         </div>
       );
@@ -7073,6 +7143,7 @@ export default function App() {
     return (
       <LoginScreen
         users={users}
+        adminContacts={adminContacts}
         generalSettings={generalSettings}
         onLogin={handleLogin}
         onOpenCustomerPortal={() => setShowPublicCustomerPortalModal(true)}

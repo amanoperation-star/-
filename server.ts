@@ -22,9 +22,11 @@ const resolveSessionSecret = (): string => {
       const existing = fs.readFileSync(secretFile, 'utf8').trim();
       if (existing.length >= 32) return existing;
     }
-    fs.mkdirSync(secretDir, { recursive: true });
+    fs.mkdirSync(secretDir, { recursive: true, mode: 0o700 });
+    try { fs.chmodSync(secretDir, 0o700); } catch {}
     const generated = crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(secretFile, generated, { mode: 0o600, encoding: 'utf8' });
+    try { fs.chmodSync(secretFile, 0o600); } catch {}
     return generated;
   } catch {
     return crypto.randomBytes(32).toString('hex');
@@ -499,10 +501,13 @@ const DATA_DIR = path.resolve(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'app_database.json');
 const DB_BACKUP_FILE = path.join(DATA_DIR, 'app_database.json.bak');
 
-// Ensure data directory exists
+// Ensure data directory exists with restricted permissions
 if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 }
+try { fs.chmodSync(DATA_DIR, 0o700); } catch {}
+try { if (fs.existsSync(DB_FILE)) fs.chmodSync(DB_FILE, 0o600); } catch {}
+try { if (fs.existsSync(DB_BACKUP_FILE)) fs.chmodSync(DB_BACKUP_FILE, 0o600); } catch {}
 
 // In-memory state cache
 const DEFAULT_SUPABASE_CONFIG = {
@@ -645,7 +650,7 @@ const performAtomicSave = (dataToSave = state) => {
   try {
     const jsonStr = JSON.stringify(dataToSave, null, 2);
     const tempFile = path.join(DATA_DIR, `app_database.tmp.${Date.now()}.${Math.random().toString(36).substring(2, 7)}`);
-    fs.writeFileSync(tempFile, jsonStr, 'utf-8');
+    fs.writeFileSync(tempFile, jsonStr, { encoding: 'utf-8', mode: 0o600 });
 
     // Verify temp file is valid JSON before renaming
     const testParse = safeParseJson(fs.readFileSync(tempFile, 'utf-8'));
@@ -659,11 +664,13 @@ const performAtomicSave = (dataToSave = state) => {
     if (fs.existsSync(DB_FILE)) {
       try {
         fs.copyFileSync(DB_FILE, DB_BACKUP_FILE);
+        fs.chmodSync(DB_BACKUP_FILE, 0o600);
       } catch {}
     }
 
     // POSIX Atomic rename
     fs.renameSync(tempFile, DB_FILE);
+    try { fs.chmodSync(DB_FILE, 0o600); } catch {}
   } catch (err) {
     console.error('[Database] Failed to atomic save database file:', err);
   }
@@ -1485,7 +1492,106 @@ syncWithSupabase(true).catch(() => {});
 
 // Express app setup
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+const getClientIp = (req: express.Request): string => {
+  const fwd = req.headers['x-forwarded-for'];
+  const raw = Array.isArray(fwd) ? fwd[0] : (fwd || req.socket.remoteAddress || 'unknown');
+  return String(raw).split(',')[0].trim() || 'unknown';
+};
+
+// Sliding-window rate limiter helper
+const createSlidingWindowLimiter = (windowMs: number, maxAttempts: number) => {
+  const buckets = new Map<string, number[]>();
+  const cleanupThreshold = 500;
+
+  const prune = (now: number) => {
+    if (buckets.size < cleanupThreshold) return;
+    for (const [k, list] of buckets.entries()) {
+      const fresh = list.filter((ts) => now - ts < windowMs);
+      if (fresh.length === 0) buckets.delete(k);
+      else buckets.set(k, fresh);
+    }
+  };
+
+  return {
+    check(key: string): { allowed: boolean; retryAfterSec: number; remaining: number } {
+      const now = Date.now();
+      prune(now);
+      const list = (buckets.get(key) || []).filter((ts) => now - ts < windowMs);
+      buckets.set(key, list);
+      if (list.length >= maxAttempts) {
+        const oldest = list[0] || now;
+        const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+        return { allowed: false, retryAfterSec, remaining: 0 };
+      }
+      return { allowed: true, retryAfterSec: 0, remaining: Math.max(0, maxAttempts - list.length) };
+    },
+    hit(key: string): void {
+      const now = Date.now();
+      const list = (buckets.get(key) || []).filter((ts) => now - ts < windowMs);
+      list.push(now);
+      buckets.set(key, list);
+    },
+    reset(key: string): void {
+      buckets.delete(key);
+    },
+  };
+};
+
+const loginIdentifierLimiter = createSlidingWindowLimiter(10 * 60 * 1000, 8);
+const loginIpLimiter = createSlidingWindowLimiter(10 * 60 * 1000, 25);
+const publicPortalSubmitLimiter = createSlidingWindowLimiter(10 * 60 * 1000, 8);
+const publicPortalInteractionLimiter = createSlidingWindowLimiter(10 * 60 * 1000, 25);
+const aiExtractLimiter = createSlidingWindowLimiter(10 * 60 * 1000, 20);
+
+const isAllowedRequestOrigin = (req: express.Request, originHeader: string): boolean => {
+  try {
+    const parsedOrigin = new URL(originHeader);
+    const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+    if (reqHost && parsedOrigin.host.toLowerCase() === reqHost) return true;
+    const configuredAppUrl = (process.env.APP_URL || '').trim();
+    if (configuredAppUrl) {
+      const parsedAppUrl = new URL(configuredAppUrl);
+      if (parsedOrigin.origin === parsedAppUrl.origin) return true;
+    }
+    if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(parsedOrigin.host)) return true;
+    return false;
+  } catch {
+    return false;
+  }
+};
+
+// Security headers & strict origin policy (preserves iframe embedding in AI Studio preview)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store');
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    if (originHeader) {
+      if (isAllowedRequestOrigin(req, originHeader)) {
+        res.setHeader('Access-Control-Allow-Origin', originHeader);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      } else if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method.toUpperCase())) {
+        res.status(403).json({ status: 'error', error: 'Origin not allowed for API mutation.' });
+        return;
+      }
+    }
+    if (req.method.toUpperCase() === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+  }
+  next();
+});
+
 app.use(express.json({ limit: '20mb' }));
 app.use(express.text({ type: 'text/plain', limit: '20mb' }));
 app.use((err: any, _req: any, res: any, next: any) => {
@@ -1505,6 +1611,9 @@ app.get('/favicon.ico', (_req, res) => res.status(204).end());
 interface ConnectedClient {
   ws: WebSocket;
   id: string;
+  authenticated: boolean;
+  authSession: AuthSessionPayload | null;
+  userId?: string;
   name?: string;
   role?: string;
   department?: string;
@@ -1551,7 +1660,7 @@ const getActiveUsersList = () => {
   const users: any[] = [];
   const seen = new Set<string>();
   for (const client of connectedClients.values()) {
-    if (client.name && !seen.has(client.name)) {
+    if (client.authenticated && client.name && !seen.has(client.name)) {
       seen.add(client.name);
       users.push({
         id: client.id,
@@ -1566,11 +1675,11 @@ const getActiveUsersList = () => {
   return users;
 };
 
-// Broadcast to all connected WebSockets
+// Broadcast to authenticated connected WebSockets only
 const broadcast = (data: any, excludeWs?: WebSocket) => {
   const message = JSON.stringify(data);
-  for (const [ws] of connectedClients) {
-    if (ws !== excludeWs && ws.readyState === WebSocket.OPEN) {
+  for (const [ws, info] of connectedClients) {
+    if (info.authenticated && ws !== excludeWs && ws.readyState === WebSocket.OPEN) {
       try {
         ws.send(message);
       } catch (err) {
@@ -1648,20 +1757,336 @@ const processAndBroadcastTeamAlert = (
   return alertPayload;
 };
 
-// API: Health check
+// Sanitize ticket for public Customer Portal view (strips staff emails/phones/internal payloads)
+const sanitizeTicketForCustomerPortal = (issue: any) => {
+  if (!issue || typeof issue !== 'object') return null;
+  return {
+    id: issue.id,
+    client: issue.client || 'عميل',
+    tag: issue.tag || '',
+    type: issue.type || '',
+    desc: issue.desc || '',
+    assigned: issue.assigned || '',
+    owner: issue.owner || '',
+    priority: issue.priority || 'Medium',
+    status: issue.status || 'Open',
+    createdAt: issue.createdAt,
+    dueDate: issue.dueDate,
+    resolvedAt: issue.resolvedAt,
+    slaPaused: Boolean(issue.slaPaused),
+    csat: typeof issue.csat === 'number' ? issue.csat : 0,
+    clientNotes: issue.clientNotes || '',
+    submittedByClient: Boolean(issue.submittedByClient),
+    externalOwnerDetails: issue.externalOwnerDetails?.externalTicketId
+      ? { externalTicketId: issue.externalOwnerDetails.externalTicketId }
+      : undefined,
+    comments: Array.isArray(issue.comments)
+      ? issue.comments.slice(-30).map((c: any) => ({
+          id: c.id,
+          user: c.user,
+          text: c.text,
+          time: c.time,
+        }))
+      : [],
+    timeline: Array.isArray(issue.timeline)
+      ? issue.timeline.slice(0, 40).map((t: any) => ({
+          id: t.id,
+          time: t.time,
+          actor: t.actor,
+          title: t.title,
+          details: t.details,
+          type: t.type,
+        }))
+      : [],
+  };
+};
+
+// API: Minimal Public Bootstrap for Login Screen (zero private issues/users/tokens leaked)
+app.get('/api/public/bootstrap', (_req, res) => {
+  const g = state.generalSettings || null;
+  const safeGeneralSettings = g
+    ? {
+        appName: g.appName,
+        appLogoIcon: g.appLogoIcon,
+        appBadge: g.appBadge,
+        appSubtitle: g.appSubtitle,
+        companyName: g.companyName,
+        customFooterNote: g.customFooterNote,
+        welcomeBannerTitle: g.welcomeBannerTitle,
+        welcomeBannerBadge: g.welcomeBannerBadge,
+        welcomeBannerDesc: g.welcomeBannerDesc,
+        systemBrightness: g.systemBrightness,
+        badgeStyle: g.badgeStyle,
+      }
+    : null;
+  const adminContacts = (Array.isArray(state.users) ? state.users : [])
+    .filter((u: any) => u?.role === 'Admin')
+    .map((u: any) => ({
+      id: u.id,
+      name: u.name,
+      department: u.department || 'الإدارة العامة',
+      email: u.email || '',
+    }));
+
+  res.json({
+    status: 'ok',
+    generalSettings: safeGeneralSettings,
+    adminContacts,
+    isSeeded: Boolean(state.isSeeded || (Array.isArray(state.users) && state.users.length > 0)),
+  });
+});
+
+// API: Scoped Public Customer Portal Ticket Lookup (requires explicit search query >= 3 chars)
+app.get('/api/public/customer-tickets/lookup', (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : 'All';
+  if (q.length < 3) {
+    res.json({ status: 'ok', tickets: [] });
+    return;
+  }
+  const lowerQ = q.toLowerCase();
+  const normalizedPhoneQ = q.replace(/[^\d]/g, '');
+  const matched = (state.issues || [])
+    .filter((i: any) => {
+      if (!i || !i.id) return false;
+      const matchesId = String(i.id).toLowerCase() === lowerQ || (q.length >= 4 && String(i.id).toLowerCase().includes(lowerQ));
+      const matchesClient = q.length >= 3 && String(i.client || '').toLowerCase().includes(lowerQ);
+      const itemPhoneDigits = String(i.clientPhone || '').replace(/[^\d]/g, '');
+      const matchesPhone = normalizedPhoneQ.length >= 6 && itemPhoneDigits.includes(normalizedPhoneQ);
+      const matchesExt = String(i.externalOwnerDetails?.externalTicketId || '').toLowerCase().includes(lowerQ);
+      return matchesId || matchesClient || matchesPhone || matchesExt;
+    })
+    .filter((i: any) => {
+      if (statusFilter === 'Open') return i.status !== 'Resolved' && i.status !== 'Closed';
+      if (statusFilter === 'Resolved') return i.status === 'Resolved' || i.status === 'Closed';
+      return true;
+    })
+    .slice(0, 20)
+    .map(sanitizeTicketForCustomerPortal)
+    .filter(Boolean);
+
+  res.json({ status: 'ok', tickets: matched });
+});
+
+// API: Public Customer Portal Ticket Submission (rate-limited, strictly scoped fields)
+app.post('/api/public/customer-tickets', (req, res) => {
+  const ip = getClientIp(req);
+  const check = publicPortalSubmitLimiter.check(ip);
+  if (!check.allowed) {
+    res.setHeader('Retry-After', String(check.retryAfterSec));
+    res.status(429).json({
+      status: 'error',
+      error: 'تم إرسال عدة بلاغات متتالية من نفس الاتصال. يرجى الانتظار قليلاً قبل المحاولة مجدداً.',
+    });
+    return;
+  }
+  publicPortalSubmitLimiter.hit(ip);
+
+  const body = req.body || {};
+  const client = typeof body.client === 'string' ? body.client.trim().slice(0, 120) : '';
+  const desc = typeof body.desc === 'string' ? body.desc.trim().slice(0, 3000) : '';
+  if (!client || !desc) {
+    res.status(400).json({ status: 'error', error: 'يرجى إدخال اسم العميل ووصف البلاغ.' });
+    return;
+  }
+
+  let nextNum = 1001;
+  const existingIds = new Set((state.issues || []).map((i: any) => String(i.id || '').toUpperCase()));
+  const deletedSet = new Set((state.deletedIssueIds || []).map((id) => String(id).toUpperCase()));
+  while (existingIds.has(`INC-${nextNum}`) || deletedSet.has(`INC-${nextNum}`)) {
+    nextNum++;
+  }
+
+  const nowIso = new Date().toISOString();
+  const allowedPriority = ['Low', 'Medium', 'High', 'Critical'].includes(body.priority) ? body.priority : 'Medium';
+  const defaultHours = allowedPriority === 'Critical' ? 2 : allowedPriority === 'High' ? 6 : allowedPriority === 'Low' ? 48 : 24;
+  const dueDate = new Date(Date.now() + defaultHours * 3600 * 1000).toISOString();
+
+  const newIssue = {
+    id: `INC-${nextNum}`,
+    client,
+    clientEmail: isValidEmailAddress(body.clientEmail) ? body.clientEmail.trim().slice(0, 120) : undefined,
+    clientPhone: typeof body.clientPhone === 'string' ? body.clientPhone.trim().slice(0, 32) : undefined,
+    tag: typeof body.tag === 'string' && body.tag.trim() ? body.tag.trim().slice(0, 60) : (state.tags?.[0] || 'بوابة العملاء'),
+    type: typeof body.type === 'string' && body.type.trim() ? body.type.trim().slice(0, 80) : (state.categories?.[0]?.name || 'تقني / Technical'),
+    desc,
+    assigned: state.categories?.find((c: any) => c.name === body.type)?.assignedTeam || state.categories?.[0]?.assignedTeam || 'فريق الدعم',
+    owner: 'بوابة العملاء',
+    priority: allowedPriority,
+    status: 'Open',
+    createdAt: nowIso,
+    dueDate,
+    workTime: 0,
+    isWorkingNow: false,
+    activeWorker: null,
+    csat: 0,
+    submittedByClient: true,
+    comments: [],
+    timeline: [
+      {
+        id: `t-${Date.now()}`,
+        time: 'الآن',
+        actor: client,
+        title: 'بلاغ وارد من بوابة العملاء 🌐',
+        details: 'تم تسجيل البلاغ عبر بوابة خدمة العملاء ومتابعته فورياً.',
+        type: 'create',
+      },
+    ],
+  };
+
+  state.issues = [newIssue, ...(state.issues || [])];
+  state.isSeeded = true;
+  saveDatabase();
+  pushIssueToSupabase(newIssue).catch(() => {});
+
+  broadcast({
+    type: 'ticket:created',
+    issue: newIssue,
+    author: client,
+    location: 'بوابة العملاء',
+    timestamp: nowIso,
+  });
+
+  res.json({ status: 'ok', ticket: sanitizeTicketForCustomerPortal(newIssue) });
+});
+
+// API: Public Customer Portal Ticket Comment
+app.post('/api/public/customer-tickets/:id/comment', (req, res) => {
+  const ip = getClientIp(req);
+  const check = publicPortalInteractionLimiter.check(ip);
+  if (!check.allowed) {
+    res.setHeader('Retry-After', String(check.retryAfterSec));
+    res.status(429).json({ status: 'error', error: 'تم إرسال عدة طلبات متتالية، يرجى الانتظار قليلاً.' });
+    return;
+  }
+  publicPortalInteractionLimiter.hit(ip);
+
+  const { id } = req.params;
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 1500) : '';
+  if (!id || !text) {
+    res.status(400).json({ status: 'error', error: 'نص التعليق مطلوب.' });
+    return;
+  }
+
+  let updatedIssue: any = null;
+  state.issues = (state.issues || []).map((i: any) => {
+    if (String(i.id).toLowerCase() === String(id).toLowerCase()) {
+      if (i.status === 'Resolved' || i.status === 'Closed') return i;
+      const actor = i.client || 'العميل';
+      const newComment = {
+        id: `c-${Date.now()}`,
+        user: actor,
+        text,
+        time: 'الآن',
+      };
+      const timeline = [
+        {
+          id: `t-${Date.now()}`,
+          time: 'الآن',
+          actor,
+          title: 'رد من العميل عبر البوابة 💬',
+          details: text.slice(0, 80),
+          type: 'comment',
+        },
+        ...(i.timeline || []),
+      ];
+      updatedIssue = { ...i, comments: [...(i.comments || []), newComment], timeline };
+      return updatedIssue;
+    }
+    return i;
+  });
+
+  if (!updatedIssue) {
+    res.status(404).json({ status: 'error', error: 'التذكرة غير موجودة أو تم إغلاقها بالفعل.' });
+    return;
+  }
+
+  saveDatabase();
+  pushIssueToSupabase(updatedIssue).catch(() => {});
+  broadcast({
+    type: 'ticket:updated',
+    issue: updatedIssue,
+    actor: updatedIssue.client || 'العميل',
+    changeType: 'رد من العميل',
+    details: text.slice(0, 80),
+    timestamp: new Date().toISOString(),
+  });
+
+  res.json({ status: 'ok', ticket: sanitizeTicketForCustomerPortal(updatedIssue) });
+});
+
+// API: Public Customer Portal CSAT Rating (resolved/closed tickets only)
+app.post('/api/public/customer-tickets/:id/csat', (req, res) => {
+  const ip = getClientIp(req);
+  const check = publicPortalInteractionLimiter.check(ip);
+  if (!check.allowed) {
+    res.setHeader('Retry-After', String(check.retryAfterSec));
+    res.status(429).json({ status: 'error', error: 'تم إرسال عدة طلبات متتالية، يرجى الانتظار قليلاً.' });
+    return;
+  }
+  publicPortalInteractionLimiter.hit(ip);
+
+  const { id } = req.params;
+  const rating = Math.round(Number(req.body?.csat));
+  const clientNotes = typeof req.body?.clientNotes === 'string' ? req.body.clientNotes.trim().slice(0, 500) : '';
+  if (!id || !Number.isFinite(rating) || rating < 1 || rating > 5) {
+    res.status(400).json({ status: 'error', error: 'يرجى اختيار تقييم صحيح من 1 إلى 5.' });
+    return;
+  }
+
+  let updatedIssue: any = null;
+  state.issues = (state.issues || []).map((i: any) => {
+    if (String(i.id).toLowerCase() === String(id).toLowerCase()) {
+      if (i.status !== 'Resolved' && i.status !== 'Closed') return i;
+      const actor = i.client || 'العميل';
+      const timeline = [
+        {
+          id: `t-${Date.now()}`,
+          time: 'الآن',
+          actor,
+          title: 'تقييم رضا العميل (CSAT)',
+          details: `تم تسجيل تقييم الخدمة (${rating} من 5)${clientNotes ? `: ${clientNotes}` : '.'}`,
+          type: 'comment',
+        },
+        ...(i.timeline || []),
+      ];
+      updatedIssue = { ...i, csat: rating, clientNotes, timeline };
+      return updatedIssue;
+    }
+    return i;
+  });
+
+  if (!updatedIssue) {
+    res.status(404).json({ status: 'error', error: 'يمكن تقييم التذاكر المنجزة أو المغلقة فقط.' });
+    return;
+  }
+
+  saveDatabase();
+  pushIssueToSupabase(updatedIssue).catch(() => {});
+  broadcast({
+    type: 'ticket:updated',
+    issue: updatedIssue,
+    actor: updatedIssue.client || 'العميل',
+    changeType: 'تقييم رضا العميل',
+    details: `${rating} من 5`,
+    timestamp: new Date().toISOString(),
+  });
+
+  res.json({ status: 'ok', ticket: sanitizeTicketForCustomerPortal(updatedIssue) });
+});
+
+// API: Health check (minimal non-sensitive response)
 app.get('/api/health', (_req, res) => {
   const creds = getSupabaseCredentials();
   res.json({
     status: 'healthy',
     timestamp: new Date().toISOString(),
-    connections: connectedClients.size,
     supabaseReachable: Boolean(creds),
-    supabaseUrl: state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url,
   });
 });
 
-// API: Get complete state
-app.get('/api/state', async (req, res) => {
+// API: Get complete state (Authenticated staff only)
+app.get('/api/state', requireAuth, async (req, res) => {
   try {
     await syncWithSupabase(req.query.fresh === '1' || (!state.isSeeded && (!state.issues || state.issues.length === 0)));
   } catch {}
@@ -1669,7 +2094,7 @@ app.get('/api/state', async (req, res) => {
     status: 'ok',
     state: sanitizeStateForClient(state),
     activeUsers: getActiveUsersList(),
-    totalConnections: connectedClients.size,
+    totalConnections: Array.from(connectedClients.values()).filter((c) => c.authenticated).length,
     collisions: getCollisionsMap(),
   });
 });
@@ -1680,7 +2105,7 @@ app.get('/api/reload-db', requireAdmin, (_req, res) => {
 });
 
 // API: Get active ticket collisions
-app.get('/api/collisions', (_req, res) => {
+app.get('/api/collisions', requireAuth, (_req, res) => {
   res.json({
     status: 'ok',
     collisions: getCollisionsMap(),
@@ -1688,7 +2113,7 @@ app.get('/api/collisions', (_req, res) => {
 });
 
 // API: Notifications CRUD
-app.get('/api/notifications', (_req, res) => {
+app.get('/api/notifications', requireAuth, (_req, res) => {
   res.json({ status: 'ok', notifications: state.notifications || [] });
 });
 
@@ -1718,14 +2143,16 @@ const processAndBroadcastNotification = (notification: any, actor?: string, excl
   );
 };
 
-app.post('/api/notifications', (req, res) => {
-  const { notification, actor } = req.body;
-  processAndBroadcastNotification(notification, actor);
+app.post('/api/notifications', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const { notification, actor } = req.body || {};
+  processAndBroadcastNotification(notification, actor || authUser?.username);
   res.json({ status: 'ok', count: state.notifications?.length || 0 });
 });
 
-app.delete('/api/notifications', (req, res) => {
-  const actor = req.body?.actor || req.query.actor || 'عضو في الفريق';
+app.delete('/api/notifications', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const actor = req.body?.actor || req.query.actor || authUser?.username || 'عضو في الفريق';
   state.notifications = [];
   saveDatabase();
   broadcast({
@@ -1735,9 +2162,10 @@ app.delete('/api/notifications', (req, res) => {
   res.json({ status: 'ok', message: 'All notifications cleared' });
 });
 
-app.delete('/api/notifications/:id', (req, res) => {
+app.delete('/api/notifications/:id', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
   const { id } = req.params;
-  const actor = req.body?.actor || req.query.actor || 'عضو في الفريق';
+  const actor = req.body?.actor || req.query.actor || authUser?.username || 'عضو في الفريق';
   if (id) {
     state.notifications = (state.notifications || []).filter((n: any) => n.id !== id);
     saveDatabase();
@@ -1751,9 +2179,10 @@ app.delete('/api/notifications/:id', (req, res) => {
 });
 
 // API: Broadcast Instant Cloud Alert to all connected devices & team members
-app.post('/api/team-alert', (req, res) => {
+app.post('/api/team-alert', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
   const { alert, actor } = req.body || {};
-  const alertPayload = processAndBroadcastTeamAlert(alert, actor);
+  const alertPayload = processAndBroadcastTeamAlert(alert, actor || authUser?.username);
   res.json({ status: 'ok', alert: alertPayload });
 });
 
@@ -1853,12 +2282,13 @@ app.post('/api/init-seed', (req, res) => {
     }
     if (changed) saveDatabase();
   }
-  res.json({ status: 'ok', state });
+  res.json({ status: 'ok', state: sanitizeStateForClient(state) });
 });
 
-// API: Create new ticket
-app.post('/api/issues', (req, res) => {
-  const { issue, author, location } = req.body;
+// API: Create new ticket (Authenticated staff; public customers use /api/public/customer-tickets)
+app.post('/api/issues', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const { issue, author, location } = req.body || {};
   if (!issue || !issue.id) {
     res.status(400).json({ error: 'Missing issue payload' });
     return;
@@ -1894,9 +2324,9 @@ app.post('/api/issues', (req, res) => {
 });
 
 // API: Update an existing ticket
-app.put('/api/issues/:id', (req, res) => {
+app.put('/api/issues/:id', requireAuth, (req, res) => {
   const { id } = req.params;
-  const { issue, actor, changeType, details } = req.body;
+  const { issue, actor, changeType, details } = req.body || {};
   if (!issue) {
     res.status(400).json({ error: 'Missing issue payload' });
     return;
@@ -1946,9 +2376,9 @@ app.put('/api/issues/:id', (req, res) => {
 });
 
 // API: Add comment to a ticket
-app.post('/api/issues/:id/comments', (req, res) => {
+app.post('/api/issues/:id/comments', requireAuth, (req, res) => {
   const { id } = req.params;
-  const { comment, actor } = req.body;
+  const { comment, actor } = req.body || {};
   if (!comment) {
     res.status(400).json({ error: 'Missing comment payload' });
     return;
@@ -2507,7 +2937,7 @@ app.post('/api/sync-all', requireAuth, (req, res) => {
 });
 
 // API: External Vendors CRUD
-app.get('/api/external-vendors', (_req, res) => {
+app.get('/api/external-vendors', requireAuth, (_req, res) => {
   res.json({ status: 'ok', externalVendors: state.externalVendors || [] });
 });
 
@@ -2570,7 +3000,7 @@ app.delete('/api/external-vendors/:id', requireAdmin, (req, res) => {
 });
 
 // API: SLA Settings
-app.get('/api/sla-settings', (_req, res) => {
+app.get('/api/sla-settings', requireAuth, (_req, res) => {
   res.json({ status: 'ok', slaSettings: state.slaSettings || DEFAULT_SLA_SETTINGS });
 });
 
@@ -2588,12 +3018,12 @@ app.post('/api/sla-settings', requireAdmin, (req, res) => {
 });
 
 // API: CAB Activities CRUD
-app.get('/api/cab-activities', (_req, res) => {
+app.get('/api/cab-activities', requireAuth, (_req, res) => {
   res.json({ status: 'ok', cabActivities: state.cabActivities || [] });
 });
 
-app.post('/api/cab-activities', (req, res) => {
-  const { activity, author } = req.body;
+app.post('/api/cab-activities', requireAuth, (req, res) => {
+  const { activity, author } = req.body || {};
   if (!activity || !activity.id) {
     res.status(400).json({ error: 'Missing CAB activity payload' });
     return;
@@ -2612,9 +3042,9 @@ app.post('/api/cab-activities', (req, res) => {
   res.json({ status: 'ok', activity, cabActivities: state.cabActivities });
 });
 
-app.put('/api/cab-activities/:id', (req, res) => {
+app.put('/api/cab-activities/:id', requireAuth, (req, res) => {
   const { id } = req.params;
-  const { activity, author, details } = req.body;
+  const { activity, author, details } = req.body || {};
   if (!activity) {
     res.status(400).json({ error: 'Missing CAB activity payload' });
     return;
@@ -2646,7 +3076,7 @@ app.put('/api/cab-activities/:id', (req, res) => {
   res.json({ status: 'ok', activity, cabActivities: state.cabActivities });
 });
 
-app.delete('/api/cab-activities/:id', (req, res) => {
+app.delete('/api/cab-activities/:id', requireAuth, (req, res) => {
   const { id } = req.params;
   const { author } = req.query;
 
@@ -2663,7 +3093,15 @@ app.delete('/api/cab-activities/:id', (req, res) => {
 });
 
 // API: Extract CAB Business Activity from uploaded screenshot/image using Gemini Vision
-app.post('/api/cab-activities/extract-from-image', async (req, res) => {
+app.post('/api/cab-activities/extract-from-image', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const aiCheck = aiExtractLimiter.check(`${authUser.userId}:ai`);
+  if (!aiCheck.allowed) {
+    res.setHeader('Retry-After', String(aiCheck.retryAfterSec));
+    res.status(429).json({ error: 'تم تجاوز حد طلبات التحليل بالذكاء الاصطناعي مؤقتاً، يرجى الانتظار قليلاً.' });
+    return;
+  }
+  aiExtractLimiter.hit(`${authUser.userId}:ai`);
   try {
     const ai = getGeminiClient();
     if (!ai) {
@@ -2852,7 +3290,15 @@ Do not invent people or dates not present in the image.`;
 });
 
 // API: Extract Crisis Incident fields from uploaded screenshot/image using Gemini Vision
-app.post('/api/crisis/extract-from-image', async (req, res) => {
+app.post('/api/crisis/extract-from-image', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const aiCheck = aiExtractLimiter.check(`${authUser.userId}:ai`);
+  if (!aiCheck.allowed) {
+    res.setHeader('Retry-After', String(aiCheck.retryAfterSec));
+    res.status(429).json({ error: 'تم تجاوز حد طلبات التحليل بالذكاء الاصطناعي مؤقتاً، يرجى الانتظار قليلاً.' });
+    return;
+  }
+  aiExtractLimiter.hit(`${authUser.userId}:ai`);
   try {
     const ai = getGeminiClient();
     if (!ai) {
@@ -3007,7 +3453,15 @@ Extraction rules:
 });
 
 // API: Extract E-Payment & Acceptance Jira Ticket(s) from uploaded screenshot/image using Gemini Vision
-app.post('/api/epayment-jira/extract-from-image', async (req, res) => {
+app.post('/api/epayment-jira/extract-from-image', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const aiCheck = aiExtractLimiter.check(`${authUser.userId}:ai`);
+  if (!aiCheck.allowed) {
+    res.setHeader('Retry-After', String(aiCheck.retryAfterSec));
+    res.status(429).json({ error: 'تم تجاوز حد طلبات التحليل بالذكاء الاصطناعي مؤقتاً، يرجى الانتظار قليلاً.' });
+    return;
+  }
+  aiExtractLimiter.hit(`${authUser.userId}:ai`);
   try {
     const ai = getGeminiClient();
     if (!ai) {
@@ -3675,7 +4129,7 @@ app.get('/api/jira/search-live', requireAuth, async (req, res) => {
 });
 
 // API: Supabase Configuration CRUD & Multi-browser Persistence
-app.get('/api/supabase-config', (_req, res) => {
+app.get('/api/supabase-config', requireAuth, (_req, res) => {
   res.json({ status: 'ok', supabaseConfig: state.supabaseConfig || null });
 });
 
@@ -3805,7 +4259,7 @@ const buildAndSendScheduledReport = async (
 };
 
 // API: Scheduled Reports Persistence & Dispatch
-app.get('/api/scheduled-reports', (_req, res) => {
+app.get('/api/scheduled-reports', requireAuth, (_req, res) => {
   res.json({
     status: 'ok',
     scheduledReports: Array.isArray(state.scheduledReports) ? state.scheduledReports : [],
@@ -4899,10 +5353,15 @@ app.post('/api/ai/meeting-notes/organize', requireAuth, async (req, res) => {
 });
 
 // API: Per-User UI Preferences Cloud Sync (theme, skin, brightness, language)
-app.get('/api/user-preferences/:userId', (req, res) => {
+app.get('/api/user-preferences/:userId', requireAuth, (req, res) => {
   const { userId } = req.params;
+  const authUser = (req as any).authUser as AuthSessionPayload;
   if (!userId || userId.length > 120) {
     res.status(400).json({ status: 'error', error: 'Invalid userId' });
+    return;
+  }
+  if (authUser.userId !== userId && authUser.role !== 'Admin') {
+    res.status(403).json({ status: 'error', error: 'غير مصرح بالوصول لتفضيلات مستخدم آخر.' });
     return;
   }
   const prefs = state.userPreferences?.[userId] || null;
@@ -4951,9 +5410,21 @@ app.get('/api/auth/session', (req, res) => {
   res.json({ status: 'ok', authenticated: true, session });
 });
 
-// API: Authentication Verification against server state
+// API: Authentication Verification against server state (rate-limited + anti-enumeration)
 app.post('/api/auth/login', async (req, res) => {
   try {
+    const clientIp = getClientIp(req);
+    const ipCheck = loginIpLimiter.check(clientIp);
+    if (!ipCheck.allowed) {
+      res.setHeader('Retry-After', String(ipCheck.retryAfterSec));
+      res.status(429).json({
+        status: 'error',
+        code: 'TOO_MANY_ATTEMPTS',
+        error: 'تم تجاوز الحد المسموح لمحاولات تسجيل الدخول مؤقتاً. يرجى الانتظار بضع دقائق والمحاولة مجدداً.',
+      });
+      return;
+    }
+
     const { identifier, password } = req.body || {};
     const cleanIdentifier = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
     const cleanPassword = typeof password === 'string' ? password.trim() : '';
@@ -4962,7 +5433,19 @@ app.post('/api/auth/login', async (req, res) => {
       res.status(400).json({
         status: 'error',
         code: 'MISSING_FIELDS',
-        error: 'Username/email and password are required.',
+        error: 'يرجى إدخال اسم المستخدم وكلمة المرور.',
+      });
+      return;
+    }
+
+    const accountKey = `${clientIp}:${cleanIdentifier.slice(0, 80)}`;
+    const acctCheck = loginIdentifierLimiter.check(accountKey);
+    if (!acctCheck.allowed) {
+      res.setHeader('Retry-After', String(acctCheck.retryAfterSec));
+      res.status(429).json({
+        status: 'error',
+        code: 'TOO_MANY_ATTEMPTS',
+        error: 'تم إيقاف محاولات الدخول لهذا الحساب مؤقتاً لحمايته. يرجى الانتظار بضع دقائق ثم المحاولة مجدداً.',
       });
       return;
     }
@@ -4990,28 +5473,42 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     if (registeredUsers.length === 0) {
-      // Server state hasn't been seeded by a client yet — let client check its local/seed users
+      // Server state hasn't been seeded by a client yet — let client check its initial seed users
       res.json({ status: 'client_fallback' });
       return;
     }
 
-    if (!matchedUser) {
+    const passwordValid = matchedUser
+      ? verifyStoredPassword(cleanPassword, matchedUser.password, matchedUser.role)
+      : false;
+
+    if (!matchedUser || !passwordValid) {
+      loginIpLimiter.hit(clientIp);
+      loginIdentifierLimiter.hit(accountKey);
+      const afterHit = loginIdentifierLimiter.check(accountKey);
+      if (!afterHit.allowed) {
+        state.auditLogs = [
+          {
+            id: `a-${Date.now()}`,
+            time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+            user: cleanIdentifier.slice(0, 80),
+            action: 'حظر مؤقت لمحاولات دخول متكررة 🔒',
+            details: `تم تجاوز حد محاولات الدخول الخاطئة للمعرف (${cleanIdentifier.slice(0, 80)}) وتم تفعيل القفل المؤقت.`,
+          },
+          ...(state.auditLogs || []).slice(0, 99),
+        ];
+        saveDatabase();
+      }
       res.status(401).json({
         status: 'error',
-        code: 'USER_NOT_FOUND',
-        error: 'Username or email address was not found.',
+        code: 'INVALID_CREDENTIALS',
+        error: 'اسم المستخدم أو كلمة المرور غير صحيحة.',
       });
       return;
     }
 
-    if (!verifyStoredPassword(cleanPassword, matchedUser.password, matchedUser.role)) {
-      res.status(401).json({
-        status: 'error',
-        code: 'INVALID_PASSWORD',
-        error: 'Incorrect password.',
-      });
-      return;
-    }
+    // Successful authentication clears per-account failed-attempt bucket
+    loginIdentifierLimiter.reset(accountKey);
 
     const token = createSessionToken({
       id: matchedUser.id,
@@ -5088,10 +5585,12 @@ const FORGOT_PWD_MAX_ATTEMPTS = 5;
 // API: Forgot Password Request (dispatches an Admin alert & audit log without leaking account existence)
 app.post('/api/auth/forgot-password', (req, res) => {
   try {
-    const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const clientIp = getClientIp(req);
     const now = Date.now();
     const recent = (forgotPwdAttempts.get(clientIp) || []).filter((t) => now - t < FORGOT_PWD_WINDOW_MS);
     if (recent.length >= FORGOT_PWD_MAX_ATTEMPTS) {
+      const oldest = recent[0] || now;
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((oldest + FORGOT_PWD_WINDOW_MS - now) / 1000))));
       res.status(429).json({
         status: 'error',
         error: 'تم إرسال عدة طلبات متتالية. يرجى الانتظار قليلاً قبل المحاولة مجدداً.',
@@ -5189,6 +5688,9 @@ app.get('/api/auth/microsoft/status', (req, res) => {
   });
 });
 
+// Short-lived OAuth CSRF state store for Microsoft Entra ID SSO
+const msOAuthStates = new Map<string, number>();
+
 // API: Start Microsoft Entra ID OAuth authorization flow
 app.get('/api/auth/microsoft/login', (req, res) => {
   const cfg = getMicrosoftEntraConfig(req);
@@ -5202,6 +5704,13 @@ app.get('/api/auth/microsoft/login', (req, res) => {
     return;
   }
 
+  const now = Date.now();
+  for (const [k, exp] of msOAuthStates.entries()) {
+    if (now > exp) msOAuthStates.delete(k);
+  }
+  const oauthState = crypto.randomBytes(24).toString('hex');
+  msOAuthStates.set(oauthState, now + 10 * 60 * 1000);
+
   const params = new URLSearchParams({
     client_id: cfg.clientId,
     response_type: 'code',
@@ -5209,6 +5718,7 @@ app.get('/api/auth/microsoft/login', (req, res) => {
     response_mode: 'query',
     scope: 'openid profile email User.Read',
     prompt: 'select_account',
+    state: oauthState,
   });
 
   res.redirect(`https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/authorize?${params.toString()}`);
@@ -5226,6 +5736,25 @@ app.get('/api/auth/microsoft/callback', async (req, res) => {
   }
 
   const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const returnedState = typeof req.query.state === 'string' ? req.query.state : '';
+  const stateExp = returnedState ? msOAuthStates.get(returnedState) : undefined;
+  if (returnedState) msOAuthStates.delete(returnedState);
+
+  if (!stateExp || Date.now() > stateExp) {
+    res.status(400).send(`
+      <!doctype html><html><body style="font-family:sans-serif;background:#00243A;color:#fff;padding:32px;text-align:center;">
+        <h3>Microsoft Sign-In Session Expired</h3>
+        <p>Invalid or expired sign-in state. Please try signing in again.</p>
+        <script>
+          if (window.opener) {
+            window.opener.postMessage({ type: 'TOOL_MICROSOFT_AUTH_ERROR', error: 'Invalid or expired OAuth state.' }, window.location.origin);
+          }
+        </script>
+      </body></html>
+    `);
+    return;
+  }
+
   const oauthError = typeof req.query.error_description === 'string'
     ? req.query.error_description
     : typeof req.query.error === 'string'
@@ -5372,35 +5901,109 @@ wss.on('connection', (ws, request) => {
   const clientInfo: ConnectedClient = {
     ws,
     id: clientId,
+    authenticated: false,
+    authSession: null,
     joinedAt: new Date().toLocaleTimeString('ar-EG'),
     lastPing: Date.now(),
   };
   connectedClients.set(ws, clientInfo);
 
-  // Send initial full state to newly connected client
+  // Ask client to identify with a valid Bearer session token before sending any workspace state
   ws.send(
     JSON.stringify({
-      type: 'init',
-      state: sanitizeStateForClient(state),
-      activeUsers: getActiveUsersList(),
-      totalConnections: connectedClients.size,
-      collisions: getCollisionsMap(),
+      type: 'auth:challenge',
+      authenticated: false,
     })
   );
-
-  broadcastPresence();
 
   ws.on('message', (messageRaw) => {
     try {
       const data = JSON.parse(messageRaw.toString());
+      if (!data || typeof data.type !== 'string') return;
       clientInfo.lastPing = Date.now();
+
+      // Always allow lightweight latency ping even before authentication
+      if (data.type === 'ping') {
+        ws.send(JSON.stringify({
+          type: 'pong',
+          timestamp: Date.now(),
+          clientTimestamp: data.clientTimestamp || data.timestamp,
+        }));
+        return;
+      }
+
+      // Token verification handshake
+      if (data.type === 'auth:identify') {
+        const verified = verifySessionToken(typeof data.token === 'string' ? data.token : null);
+        if (verified) {
+          const matchedUser = (state.users || []).find((u: any) => String(u.id) === String(verified.userId));
+          clientInfo.authenticated = true;
+          clientInfo.authSession = verified;
+          clientInfo.userId = verified.userId;
+          clientInfo.name = matchedUser?.name || verified.username;
+          clientInfo.role = verified.role;
+          clientInfo.department = matchedUser?.department || 'الدعم الفني';
+          clientInfo.location = matchedUser?.department || 'فرع متصل';
+
+          ws.send(
+            JSON.stringify({
+              type: 'init',
+              state: sanitizeStateForClient(state),
+              activeUsers: getActiveUsersList(),
+              totalConnections: Array.from(connectedClients.values()).filter((c) => c.authenticated).length,
+              collisions: getCollisionsMap(),
+            })
+          );
+          broadcastPresence();
+        } else {
+          clientInfo.authenticated = false;
+          clientInfo.authSession = null;
+          clientInfo.userId = undefined;
+          clientInfo.name = undefined;
+          clientInfo.role = undefined;
+          clientInfo.department = undefined;
+          activeTicketViews.delete(ws);
+          broadcastPresence();
+          broadcastCollisions();
+        }
+        return;
+      }
+
+      // Zero-Trust Gate: reject all workspace reads/mutations until WS session token is verified & unexpired
+      if (!clientInfo.authenticated || !clientInfo.authSession || Date.now() > clientInfo.authSession.exp) {
+        clientInfo.authenticated = false;
+        clientInfo.authSession = null;
+        ws.send(
+          JSON.stringify({
+            type: 'auth:error',
+            code: 'AUTH_REQUIRED',
+            error: 'Authentication required before accessing realtime workspace.',
+          })
+        );
+        return;
+      }
+
+      const isAdminWs = clientInfo.authSession.role === 'Admin';
+      const requireWsAdmin = (): boolean => {
+        if (isAdminWs) return true;
+        ws.send(
+          JSON.stringify({
+            type: 'auth:error',
+            code: 'ADMIN_REQUIRED',
+            error: 'Admin privileges required for this operation.',
+          })
+        );
+        return false;
+      };
 
       switch (data.type) {
         case 'presence:join': {
-          clientInfo.name = data.user?.name;
-          clientInfo.role = data.user?.role;
-          clientInfo.department = data.user?.department;
-          clientInfo.location = data.user?.location || 'فرع متصل';
+          const matchedUser = (state.users || []).find((u: any) => String(u.id) === String(clientInfo.authSession!.userId));
+          clientInfo.name = matchedUser?.name || data.user?.name || clientInfo.authSession.username;
+          // Enforce server-verified role instead of trusting client payload
+          clientInfo.role = clientInfo.authSession.role;
+          clientInfo.department = matchedUser?.department || data.user?.department || 'الدعم الفني';
+          clientInfo.location = data.user?.location || clientInfo.department || 'فرع متصل';
           broadcastPresence();
           break;
         }
@@ -5595,6 +6198,7 @@ wss.on('connection', (ws, request) => {
         }
 
         case 'ticket:bulk_delete': {
+          if (!requireWsAdmin()) break;
           const { issueIds, actor } = data;
           if (Array.isArray(issueIds) && issueIds.length > 0) {
             const idsSet = new Set(issueIds);
@@ -5618,6 +6222,7 @@ wss.on('connection', (ws, request) => {
         }
 
         case 'tickets:clear': {
+          if (!requireWsAdmin()) break;
           const { actor } = data;
           if (!state.deletedIssueIds) state.deletedIssueIds = [];
           (state.issues || []).forEach((i: any) => {
@@ -5639,6 +6244,7 @@ wss.on('connection', (ws, request) => {
         }
 
         case 'system:reset_production': {
+          if (!requireWsAdmin()) break;
           const { actor } = data;
           state.issues = [];
           state.deletedIssueIds = [];
@@ -5666,6 +6272,7 @@ wss.on('connection', (ws, request) => {
         }
 
         case 'supabase:config_update': {
+          if (!requireWsAdmin()) break;
           const { config } = data;
           if (config) {
             if (config.url) {
@@ -5684,15 +6291,6 @@ wss.on('connection', (ws, request) => {
           break;
         }
 
-        case 'ping': {
-          ws.send(JSON.stringify({
-            type: 'pong',
-            timestamp: Date.now(),
-            clientTimestamp: data.clientTimestamp || data.timestamp,
-          }));
-          break;
-        }
-
         case 'team:alert': {
           const { alert, actor } = data;
           processAndBroadcastTeamAlert(alert, actor, ws, clientInfo);
@@ -5705,7 +6303,7 @@ wss.on('connection', (ws, request) => {
               type: 'state:synced',
               state: sanitizeStateForClient(state),
               activeUsers: getActiveUsersList(),
-              totalConnections: connectedClients.size,
+              totalConnections: Array.from(connectedClients.values()).filter((c) => c.authenticated).length,
               collisions: getCollisionsMap(),
             })
           );
@@ -5713,6 +6311,7 @@ wss.on('connection', (ws, request) => {
         }
 
         case 'external_vendors:update': {
+          if (!requireWsAdmin()) break;
           const { externalVendors, action, vendor } = data;
           if (Array.isArray(externalVendors)) {
             state.externalVendors = externalVendors;
@@ -5728,6 +6327,7 @@ wss.on('connection', (ws, request) => {
         }
 
         case 'sla_settings:update': {
+          if (!requireWsAdmin()) break;
           const { slaSettings } = data;
           if (slaSettings) {
             state.slaSettings = slaSettings;
@@ -5836,6 +6436,10 @@ setInterval(async () => {
 
 // Setup frontend serving (Vite in development, static in production)
 async function startServer() {
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ status: 'error', error: 'API route not found' });
+  });
+
   const isProduction = process.env.NODE_ENV === 'production';
 
   if (!isProduction) {

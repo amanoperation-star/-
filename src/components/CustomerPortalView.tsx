@@ -32,6 +32,7 @@ import { PriorityBadge } from './Badges';
 interface CustomerPortalViewProps {
   issues: Issue[];
   initialTicketId?: string | null;
+  publicMode?: boolean;
   onSelectTicket?: (ticketId: string) => void;
   onUpdateIssue?: (issueId: string, updates: Partial<Issue>) => void;
   onAddComment?: (issueId: string, commentText: string, attachment?: { name: string; url: string }) => void;
@@ -77,13 +78,14 @@ const FAQ_ITEMS: { id: string; category: Exclude<(typeof FAQ_CATEGORIES)[number]
 export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   issues,
   initialTicketId,
+  publicMode = false,
   onSelectTicket,
   onUpdateIssue,
   onAddComment,
   currentUser,
   onOpenNewTicketModal,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(initialTicketId || '');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(initialTicketId || null);
   const [clientCommentInput, setClientCommentInput] = useState('');
   const [selectedRating, setSelectedRating] = useState<number>(5);
@@ -92,6 +94,10 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   const [faqQuery, setFaqQuery] = useState('');
   const [faqCategory, setFaqCategory] = useState<(typeof FAQ_CATEGORIES)[number]>('الكل');
   const [openFaqId, setOpenFaqId] = useState<string | null>('faq-1');
+  const [publicLookupTickets, setPublicLookupTickets] = useState<Issue[]>([]);
+  const [isSearchingPublic, setIsSearchingPublic] = useState(false);
+  const [isSubmittingPublicAction, setIsSubmittingPublicAction] = useState(false);
+  const [publicPortalNotice, setPublicPortalNotice] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   useEffect(() => {
     if (!initialTicketId) return;
@@ -104,6 +110,48 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     }
   }, [initialTicketId, issues]);
 
+  useEffect(() => {
+    if (!publicMode) return;
+    const trimmed = searchTerm.trim();
+    if (trimmed.length < 3) {
+      setPublicLookupTickets([]);
+      setIsSearchingPublic(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearchingPublic(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/public/customer-tickets/lookup?q=${encodeURIComponent(trimmed)}&status=${encodeURIComponent(filterStatus)}`
+        );
+        if (!res.ok) {
+          if (!cancelled) setIsSearchingPublic(false);
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        if (!cancelled && data && Array.isArray(data.tickets)) {
+          setPublicLookupTickets(data.tickets as Issue[]);
+          if (initialTicketId) {
+            const matched = (data.tickets as Issue[]).find(
+              (t) => t.id.toLowerCase() === initialTicketId.toLowerCase()
+            );
+            if (matched) setSelectedTicketId(matched.id);
+          }
+        }
+      } catch {
+      } finally {
+        if (!cancelled) setIsSearchingPublic(false);
+      }
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [publicMode, searchTerm, filterStatus, initialTicketId]);
+
   const filteredFaqs = FAQ_ITEMS.filter((item) => {
     const matchCat = faqCategory === 'الكل' || item.category === faqCategory;
     if (!matchCat) return false;
@@ -112,8 +160,26 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     return item.question.toLowerCase().includes(q) || item.answer.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
   });
 
+  // Merge newly submitted session tickets with server lookup tickets when in publicMode
+  const combinedSourceIssues: Issue[] = React.useMemo(() => {
+    if (!publicMode) return issues;
+    const map = new Map<string, Issue>();
+    for (const t of publicLookupTickets) {
+      if (t?.id) map.set(t.id, t);
+    }
+    for (const t of issues) {
+      if (t?.id && !map.has(t.id)) map.set(t.id, t);
+    }
+    return Array.from(map.values());
+  }, [publicMode, issues, publicLookupTickets]);
+
   // Find matching tickets by search term (Ticket ID, Phone, Client name, Email)
-  const filteredIssues = issues.filter((i) => {
+  const filteredIssues = combinedSourceIssues.filter((i) => {
+    if (publicMode) {
+      if (filterStatus === 'Open' && (i.status === 'Resolved' || i.status === 'Closed')) return false;
+      if (filterStatus === 'Resolved' && i.status !== 'Resolved' && i.status !== 'Closed') return false;
+      if (!searchTerm.trim()) return issues.some((localT) => localT.id === i.id);
+    }
     if (!searchTerm.trim()) return true;
     const term = searchTerm.toLowerCase();
     const matchesId = i.id.toLowerCase().includes(term);
@@ -122,27 +188,88 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     const matchesDesc = i.desc && i.desc.toLowerCase().includes(term);
     const matchesExt = i.externalOwnerDetails?.externalTicketId?.toLowerCase().includes(term);
     return matchesId || matchesClient || matchesPhone || matchesDesc || matchesExt;
- });
+  });
 
-  const selectedTicket = issues.find((i) => i.id === selectedTicketId);
+  const selectedTicket = combinedSourceIssues.find((i) => i.id === selectedTicketId);
 
-  const handleSendComment = (e: React.FormEvent) => {
+  const applyPublicTicketUpdate = (updatedTicket: Issue) => {
+    setPublicLookupTickets((prev) => {
+      const exists = prev.some((t) => t.id === updatedTicket.id);
+      return exists ? prev.map((t) => (t.id === updatedTicket.id ? updatedTicket : t)) : [updatedTicket, ...prev];
+    });
+    if (onUpdateIssue) {
+      onUpdateIssue(updatedTicket.id, updatedTicket);
+    }
+  };
+
+  const handleSendComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!clientCommentInput.trim() || !selectedTicketId) return;
-    if (onAddComment) {
-      onAddComment(selectedTicketId, clientCommentInput.trim());
-      setClientCommentInput('');
- }
- };
+    const cleanText = clientCommentInput.trim();
+    if (!cleanText || !selectedTicketId) return;
 
-  const handleRateCsat = (ticketId: string) => {
+    if (publicMode) {
+      setIsSubmittingPublicAction(true);
+      setPublicPortalNotice(null);
+      try {
+        const res = await fetch(`/api/public/customer-tickets/${encodeURIComponent(selectedTicketId)}/comment`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: cleanText }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ticket) {
+          applyPublicTicketUpdate(data.ticket as Issue);
+          setClientCommentInput('');
+          setPublicPortalNotice({ type: 'success', text: 'تم إرسال تعليقك بنجاح وسيتم إشعار فريق الدعم فوراً.' });
+        } else {
+          setPublicPortalNotice({ type: 'error', text: data?.error || 'تعذر إرسال التعليق، يرجى المحاولة مجدداً.' });
+        }
+      } catch {
+        setPublicPortalNotice({ type: 'error', text: 'تعذر الاتصال بالخادم، يرجى المحاولة مجدداً.' });
+      } finally {
+        setIsSubmittingPublicAction(false);
+      }
+      return;
+    }
+
+    if (onAddComment) {
+      onAddComment(selectedTicketId, cleanText);
+      setClientCommentInput('');
+    }
+  };
+
+  const handleRateCsat = async (ticketId: string) => {
+    if (publicMode) {
+      setIsSubmittingPublicAction(true);
+      setPublicPortalNotice(null);
+      try {
+        const res = await fetch(`/api/public/customer-tickets/${encodeURIComponent(ticketId)}/csat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ csat: selectedRating, clientNotes: ratingComment }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ticket) {
+          applyPublicTicketUpdate(data.ticket as Issue);
+          setPublicPortalNotice({ type: 'success', text: 'شكراً لك! تم تسجيل تقييمك بنجاح.' });
+        } else {
+          setPublicPortalNotice({ type: 'error', text: data?.error || 'تعذر تسجيل التقييم، يرجى المحاولة مجدداً.' });
+        }
+      } catch {
+        setPublicPortalNotice({ type: 'error', text: 'تعذر الاتصال بالخادم، يرجى المحاولة مجدداً.' });
+      } finally {
+        setIsSubmittingPublicAction(false);
+      }
+      return;
+    }
+
     if (onUpdateIssue) {
       onUpdateIssue(ticketId, {
         csat: selectedRating,
         clientNotes: ratingComment,
- });
- }
- };
+      });
+    }
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-8 animate-fadeIn" dir="rtl">
@@ -166,8 +293,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           </p>
 
           {/* Search Box */}
-          <div className="pt-2">
-            <div className="relative w-full">
+          <div className="pt-2 flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
               <span className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400">
                 <Search className="w-5 h-5" />
               </span>
@@ -179,9 +306,28 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 className="w-full bg-white/10 dark:bg-slate-900/80 border border-white/20 rounded-2xl pr-12 pl-4 py-3.5 text-white placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 backdrop-blur-md shadow-inner"
               />
             </div>
+            <button
+              type="button"
+              onClick={onOpenNewTicketModal}
+              className="px-5 py-3.5 bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-sm rounded-2xl shadow-lg shadow-indigo-900/40 transition cursor-pointer whitespace-nowrap"
+            >
+              + تسجيل بلاغ جديد
+            </button>
           </div>
         </div>
       </div>
+
+      {publicPortalNotice && (
+        <div
+          className={`px-4 py-3 rounded-2xl text-xs font-bold border ${
+            publicPortalNotice.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+          }`}
+        >
+          {publicPortalNotice.text}
+        </div>
+      )}
 
       {/* Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -201,7 +347,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     filterStatus === st 
                       ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs' 
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
- }`}
+                  }`}
                 >
                   {st === 'All' ? 'الكل' : st === 'Open' ? 'نشطة' : 'منجزة'}
                 </button>
@@ -210,11 +356,24 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           </div>
 
           <div className="space-y-3 max-h-[600px] overflow-y-auto pr-1">
-            {filteredIssues.length === 0 ? (
+            {isSearchingPublic ? (
+              <div className="text-center py-12 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-3">
+                <RefreshCw className="w-8 h-8 text-indigo-500 animate-spin mx-auto" />
+                <p className="font-bold text-slate-700 dark:text-slate-300 text-sm">جارٍ البحث عن البلاغ...</p>
+              </div>
+            ) : filteredIssues.length === 0 ? (
               <div className="text-center py-12 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-3">
                 <HelpCircle className="w-12 h-12 text-slate-400 mx-auto" />
-                <p className="font-bold text-slate-700 dark:text-slate-300 text-sm">لا توجد بلاغات مطابقة للبحث</p>
-                <p className="text-xs text-slate-500">جرب البحث برقم البلاغ INC أو رقم هاتف العميل.</p>
+                <p className="font-bold text-slate-700 dark:text-slate-300 text-sm">
+                  {publicMode && searchTerm.trim().length < 3
+                    ? 'أدخل رقم البلاغ أو رقم الهاتف للبحث'
+                    : 'لا توجد بلاغات مطابقة للبحث'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {publicMode && searchTerm.trim().length < 3
+                    ? 'اكتب 3 أحرف على الأقل مثل رقم البلاغ (INC-1001) أو اسم العميل أو رقم الهاتف.'
+                    : 'جرب البحث برقم البلاغ INC أو رقم هاتف العميل.'}
+                </p>
               </div>
             ) : (
               filteredIssues
@@ -222,7 +381,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   if (filterStatus === 'Open') return i.status !== 'Resolved' && i.status !== 'Closed';
                   if (filterStatus === 'Resolved') return i.status === 'Resolved' || i.status === 'Closed';
                   return true;
- })
+                })
                 .map((ticket) => {
                   const isSelected = selectedTicketId === ticket.id;
                   const breached = isTicketSlaBreached(ticket.createdAt, ticket.dueDate, ticket.status, ticket.slaPaused);
@@ -236,7 +395,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         isSelected
                           ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-500 dark:border-indigo-500 shadow-md ring-2 ring-indigo-400/20'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 shadow-2xs'
- }`}
+                      }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono font-black text-xs px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
@@ -248,7 +407,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                             : breached 
                             ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' 
                             : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
- }`}>
+                        }`}>
                           {isResolved ? 'منجز ✅' : breached ? 'متأخر 🔴' : 'قيد المعالجة ⏱️'}
                         </span>
                       </div>
@@ -269,7 +428,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                       </div>
                     </div>
                   );
- })
+                })
             )}
           </div>
         </div>
@@ -306,16 +465,18 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   </h2>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onSelectTicket && onSelectTicket(selectedTicket.id)}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>عرض التفاصيل الكاملة</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {!publicMode && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectTicket && onSelectTicket(selectedTicket.id)}
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>عرض التفاصيل الكاملة</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Status & SLA Grid */}
@@ -414,8 +575,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         />
                         <button
                           type="button"
+                          disabled={isSubmittingPublicAction}
                           onClick={() => handleRateCsat(selectedTicket.id)}
-                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
                         >
                           إرسال التقييم 🌟
                         </button>
@@ -471,7 +633,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     />
                     <button
                       type="submit"
-                      disabled={!clientCommentInput.trim()}
+                      disabled={!clientCommentInput.trim() || isSubmittingPublicAction}
                       className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
                     >
                       <span>إرسال</span>

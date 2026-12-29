@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   TrendingUp,
   Clock,
-  ClipboardCheck,
+  CalendarCheck,
   AlertCircle,
   CheckCircle2,
   WifiOff,
@@ -20,31 +20,28 @@ import {
   Mail,
   Send,
   Info,
-  Activity,
-  UserCheck,
-  Award,
-  RefreshCw,
 } from 'lucide-react';
 import { AppUser, GeneralSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
-import { verifyPassword, getDefaultPasswordForRole } from '../utils/password';
+import { verifyPassword } from '../utils/password';
 import {
   setSessionToken,
   recordRateLimitHit,
   isRateLimitResponse,
 } from '../utils/authSession';
-import {
-  supabase,
-  isSupabaseUrlReachable,
-  isSupabaseNetworkError,
-  markSupabaseUrlUnreachable,
-} from '../utils/supabaseClient';
 import { AmanToolLogo } from './AmanToolLogo';
 import { SystemShowcase3DBox } from './SystemShowcase3DBox';
-import toolBgImage from '../assets/tool-bg.jpg';
+
+export interface PublicAdminContact {
+  id: string;
+  name: string;
+  department: string;
+  email?: string;
+}
 
 interface LoginScreenProps {
   users: AppUser[];
+  adminContacts?: PublicAdminContact[];
   generalSettings: GeneralSettings;
   onLogin: (user: AppUser, rememberMe?: boolean) => void;
   onOpenCustomerPortal?: () => void;
@@ -105,6 +102,7 @@ type BannerNotice = {
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   users,
+  adminContacts,
   generalSettings,
   onLogin,
   onOpenCustomerPortal,
@@ -334,93 +332,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       }
 
       if (response.status === 401 || response.status === 400 || response.status === 403 || response.status === 422 || data?.status === 'error') {
-        const lowerId = cleanIdentifier.toLowerCase();
-        const matchedClientUser = users.find(
-          (u) =>
-            u.username.trim().toLowerCase() === lowerId ||
-            u.email.trim().toLowerCase() === lowerId
-        );
-
-        if (matchedClientUser) {
-          const clientPasswordOk = await verifyPassword(cleanPassword, matchedClientUser.password, matchedClientUser.role);
-          if (clientPasswordOk) {
-            setNotice({
-              type: 'success',
-              text: isEn
-                ? 'Signed in successfully. Redirecting to workspace...'
-                : 'تم تسجيل الدخول بنجاح، جارٍ التوجيه إلى لوحة العمل...',
-            });
-            setTimeout(() => {
-              setIsLoading(false);
-              onLogin(matchedClientUser, rememberMe);
-            }, 420);
-            return;
-          }
-          setNotice({
-            type: 'error',
-            text: isEn
-              ? 'Incorrect password. Please verify and try again.'
-              : 'كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
-          });
-          setIsLoading(false);
-          return;
-        }
-
-        // Cross-device fallback: if the server couldn't reach Supabase, check Supabase app_users directly from this browser
-        if (isSupabaseUrlReachable()) {
-          try {
-            const { data: sbUsers, error: sbErr } = await supabase.from('app_users').select('*');
-            if (sbErr && isSupabaseNetworkError(sbErr)) {
-              markSupabaseUrlUnreachable();
-            } else if (!sbErr && Array.isArray(sbUsers) && sbUsers.length > 0) {
-              const matchedRow = sbUsers.find(
-                (row: any) =>
-                  (typeof row.username === 'string' && row.username.trim().toLowerCase() === lowerId) ||
-                  (typeof row.email === 'string' && row.email.trim().toLowerCase() === lowerId)
-              );
-              if (matchedRow) {
-                const sbUser: AppUser = {
-                  id: matchedRow.id,
-                  name: matchedRow.name,
-                  username: matchedRow.username,
-                  email: matchedRow.email,
-                  role: matchedRow.role,
-                  department: matchedRow.department,
-                  avatar: matchedRow.avatar || matchedRow.name?.trim()?.charAt(0) || 'م',
-                  permissions: Array.isArray(matchedRow.permissions) ? matchedRow.permissions : [],
-                  password: matchedRow.password || getDefaultPasswordForRole(matchedRow.role),
-                };
-                const sbPasswordOk = await verifyPassword(cleanPassword, sbUser.password, sbUser.role);
-                if (sbPasswordOk) {
-                  setNotice({
-                    type: 'success',
-                    text: isEn
-                      ? 'Signed in successfully. Redirecting to workspace...'
-                      : 'تم تسجيل الدخول بنجاح، جارٍ التوجيه إلى لوحة العمل...',
-                  });
-                  setTimeout(() => {
-                    setIsLoading(false);
-                    onLogin(sbUser, rememberMe);
-                  }, 420);
-                  return;
-                }
-                setNotice({
-                  type: 'error',
-                  text: isEn
-                    ? 'Incorrect password. Please verify and try again.'
-                    : 'كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
-                });
-                setIsLoading(false);
-                return;
-              }
-            }
-          } catch (err) {
-            if (isSupabaseNetworkError(err)) {
-              markSupabaseUrlUnreachable();
-            }
-          }
-        }
-
         const code = data?.code;
         if (code === 'INVALID_PASSWORD') {
           setNotice({
@@ -441,7 +352,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             type: 'error',
             text: isEn
               ? 'Incorrect username/email or password. Please verify and try again.'
-              : 'اسم المستخدم أو كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.',
+              : (data?.error || 'اسم المستخدم أو كلمة المرور غير صحيحة، يرجى التحقق والمحاولة مرة أخرى.'),
           });
         }
         setIsLoading(false);
@@ -602,247 +513,307 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
-  const adminsList = users.filter((u) => u.role === 'Admin');
-
-  const features = [
-    {
-      icon: ShieldCheck,
-      label: isEn ? 'SLA Monitoring' : 'مراقبة SLA',
-    },
-    {
-      icon: TrendingUp,
-      label: isEn ? 'CSAT Analytics' : 'تحليلات CSAT',
-    },
-    {
-      icon: Clock,
-      label: isEn ? 'Work Timer' : 'مؤقت العمل',
-    },
-    {
-      icon: ClipboardCheck,
-      label: isEn ? 'Activity Tracking' : 'تتبع الأنشطة',
-    },
-  ];
-
-  const sloganWords = isEn
-    ? ['Track', 'Optimize', 'Operate', 'Lead']
-    : ['تتبّع', 'حسّن', 'شغّل', 'قُد'];
+  const adminsList =
+    Array.isArray(adminContacts) && adminContacts.length > 0
+      ? adminContacts
+      : users.filter((u) => u.role === 'Admin');
 
   return (
     <div
       dir="rtl"
-      className={`min-h-screen w-full relative overflow-x-hidden bg-[#003B64] text-white flex flex-col selection:bg-[#00D5E5] selection:text-[#003B64] ${
+      className={`min-h-screen w-full relative overflow-hidden bg-[#01294B] text-white flex flex-col justify-between selection:bg-[#00D5E5] selection:text-[#003B64] ${
         isEn ? "font-['Plus_Jakarta_Sans',sans-serif]" : "font-['Cairo',sans-serif]"
       }`}
     >
-      {/* Full-Screen Deep Navy -> Teal/Cyan Curved Geometric Background */}
-      <div className="fixed inset-0 z-0 pointer-events-none select-none bg-[#003B64]" dir="ltr">
-        <img
-          src={toolBgImage}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-right opacity-45 brightness-[1.15] contrast-[1.08]"
-        />
+      {/* Full-Screen Studio Office Horizon + Deep Navy Diagonal Lighting + Curved Cyan Edge Ribbons */}
+      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden" dir="ltr">
+        {/* Base Deep Corporate Navy Gradient */}
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(132deg, rgba(0, 59, 100, 0.92) 0%, rgba(0, 75, 120, 0.84) 48%, rgba(0, 181, 197, 0.42) 100%)',
+              'linear-gradient(125deg, #022749 0%, #033E71 42%, #055A94 74%, #02325B 100%)',
           }}
         />
-        {/* Soft Ambient Cyan Glows */}
+
+        {/* Soft Diagonal Studio Light Shafts */}
         <div
-          className="absolute inset-0"
+          className="absolute -top-24 left-[28%] w-[520px] h-[120%] opacity-22 rotate-[26deg]"
+          style={{
+            background: 'linear-gradient(90deg, transparent 0%, rgba(125, 232, 245, 0.28) 50%, transparent 100%)',
+          }}
+        />
+        <div
+          className="absolute -top-32 left-[48%] w-[360px] h-[120%] opacity-15 rotate-[26deg]"
+          style={{
+            background: 'linear-gradient(90deg, transparent 0%, rgba(0, 213, 229, 0.32) 50%, transparent 100%)',
+          }}
+        />
+
+        {/* Soft-Focus Daylight Office Window & Indoor Potted Plant Silhouette on Far Left */}
+        <div className="hidden md:block absolute top-0 left-0 bottom-[26%] w-[26%] opacity-42">
+          {/* Bright daylight window gradient */}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse at 12% 38%, rgba(168, 235, 255, 0.48) 0%, rgba(18, 108, 168, 0.25) 48%, transparent 78%)',
+            }}
+          />
+          {/* Window mullions */}
+          <div className="absolute inset-y-0 left-[5%] w-1.5 bg-[#04345C]/45 blur-[2px]" />
+          <div className="absolute inset-y-0 left-[12%] w-1.5 bg-[#04345C]/40 blur-[2px]" />
+          <div className="absolute inset-y-0 left-[19%] w-1 bg-[#04345C]/30 blur-[2px]" />
+          <div className="absolute top-[42%] left-0 w-[26%] h-1 bg-[#04345C]/35 blur-[2px]" />
+          {/* Blurred green potted plant on far left desk */}
+          <div className="absolute bottom-2 left-3 w-24 h-36 blur-[3px] opacity-85">
+            <svg viewBox="0 0 100 140" className="w-full h-full">
+              <ellipse cx="42" cy="52" rx="18" ry="26" transform="rotate(-18 42 52)" fill="#1D7A6E" />
+              <ellipse cx="58" cy="48" rx="16" ry="24" transform="rotate(14 58 48)" fill="#279282" />
+              <ellipse cx="48" cy="34" rx="14" ry="22" fill="#32A896" />
+              <path d="M28,88 L72,88 L66,134 L34,134 Z" fill="#DDEEF8" opacity="0.9" />
+            </svg>
+          </div>
+        </div>
+
+        {/* Glossy Reflective Blue Glass Desk Plane (Lower Studio Horizon) */}
+        <div
+          className="absolute inset-x-0 bottom-0 h-[34%]"
           style={{
             background:
-              'radial-gradient(circle at 22% 35%, rgba(0, 213, 229, 0.24) 0%, transparent 48%), radial-gradient(circle at 82% 82%, rgba(0, 181, 197, 0.22) 0%, transparent 44%)',
+              'linear-gradient(180deg, rgba(8, 92, 152, 0.42) 0%, rgba(4, 52, 95, 0.84) 24%, #022646 72%, #011B34 100%)',
+            borderTop: '1px solid rgba(125, 232, 245, 0.22)',
           }}
         />
-        {/* Curved Geometric Edge Shapes */}
+        {/* Subtle Desk Surface Specular Reflection Under Laptop */}
+        <div
+          className="hidden lg:block absolute bottom-[8%] left-[14%] w-[44%] h-[20%] opacity-45"
+          style={{
+            background:
+              'radial-gradient(ellipse at center, rgba(0, 213, 229, 0.34) 0%, rgba(14, 130, 198, 0.16) 52%, transparent 78%)',
+            filter: 'blur(18px)',
+          }}
+        />
+
+        {/* Sweeping Curved Bright Cyan Ribbons on Page Edges */}
         <svg
           aria-hidden="true"
           viewBox="0 0 1440 900"
           preserveAspectRatio="none"
-          className="absolute inset-0 w-full h-full opacity-25"
+          className="absolute inset-0 w-full h-full"
         >
-          <path d="M0,0 L420,0 C260,260 190,480 0,720 Z" fill="#00D5E5" fillOpacity="0.18" />
-          <path d="M1440,900 L960,900 C1120,660 1260,480 1440,300 Z" fill="#00B5C5" fillOpacity="0.22" />
+          <defs>
+            <linearGradient id="amanTopLeftWave" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#6AF5FF" />
+              <stop offset="48%" stopColor="#00C4D8" />
+              <stop offset="100%" stopColor="#006CA8" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="amanRightSweep" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#00B5C5" stopOpacity="0.45" />
+              <stop offset="55%" stopColor="#00DDF0" stopOpacity="0.92" />
+              <stop offset="100%" stopColor="#5CF5FF" stopOpacity="0.95" />
+            </linearGradient>
+            <linearGradient id="amanBottomRightSweep" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#0082B8" />
+              <stop offset="45%" stopColor="#00CAE0" />
+              <stop offset="100%" stopColor="#63F3FF" />
+            </linearGradient>
+          </defs>
+
+          {/* Top-Left Diagonal Curved Cyan Accent */}
+          <path d="M0,0 L165,0 C115,92 65,165 0,245 Z" fill="url(#amanTopLeftWave)" opacity="0.92" />
+          <path d="M0,0 L235,0 C165,120 95,215 0,320 Z" fill="#00D5E5" opacity="0.22" />
+
+          {/* Top-Right & Right-Edge Layered Curved Ribbons Behind Login Card */}
+          <path d="M1110,0 L1440,0 L1440,540 C1345,355 1245,165 1110,0 Z" fill="#009EC4" opacity="0.52" />
+          <path d="M1230,0 L1440,0 L1440,420 C1375,260 1310,120 1230,0 Z" fill="url(#amanRightSweep)" opacity="0.88" />
+
+          {/* Bottom-Right Sweeping Cyan Wave Under Login Card */}
+          <path
+            d="M495,900 C795,845 1145,745 1440,485 L1440,900 Z"
+            fill="url(#amanBottomRightSweep)"
+            opacity="0.95"
+          />
+          <path
+            d="M665,900 C925,845 1205,760 1440,585 L1440,900 Z"
+            fill="#56F2FF"
+            opacity="0.42"
+          />
         </svg>
       </div>
 
-      {/* Top Corner Language Selector */}
-      <header dir="ltr" className="w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 pt-4 sm:pt-6 flex justify-end relative z-40">
-        <div className="relative" ref={langMenuRef}>
+      {/* Discreet Top-Left Language Switcher */}
+      <div className="absolute top-3.5 left-4 sm:left-6 z-40" ref={langMenuRef} dir="ltr">
+        <button
+          type="button"
+          onClick={() => setShowLangDropdown((prev) => !prev)}
+          aria-haspopup="listbox"
+          aria-expanded={showLangDropdown}
+          aria-label={isEn ? 'Select language' : 'اختر اللغة'}
+          className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#002847]/65 hover:bg-[#00345D]/85 backdrop-blur-md border border-white/25 hover:border-[#00E5F5]/65 text-white text-xs font-semibold transition-all duration-200 cursor-pointer shadow-md"
+        >
+          {isEn ? <EnglandFlagSvg /> : <SaudiFlagSvg />}
+          <span className="whitespace-nowrap">{isEn ? 'English' : 'العربية'}</span>
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-white/75 transition-transform duration-200 ${
+              showLangDropdown ? 'rotate-180 text-[#00E5F5]' : ''
+            }`}
+          />
+        </button>
+
+        <div
+          role="listbox"
+          aria-label={isEn ? 'Available languages' : 'اللغات المتاحة'}
+          className={`absolute left-0 top-full mt-2 w-44 rounded-2xl bg-[#00243A]/95 backdrop-blur-xl border border-white/15 shadow-[0_20px_50px_rgba(0,12,24,0.65)] p-1.5 origin-top-left transition-all duration-200 ${
+            showLangDropdown
+              ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
+              : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
+          }`}
+        >
           <button
             type="button"
-            onClick={() => setShowLangDropdown((prev) => !prev)}
-            aria-haspopup="listbox"
-            aria-expanded={showLangDropdown}
-            aria-label={isEn ? 'Select language' : 'اختر اللغة'}
-            className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#002B43]/45 hover:bg-[#002B43]/70 backdrop-blur-md border border-white/20 hover:border-[#00B4C7]/60 text-white text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00B4C7]"
-          >
-            {isEn ? <EnglandFlagSvg /> : <SaudiFlagSvg />}
-            <span className="whitespace-nowrap">{isEn ? 'English' : 'العربية'}</span>
-            <ChevronDown
-              className={`w-4 h-4 text-white/75 transition-transform duration-200 ${
-                showLangDropdown ? 'rotate-180 text-[#00B4C7]' : ''
-              }`}
-            />
-          </button>
-
-          {/* Animated Language Dropdown */}
-          <div
-            role="listbox"
-            aria-label={isEn ? 'Available languages' : 'اللغات المتاحة'}
-            className={`absolute right-0 top-full mt-2 w-48 rounded-2xl bg-[#00243A]/95 backdrop-blur-xl border border-white/15 shadow-[0_20px_50px_rgba(0,12,24,0.65)] p-1.5 origin-top-right transition-all duration-200 ${
-              showLangDropdown
-                ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
-                : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
+            role="option"
+            aria-selected={language === 'en'}
+            onClick={() => {
+              setLanguage('en');
+              setShowLangDropdown(false);
+            }}
+            className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+              language === 'en'
+                ? 'bg-[#00B4C7]/25 text-white border border-[#00B4C7]/45'
+                : 'text-slate-200 hover:bg-white/10 hover:text-white border border-transparent'
             }`}
           >
-            <button
-              type="button"
-              role="option"
-              aria-selected={language === 'en'}
-              onClick={() => {
-                setLanguage('en');
-                setShowLangDropdown(false);
-              }}
-              className={`w-full px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                language === 'en'
-                  ? 'bg-[#00B4C7]/20 text-white border border-[#00B4C7]/45'
-                  : 'text-slate-200 hover:bg-white/10 hover:text-white border border-transparent'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <EnglandFlagSvg />
-                <span>English</span>
-              </span>
-              {language === 'en' && <Check className="w-4 h-4 text-[#00B4C7]" />}
-            </button>
+            <span className="flex items-center gap-2">
+              <EnglandFlagSvg />
+              <span>English</span>
+            </span>
+            {language === 'en' && <Check className="w-3.5 h-3.5 text-[#00D5E5]" />}
+          </button>
 
-            <button
-              type="button"
-              role="option"
-              aria-selected={language === 'ar'}
-              onClick={() => {
-                setLanguage('ar');
-                setShowLangDropdown(false);
-              }}
-              className={`w-full px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer mt-1 font-['Cairo',sans-serif] ${
-                language === 'ar'
-                  ? 'bg-[#00B4C7]/20 text-white border border-[#00B4C7]/45'
-                  : 'text-slate-200 hover:bg-white/10 hover:text-white border border-transparent'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <SaudiFlagSvg />
-                <span>العربية</span>
-              </span>
-              {language === 'ar' && <Check className="w-4 h-4 text-[#00B4C7]" />}
-            </button>
-          </div>
+          <button
+            type="button"
+            role="option"
+            aria-selected={language === 'ar'}
+            onClick={() => {
+              setLanguage('ar');
+              setShowLangDropdown(false);
+            }}
+            className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer mt-1 font-['Cairo',sans-serif] ${
+              language === 'ar'
+                ? 'bg-[#00B4C7]/25 text-white border border-[#00B4C7]/45'
+                : 'text-slate-200 hover:bg-white/10 hover:text-white border border-transparent'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <SaudiFlagSvg />
+              <span>العربية</span>
+            </span>
+            {language === 'ar' && <Check className="w-3.5 h-3.5 text-[#00D5E5]" />}
+          </button>
         </div>
-      </header>
+      </div>
 
-      {/* Main Split-Screen Container: Desktop 40% Right Login Card | 60% Left Branding & 3D Laptop; Mobile Login First */}
+      {/* Main Split-Screen Container: 60% Left Branding & Laptop | 40% Right White Login Card */}
       <main
         dir="ltr"
-        className="w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 pb-6 pt-2 flex-1 flex items-center relative z-10"
+        className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-6 sm:pt-8 pb-3 flex-1 flex items-center relative z-10"
       >
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-          {/* LEFT SIDE (60%) – AMAN TOOL Branding + Headline + 3D Laptop Showcase */}
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-8 items-center">
+          {/* LEFT SECTION (60%) – AMAN TOOL Logo, Headline, Description & 3D Silver Laptop */}
           <section
             dir={direction}
             aria-label={isEn ? 'AMAN TOOL Brand Overview' : 'نبذة عن منظومة AMAN TOOL'}
-            className="order-2 lg:order-1 lg:col-span-7 flex flex-col items-center text-center justify-center space-y-4 sm:space-y-5 tool-fade-up"
+            className="order-2 lg:order-1 lg:col-span-7 flex flex-col items-center text-center justify-center space-y-3 sm:space-y-4 tool-fade-up"
           >
-            {/* 1. Main Logo */}
+            {/* Main Logo */}
             <div className="flex items-center justify-center">
               <AmanToolLogo
                 systemName={systemName}
                 variant="dark"
                 size="lg"
-                className="drop-shadow-[0_12px_28px_rgba(0,24,48,0.45)]"
+                className="drop-shadow-[0_8px_22px_rgba(0,18,38,0.45)]"
               />
             </div>
 
-            {/* 2. Exact Headline & Description */}
-            <div className="space-y-2.5 max-w-2xl tool-fade-up tool-fade-delay-1">
-              <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black leading-[1.2] tracking-tight text-balance">
+            {/* Headline & Subtitle */}
+            <div className="space-y-2 max-w-2xl tool-fade-up tool-fade-delay-1">
+              <h1 className="text-[28px] sm:text-4xl lg:text-[42px] font-black leading-[1.2] tracking-tight text-balance">
                 <span className="text-white">
-                  {isEn ? 'Smarter Operations.. ' : 'عمليات أكثر ذكاءً.. '}
+                  {isEn ? 'Smarter Operations .. ' : 'عمليات أكثر ذكاءً .. '}
                 </span>
-                <span className="text-[#00D5E5]">
+                <span className="text-[#00E5F5]">
                   {isEn ? 'Greater Impact' : 'وتأثير أكبر'}
                 </span>
               </h1>
-              <p className="text-xs sm:text-sm lg:text-[15px] text-slate-200/90 leading-relaxed max-w-xl mx-auto">
+              <p className="text-xs sm:text-sm lg:text-[15px] text-slate-100/90 leading-relaxed max-w-xl mx-auto font-medium">
                 {isEn
-                  ? 'A new dimension to manage your business through Aman. Track your operations, connect your services, and monitor performance and reports in one place.'
-                  : 'تعدد جديد لإدارة أعمالك عبر أمان، تابع أعمال شركتك، اربط خدماتك وراقب الأداء والتقارير في مكان واحد.'}
+                  ? 'A new dimension to manage your business through Aman. Track your company operations, connect your services, and monitor performance, reports and service in one place.'
+                  : 'تعدد جديد لإدارة أعمالك عبر أمان، تابع أعمال شركتك، اربط خدماتك وراقب الأداء والتقارير والخدمة في مكان واحد.'}
               </p>
             </div>
 
-            {/* 3. Realistic 3D Laptop + Dashboard + Floating Icons & Info Cards */}
+            {/* 3D Silver Laptop + Cyan Ring + 3 Floating Glass Icons */}
             <div className="w-full pt-1 tool-fade-up tool-fade-delay-2">
-              <SystemShowcase3DBox
-                systemName={systemName}
-                isEn={isEn}
-                onPrimaryCardClick={() => {
-                  document.getElementById('tool-login-identifier')?.focus();
-                }}
-                onSecondaryCardClick={() => {
-                  if (onOpenCustomerPortal) {
-                    onOpenCustomerPortal();
-                  } else {
-                    document.getElementById('tool-login-identifier')?.focus();
-                  }
-                }}
-              />
+              <SystemShowcase3DBox systemName={systemName} isEn={isEn} />
             </div>
           </section>
 
-          {/* RIGHT SIDE (40%) – Large White Enterprise Login Card */}
+          {/* RIGHT SECTION (40%) – Large White Corporate Login Card */}
           <section
             dir={direction}
             aria-label={isEn ? 'Sign in form' : 'نموذج تسجيل الدخول'}
             className="order-1 lg:order-2 lg:col-span-5 flex flex-col items-center lg:items-end tool-fade-up tool-fade-delay-1"
           >
-            <div className="w-full max-w-[455px] bg-white rounded-[30px] shadow-[0_30px_70px_-14px_rgba(0,22,44,0.62)] border border-white/90 p-7 sm:p-9 text-[#07365A] relative overflow-hidden">
-              {/* Subtle top-right cyan ambient accent */}
-              <div
+            <div className="w-full max-w-[445px] bg-white rounded-[30px] shadow-[0_32px_72px_-12px_rgba(0,18,40,0.68)] border border-white/95 px-7 py-8 sm:px-9 sm:py-9 text-[#07365A] relative overflow-hidden">
+              {/* Top-Right Bright Cyan Curved Corner Accent inside White Card (matches reference card) */}
+              <svg
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full opacity-20"
-                style={{
-                  background: 'radial-gradient(circle, #00D5E5 0%, transparent 70%)',
-                }}
-              />
+                viewBox="0 0 180 180"
+                className="pointer-events-none absolute top-0 right-0 w-28 h-28 sm:w-32 sm:h-32"
+              >
+                <defs>
+                  <linearGradient id="amanCardCornerSwoop" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#00C4D8" />
+                    <stop offset="100%" stopColor="#3EF2FF" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M25,0 L180,0 L180,155 C142,88 102,42 25,0 Z"
+                  fill="url(#amanCardCornerSwoop)"
+                  opacity="0.92"
+                />
+                <path
+                  d="M72,0 L180,0 L180,110 C148,58 118,28 72,0 Z"
+                  fill="#00B5C5"
+                  opacity="0.55"
+                />
+              </svg>
 
               {/* Login Header: Original AMAN TOOL Logo */}
-              <div className="flex items-center justify-center mb-4 relative z-10">
+              <div className="flex items-center justify-center mb-3.5 relative z-10">
                 <AmanToolLogo systemName={systemName} variant="light" size="lg" />
               </div>
 
-              {/* Title + delicate cyan underline */}
+              {/* Title + Centered Subtle Cyan Line */}
               <div className="text-center mb-6 relative z-10">
-                <h2 className="text-xl sm:text-[22px] font-extrabold text-[#07365A]">
+                <h2 className="text-xl sm:text-[23px] font-black text-[#07365A]">
                   {isEn ? 'Sign in to your account' : 'تسجيل الدخول إلى حسابك'}
                 </h2>
                 <div
                   aria-hidden="true"
-                  className="mx-auto mt-2.5 h-[2px] w-48 max-w-[78%] rounded-full"
+                  className="mx-auto mt-2.5 h-[1.5px] w-56 max-w-[82%] rounded-full"
                   style={{
                     background: 'linear-gradient(90deg, transparent 0%, #00D5E5 50%, transparent 100%)',
                   }}
                 />
               </div>
 
-              {/* Feedback Status Message (Validation / Auth Error / Connection / Success / Microsoft Info) */}
+              {/* Status Banner */}
               {notice && (
                 <div
                   role="alert"
-                  className={`mb-5 px-3.5 py-3 rounded-xl border text-xs sm:text-[13px] font-semibold flex items-start gap-2.5 leading-relaxed ${
+                  className={`mb-4 px-3.5 py-2.5 rounded-xl border text-xs sm:text-[13px] font-semibold flex items-start gap-2.5 leading-relaxed relative z-10 ${
                     notice.type === 'success'
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                       : notice.type === 'connection'
@@ -866,19 +837,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
 
               {/* Login Form */}
-              <form onSubmit={handleSubmit} noValidate className="space-y-4">
-                {/* 3. Username or Email Address */}
+              <form onSubmit={handleSubmit} noValidate className="space-y-3.5 relative z-10">
+                {/* Username Field */}
                 <div>
                   <label htmlFor="tool-login-identifier" className="sr-only">
                     {isEn ? 'Username or Email Address' : 'اسم المستخدم أو البريد الإلكتروني'}
                   </label>
-                  <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 focus-within:bg-white focus-within:border-[#0866FF] focus-within:ring-4 focus-within:ring-[#0866FF]/10 transition-all duration-150 overflow-hidden">
+                  <div className="flex items-center rounded-xl border border-[#DCE7F2] bg-[#FAFBFD] focus-within:bg-white focus-within:border-[#0099D6] focus-within:ring-4 focus-within:ring-[#00B5C5]/12 transition-all duration-150 overflow-hidden">
                     <div
-                      className={`px-3.5 py-3 text-slate-400 border-slate-200/80 flex items-center justify-center ${
+                      className={`px-3.5 py-3 text-[#004B78] border-[#DCE7F2] flex items-center justify-center ${
                         isEn ? 'border-r' : 'border-l'
                       }`}
                     >
-                      <User className="w-4.5 h-4.5 text-[#002B43]/70" />
+                      <User className="w-4.5 h-4.5" />
                     </div>
                     <input
                       id="tool-login-identifier"
@@ -890,23 +861,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         if (notice) setNotice(null);
                       }}
                       placeholder="Mohamed.abbas"
-                      className="w-full bg-transparent px-3.5 py-3 text-sm text-[#07365A] placeholder:text-slate-400 focus:outline-none font-semibold"
+                      className="w-full bg-transparent px-3.5 py-3 text-sm text-[#07365A] placeholder:text-[#07365A]/65 focus:outline-none font-semibold"
                     />
                   </div>
                 </div>
 
-                {/* 4 & 5. Password + Show/Hide Icon */}
+                {/* Password Field */}
                 <div>
                   <label htmlFor="tool-login-password" className="sr-only">
                     {isEn ? 'Password' : 'كلمة المرور'}
                   </label>
-                  <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 focus-within:bg-white focus-within:border-[#0866FF] focus-within:ring-4 focus-within:ring-[#0866FF]/10 transition-all duration-150 overflow-hidden">
+                  <div className="flex items-center rounded-xl border border-[#DCE7F2] bg-[#FAFBFD] focus-within:bg-white focus-within:border-[#0099D6] focus-within:ring-4 focus-within:ring-[#00B5C5]/12 transition-all duration-150 overflow-hidden">
                     <div
-                      className={`px-3.5 py-3 text-slate-400 border-slate-200/80 flex items-center justify-center ${
+                      className={`px-3.5 py-3 text-[#004B78] border-[#DCE7F2] flex items-center justify-center ${
                         isEn ? 'border-r' : 'border-l'
                       }`}
                     >
-                      <Lock className="w-4.5 h-4.5 text-[#002B43]/70" />
+                      <Lock className="w-4.5 h-4.5" />
                     </div>
                     <input
                       id="tool-login-password"
@@ -917,8 +888,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         setPassword(e.target.value);
                         if (notice) setNotice(null);
                       }}
-                      placeholder="••••••••"
-                      className="w-full bg-transparent px-3.5 py-3 text-sm text-[#07365A] placeholder:text-slate-400 focus:outline-none font-medium"
+                      placeholder="••••••"
+                      className="w-full bg-transparent px-3.5 py-3 text-sm text-[#07365A] placeholder:text-[#07365A]/80 placeholder:tracking-[0.2em] focus:outline-none font-bold"
                     />
                     <button
                       type="button"
@@ -932,16 +903,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           ? 'Show password'
                           : 'إظهار كلمة المرور'
                       }
-                      className="px-3.5 py-3 text-slate-400 hover:text-[#00243A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:text-[#0866FF]"
+                      className="px-3.5 py-3 text-[#07365A]/75 hover:text-[#004B78] transition-colors cursor-pointer focus-visible:outline-none"
                     >
                       {showPassword ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
                     </button>
                   </div>
                 </div>
 
-                {/* 6 & 7. Remember Me & Forgot Password? */}
+                {/* Remember Me & Forgot Password */}
                 <div className="flex items-center justify-between pt-0.5 text-xs sm:text-[13px]">
-                  <label className="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700 font-medium">
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none text-[#07365A] font-semibold">
                     <input
                       type="checkbox"
                       checked={rememberMe}
@@ -955,9 +926,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           }
                         } catch {}
                       }}
-                      className="w-4 h-4 rounded border-slate-300 text-[#0866FF] focus:ring-[#0866FF] accent-[#0866FF] cursor-pointer"
+                      className="w-4 h-4 rounded border-slate-300 text-[#0D6EFD] focus:ring-[#0D6EFD] accent-[#0D6EFD] cursor-pointer"
                     />
-                    <span>{isEn ? 'Remember Me' : 'تذكرني'}</span>
+                    <span>{isEn ? 'Remember me' : 'أتذكرني'}</span>
                   </label>
 
                   <button
@@ -967,19 +938,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       setForgotFeedback(null);
                       setShowForgotModal(true);
                     }}
-                    className="font-semibold text-[#0866FF] hover:text-[#002B43] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0866FF] rounded"
+                    className="font-bold text-[#0D6EFD] hover:text-[#004B78] transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    {isEn ? 'Forgot Password?' : 'نسيت كلمة المرور؟'}
+                    {isEn ? 'Forgot password?' : 'نسيت كلمة المرور؟'}
                   </button>
                 </div>
 
-                {/* 8. Sign In Button (Cyan -> Ocean Blue matching أمان | TOOL identity) */}
+                {/* Sign In Button (Bright Cyan -> Deep Blue gradient) */}
                 <button
                   type="submit"
                   disabled={isLoading || isMsLoading}
-                  className="w-full py-3.5 px-5 rounded-xl text-white font-bold text-sm sm:text-[15px] shadow-[0_12px_28px_-6px_rgba(0,130,184,0.52)] hover:shadow-[0_16px_34px_-6px_rgba(0,90,167,0.56)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00A8C6]"
+                  className="w-full py-3.5 px-5 rounded-xl text-white font-bold text-sm sm:text-[15px] shadow-[0_12px_26px_-6px_rgba(0,118,214,0.55)] hover:shadow-[0_16px_32px_-6px_rgba(0,95,195,0.62)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed mt-1"
                   style={{
-                    background: 'linear-gradient(90deg, #00D5E5 0%, #00B5C5 48%, #004B78 100%)',
+                    background: 'linear-gradient(90deg, #00D2E2 0%, #009DE2 42%, #0058B8 100%)',
                   }}
                 >
                   {isLoading ? (
@@ -996,39 +967,39 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </button>
               </form>
 
-              {/* 9. OR Divider */}
-              <div className="relative my-5 flex items-center justify-center">
+              {/* Divider */}
+              <div className="relative my-4 flex items-center justify-center z-10">
                 <div className="w-full h-px bg-slate-200" />
-                <span className="px-3 bg-white text-xs font-medium text-slate-400 uppercase tracking-wider shrink-0">
+                <span className="px-3 bg-white text-xs font-bold text-[#07365A]/75 shrink-0">
                   {isEn ? 'or' : 'أو'}
                 </span>
                 <div className="w-full h-px bg-slate-200" />
               </div>
 
-              {/* 10. Sign in with Microsoft Button */}
+              {/* Microsoft SSO Button */}
               <button
                 type="button"
                 onClick={handleMicrosoftSignIn}
                 disabled={isLoading || isMsLoading}
-                className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-[#00243A] font-semibold text-xs sm:text-sm transition-all duration-150 flex items-center justify-center gap-2.5 shadow-xs hover:shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0866FF]"
+                className="relative z-10 w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 border border-[#DCE7F2] hover:border-slate-300 text-[#07365A] font-bold text-xs sm:text-sm transition-all duration-150 flex items-center justify-center gap-2.5 shadow-2xs hover:shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {isMsLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#0866FF]" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#0D6EFD]" />
                 ) : (
                   <MicrosoftLogoSvg className="w-4.5 h-4.5 shrink-0" />
                 )}
                 <span>{isEn ? 'Sign in with Microsoft' : 'تسجيل الدخول باستخدام Microsoft'}</span>
               </button>
 
-              {/* 11. Bottom Card Prompt */}
-              <div className="mt-6 text-center text-xs sm:text-[13px] text-slate-600">
+              {/* Support Footer Link */}
+              <div className="mt-5 text-center text-xs sm:text-[13px] text-[#07365A] font-medium relative z-10">
                 <span>{isEn ? "Don't have an account?" : 'ليس لديك حساب؟'} </span>
                 <button
                   type="button"
                   onClick={() => setShowContactAdminModal(true)}
-                  className="font-bold text-[#0866FF] hover:text-[#002B43] hover:underline underline-offset-4 transition-colors cursor-pointer"
+                  className="font-bold text-[#0D6EFD] hover:text-[#004B78] hover:underline underline-offset-4 transition-colors cursor-pointer"
                 >
-                  {isEn ? 'Contact Administrator' : 'التواصل مع مسؤول النظام'}
+                  {isEn ? 'Contact System Admin' : 'التواصل مع مسؤول النظام'}
                 </button>
               </div>
             </div>
@@ -1036,40 +1007,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       </main>
 
-      {/* Bottom Features Bar (4 items in Navy Rounded Bar) */}
+      {/* Bottom Features Bar (Single-line 4 items in dark navy bar matching reference image) */}
       <footer
         dir={direction}
-        className="w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 pb-6 pt-2 relative z-20"
+        className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pb-5 pt-1 relative z-20"
       >
         <div
-          className={`w-full rounded-2xl bg-[#003B64]/88 backdrop-blur-xl border border-[#00D5E5]/30 shadow-[0_16px_40px_-10px_rgba(0,18,38,0.65)] px-4 sm:px-6 py-3.5 grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-0 lg:divide-x ${
+          className={`w-full lg:w-[88%] rounded-[22px] bg-[#032645]/92 backdrop-blur-xl border border-[#00D5E5]/22 shadow-[0_14px_34px_-10px_rgba(0,14,32,0.72)] px-4 sm:px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-0 lg:divide-x ${
             isEn ? '' : 'lg:divide-x-reverse'
-          } divide-white/15`}
+          } divide-white/20`}
         >
           {[
-            { icon: Activity, ar: 'تابع الأنشطة', en: 'Activity Tracking' },
-            { icon: UserCheck, ar: 'موقف العميل', en: 'Customer Status' },
-            { icon: Award, ar: 'تقارير CSAT', en: 'CSAT Reports' },
-            { icon: RefreshCw, ar: 'مزامنة SLA', en: 'SLA Synchronization' },
+            { icon: ShieldCheck, ar: 'مزامنة SLA', en: 'SLA Sync', onClick: undefined },
+            { icon: TrendingUp, ar: 'تقارير CSAT', en: 'CSAT Reports', onClick: undefined },
+            { icon: Clock, ar: 'موقف العميل', en: 'Customer Status', onClick: onOpenCustomerPortal },
+            { icon: CalendarCheck, ar: 'تابع الأنشطة', en: 'Track Activities', onClick: undefined },
           ].map((feat) => {
             const Icon = feat.icon;
             return (
-              <div
+              <button
                 key={feat.en}
-                className="flex items-center justify-center gap-2.5 px-3 py-1 select-none"
+                type="button"
+                onClick={feat.onClick || (() => document.getElementById('tool-login-identifier')?.focus())}
+                className="flex items-center justify-center gap-2.5 px-3 py-1 text-white hover:text-[#66F0FA] transition-colors cursor-pointer select-none"
               >
-                <span className="w-8 h-8 rounded-xl bg-[#00D5E5]/15 border border-[#00D5E5]/35 text-[#00D5E5] flex items-center justify-center shrink-0">
-                  <Icon className="w-4 h-4" />
+                <Icon className="w-5 h-5 text-[#00D5E5] shrink-0 stroke-[2]" />
+                <span className="text-xs sm:text-sm font-bold whitespace-nowrap">
+                  {isEn ? feat.en : feat.ar}
                 </span>
-                <div className="min-w-0 leading-tight">
-                  <div className="text-xs sm:text-[13px] font-extrabold text-white truncate">
-                    {isEn ? feat.en : feat.ar}
-                  </div>
-                  <div className="text-[10px] font-semibold text-[#7DE8F5]/85 truncate">
-                    {isEn ? feat.ar : feat.en}
-                  </div>
-                </div>
-              </div>
+              </button>
             );
           })}
         </div>

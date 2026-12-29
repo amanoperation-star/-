@@ -1,5 +1,5 @@
 import { Issue, AppUser, CabBusinessActivity, ExternalVendor, SlaSettings } from '../types';
-import { authFetch, isRateLimitPaused, getRateLimitRemainingMs } from './authSession';
+import { authFetch, getSessionToken, isRateLimitPaused, getRateLimitRemainingMs } from './authSession';
 
 export type SyncConnectionStatus = 'connected' | 'connecting' | 'disconnected' | 'offline';
 
@@ -86,8 +86,11 @@ class RealtimeSyncManager {
   }
 
   public identifyUserToken(token: string | null) {
+    if (!token) {
+      this.messageQueue = [];
+    }
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      this.send({ type: 'auth:identify', token: token || null });
+      this.socket.send(JSON.stringify({ type: 'auth:identify', token: token || null }));
     }
   }
 
@@ -177,30 +180,40 @@ class RealtimeSyncManager {
         this.setStatus('connected');
         this.lastPongTime = Date.now();
 
-        // 1. Send Presence Join
-        if (this.currentUser) {
-          this.send({
-            type: 'presence:join',
-            user: {
-              id: this.currentUser.id,
-              name: this.currentUser.name,
-              role: this.currentUser.role,
-              department: this.currentUser.department,
-              location: this.currentUser.department || 'الفرع الرئيسي',
-            },
-          });
-        }
+        // 0. Identify WebSocket session token before any presence or queued workspace mutations
+        const sessionToken = getSessionToken();
+        if (sessionToken) {
+          try {
+            this.socket?.send(JSON.stringify({ type: 'auth:identify', token: sessionToken }));
+          } catch {}
 
-        // 2. Flush queued messages
-        while (this.messageQueue.length > 0) {
-          const queued = this.messageQueue.shift();
-          if (queued) {
-            try {
-              this.socket?.send(queued);
-            } catch (err) {
-              console.warn('[RealtimeSync] Error sending queued message:', err);
+          // 1. Send Presence Join
+          if (this.currentUser) {
+            this.send({
+              type: 'presence:join',
+              user: {
+                id: this.currentUser.id,
+                name: this.currentUser.name,
+                role: this.currentUser.role,
+                department: this.currentUser.department,
+                location: this.currentUser.department || 'الفرع الرئيسي',
+              },
+            });
+          }
+
+          // 2. Flush queued authenticated messages
+          while (this.messageQueue.length > 0) {
+            const queued = this.messageQueue.shift();
+            if (queued) {
+              try {
+                this.socket?.send(queued);
+              } catch (err) {
+                console.warn('[RealtimeSync] Error sending queued message:', err);
+              }
             }
           }
+        } else {
+          this.messageQueue = [];
         }
 
         // 3. Start Heartbeat
@@ -264,6 +277,18 @@ class RealtimeSyncManager {
         }
         break;
       }
+
+      case 'auth:challenge': {
+        const token = getSessionToken();
+        if (token) {
+          this.identifyUserToken(token);
+        }
+        break;
+      }
+
+      case 'auth:error':
+        console.warn('[RealtimeSync] Server auth notice:', data.code || data.error);
+        break;
 
       case 'init':
         if (Array.isArray(data.activeUsers)) {
@@ -562,6 +587,9 @@ class RealtimeSyncManager {
   }
 
   private send(payload: any) {
+    if (payload?.type !== 'ping' && payload?.type !== 'auth:identify' && !getSessionToken()) {
+      return;
+    }
     const raw = JSON.stringify(payload);
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       try {
@@ -896,7 +924,7 @@ class RealtimeSyncManager {
   }
 
   public async fetchServerState() {
-    if (isRateLimitPaused()) return null;
+    if (!getSessionToken() || isRateLimitPaused()) return null;
     try {
       const res = await authFetch('/api/state');
       if (res.ok) {
