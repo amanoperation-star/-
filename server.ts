@@ -4675,87 +4675,95 @@ const supabaseProxyUpsertRows = async (
 };
 
 app.get('/api/supabase/proxy/status', requireAdmin, async (_req, res) => {
-  const url = getResolvedSupabaseUrl();
-  const hasServiceKey = hasSupabaseServiceRoleKey();
-  const creds = getSupabaseCredentials();
-  if (!url) {
-    res.json({
-      status: 'ok',
-      url: '',
-      hasServiceRoleKey: hasServiceKey,
-      usingServerProxy: hasServiceKey,
-      tables: [],
-      message: 'رابط مشروع Supabase غير مضبوط أو غير صالح.',
-    });
-    return;
-  }
+  try {
+    const url = getResolvedSupabaseUrl();
+    const hasServiceKey = hasSupabaseServiceRoleKey();
+    if (!url) {
+      res.json({
+        status: 'ok',
+        url: '',
+        hasServiceRoleKey: hasServiceKey,
+        usingServerProxy: hasServiceKey,
+        tables: [],
+        message: 'رابط مشروع Supabase غير مضبوط أو غير صالح.',
+      });
+      return;
+    }
 
-  // Always probe fresh when Admin opens status panel
-  unreachableSupabaseUrls.delete(url);
-  const activeKey = hasServiceKey ? getSupabaseServiceRoleKey() : creds?.key || '';
+    // Always probe fresh when Admin opens status panel
+    unreachableSupabaseUrls.delete(url);
+    const creds = getSupabaseCredentials();
+    const activeKey = hasServiceKey ? getSupabaseServiceRoleKey() : creds?.key || '';
 
-  if (!activeKey) {
+    if (!activeKey) {
+      res.json({
+        status: 'ok',
+        url,
+        hasServiceRoleKey: hasServiceKey,
+        usingServerProxy: false,
+        tables: [],
+        message: 'لا يوجد مفتاح اتصال متاح على الخادم حالياً.',
+      });
+      return;
+    }
+
+    const tables = await Promise.all(
+      Object.entries(SUPABASE_TABLE_PK).map(async ([table, pk]) => {
+        try {
+          const probeRes = await fetch(`${url}/rest/v1/${table}?select=${pk}&limit=1`, {
+            method: 'GET',
+            headers: {
+              apikey: activeKey,
+              Authorization: `Bearer ${activeKey}`,
+              Prefer: 'count=exact',
+            },
+            signal: AbortSignal.timeout(4500),
+          });
+          if (probeRes.ok) {
+            const count = parseSupabaseContentRangeCount(probeRes.headers.get('content-range'));
+            return { table, ok: true, count, status: probeRes.status };
+          }
+          const errText = await probeRes.text().catch(() => '');
+          let msg = `HTTP ${probeRes.status}`;
+          try {
+            const parsed = JSON.parse(errText);
+            msg = parsed?.message || parsed?.error || msg;
+          } catch {
+            if (errText) msg = errText.slice(0, 140);
+          }
+          const blockedByRls =
+            probeRes.status === 401 ||
+            probeRes.status === 403 ||
+            msg.toLowerCase().includes('permission denied') ||
+            msg.toLowerCase().includes('row-level security');
+          return { table, ok: false, count: null, status: probeRes.status, blockedByRls, error: msg };
+        } catch (err: any) {
+          return {
+            table,
+            ok: false,
+            count: null,
+            status: 0,
+            error: err?.name === 'TimeoutError' ? 'انتهت مهلة الاتصال بالجدول' : err?.message || 'تعذر الوصول إلى Supabase من الخادم.',
+          };
+        }
+      })
+    );
+
     res.json({
       status: 'ok',
       url,
       hasServiceRoleKey: hasServiceKey,
-      usingServerProxy: false,
-      tables: [],
-      message: 'لا يوجد مفتاح اتصال متاح على الخادم حالياً.',
+      usingServerProxy: hasServiceKey,
+      tables,
+      checkedAt: new Date().toISOString(),
     });
-    return;
+  } catch (err: any) {
+    console.error('[Supabase Proxy Status] Unexpected error:', err);
+    res.status(500).json({
+      status: 'error',
+      error: `حدث خطأ داخلي أثناء فحص حالة Supabase: ${err?.message || 'خطأ غير متوقع'}`,
+    });
   }
-
-  const tables = await Promise.all(
-    Object.entries(SUPABASE_TABLE_PK).map(async ([table, pk]) => {
-      try {
-        const probeRes = await fetch(`${url}/rest/v1/${table}?select=${pk}&limit=1`, {
-          method: 'GET',
-          headers: {
-            apikey: activeKey,
-            Authorization: `Bearer ${activeKey}`,
-            Prefer: 'count=exact',
-          },
-          signal: AbortSignal.timeout(4500),
-        });
-        if (probeRes.ok) {
-          const count = parseSupabaseContentRangeCount(probeRes.headers.get('content-range'));
-          return { table, ok: true, count, status: probeRes.status };
-        }
-        const errText = await probeRes.text().catch(() => '');
-        let msg = `HTTP ${probeRes.status}`;
-        try {
-          const parsed = JSON.parse(errText);
-          msg = parsed?.message || parsed?.error || msg;
-        } catch {
-          if (errText) msg = errText.slice(0, 140);
-        }
-        const blockedByRls =
-          probeRes.status === 401 ||
-          probeRes.status === 403 ||
-          msg.toLowerCase().includes('permission denied') ||
-          msg.toLowerCase().includes('row-level security');
-        return { table, ok: false, count: null, status: probeRes.status, blockedByRls, error: msg };
-      } catch (err: any) {
-        return {
-          table,
-          ok: false,
-          count: null,
-          status: 0,
-          error: err?.name === 'TimeoutError' ? 'انتهت مهلة الاتصال بالجدول' : err?.message || 'تعذر الوصول إلى Supabase من الخادم.',
-        };
-      }
-    })
-  );
-
-  res.json({
-    status: 'ok',
-    url,
-    hasServiceRoleKey: hasServiceKey,
-    usingServerProxy: hasServiceKey,
-    tables,
-    checkedAt: new Date().toISOString(),
-  });
 });
 
 app.post('/api/supabase/proxy/push', requireAdmin, async (_req, res) => {

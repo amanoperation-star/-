@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -14,7 +14,13 @@ import {
   XCircle,
   AlertTriangle,
 } from 'lucide-react';
-import { authFetch } from '../utils/authSession';
+import {
+  authFetch,
+  getRateLimitRemainingMs,
+  isRateLimitPaused,
+  isRateLimitResponse,
+  recordRateLimitHit,
+} from '../utils/authSession';
 import { showToast } from '../utils/toast';
 import enableRlsSql from '../data/supabase_enable_rls.sql?raw';
 
@@ -65,24 +71,86 @@ export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
   const [pushNotice, setPushNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showRlsSql, setShowRlsSql] = useState(false);
+  const retryTimerRef = useRef<number | null>(null);
+  const autoRetriedRef = useRef(false);
+
+  const clearScheduledRetry = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
 
   const loadStatus = useCallback(async (manual = false) => {
+    clearScheduledRetry();
+    if (manual) {
+      autoRetriedRef.current = false;
+    }
+
+    if (!manual && isRateLimitPaused()) {
+      const waitMs = Math.max(2000, getRateLimitRemainingMs() + 500);
+      const waitSec = Math.ceil(waitMs / 1000);
+      setError(`بوابة الخادم في فترة تهدئة مؤقتة بسبب كثرة الطلبات — سيتم فحص حالة Supabase تلقائياً خلال ${waitSec} ثانية.`);
+      if (!autoRetriedRef.current) {
+        autoRetriedRef.current = true;
+        retryTimerRef.current = window.setTimeout(() => {
+          loadStatus(false);
+        }, waitMs);
+      }
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
       const res = await authFetch('/api/supabase/proxy/status');
-      const data = await res.json().catch(() => null);
+      const rawText = await res.text().catch(() => '');
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (isRateLimitResponse(res, rawText)) {
+        const waitMs = recordRateLimitHit(res.headers.get('Retry-After'));
+        const waitSec = Math.max(5, Math.ceil(waitMs / 1000));
+        const errMsg = `تجاوز حد الطلبات المؤقت على البوابة (HTTP 429). سيتم إعادة فحص حالة Supabase تلقائياً بعد ${waitSec} ثانية.`;
+        setError(errMsg);
+        if (manual) showToast(errMsg, 'warning', 5000);
+        if (!autoRetriedRef.current) {
+          autoRetriedRef.current = true;
+          retryTimerRef.current = window.setTimeout(() => {
+            loadStatus(false);
+          }, waitMs + 400);
+        }
+        return;
+      }
+
       if (!res.ok || data?.status !== 'ok') {
+        const isTransientGateway = res.status === 502 || res.status === 503 || res.status === 504;
         const errMsg =
           res.status === 401
             ? 'جلسة الخادم غير نشطة حالياً. يُرجى تسجيل الخروج ثم إعادة الدخول بحساب مدير النظام (Admin).'
             : res.status === 403
             ? 'هذه اللوحة متاحة لحساب مدير النظام (Admin) فقط.'
-            : data?.error || 'تعذر فحص حالة حماية Supabase حالياً.';
+            : isTransientGateway
+            ? `الخادم قيد إعادة التشغيل أو مشغول مؤقتاً (HTTP ${res.status}) — جارٍ إعادة المحاولة تلقائياً...`
+            : data?.error ||
+              data?.message ||
+              `تعذر فحص حالة حماية Supabase حالياً (HTTP ${res.status || 'غير معروف'}).`;
         setError(errMsg);
         if (manual) showToast(errMsg, 'error', 5000);
+        if (isTransientGateway && !autoRetriedRef.current) {
+          autoRetriedRef.current = true;
+          retryTimerRef.current = window.setTimeout(() => {
+            loadStatus(false);
+          }, 4000);
+        }
         return;
       }
+
+      autoRetriedRef.current = false;
       setProxyStatus(data);
       onProxyModeChange?.(Boolean(data.usingServerProxy));
       if (manual) {
@@ -106,11 +174,14 @@ export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [onProxyModeChange]);
+  }, [clearScheduledRetry, onProxyModeChange]);
 
   useEffect(() => {
     loadStatus(false);
-  }, [loadStatus]);
+    return () => {
+      clearScheduledRetry();
+    };
+  }, [loadStatus, clearScheduledRetry]);
 
   const handleCopy = async (text: string, id: string) => {
     try {
