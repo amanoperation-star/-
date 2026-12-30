@@ -54,7 +54,7 @@ export const FooterFeatures: React.FC<FooterFeaturesProps> = ({
   return (
     <footer
       dir={direction}
-      className="relative w-full z-20 mt-auto shrink-0 select-none"
+      className="sticky bottom-0 w-full z-30 mt-auto shrink-0 select-none"
     >
       {/* Flowing Curved Upper Edge blending seamlessly from the blue backdrop into the dark navy bar */}
       <svg
@@ -85,7 +85,7 @@ export const FooterFeatures: React.FC<FooterFeaturesProps> = ({
       </svg>
 
       {/* Main Dark Navy Features Band */}
-      <div className="w-full bg-[#002544]/96 backdrop-blur-md border-t border-white/5 px-4 sm:px-8 lg:px-14 pb-4 pt-1.5 sm:pb-4.5 sm:pt-2">
+      <div className="w-full bg-[#002544]/98 backdrop-blur-md border-t border-white/10 px-4 sm:px-8 lg:px-14 pb-3 pt-1.5 sm:pb-3.5 sm:pt-2 shadow-[0_-8px_28px_rgba(0,18,36,0.45)]">
         <div
           className={`w-full max-w-[1280px] mx-auto grid grid-cols-2 md:grid-cols-4 gap-y-3 gap-x-2 md:gap-0 md:divide-x ${
             isEn ? '' : 'md:divide-x-reverse'

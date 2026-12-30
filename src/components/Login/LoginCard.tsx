@@ -67,7 +67,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
       aria-label={isEn ? 'Sign in form' : 'نموذج تسجيل الدخول'}
       className="order-1 lg:order-2 lg:col-span-5 flex flex-col items-center lg:items-end tool-fade-up tool-fade-delay-1"
     >
-      <div className="w-full max-w-[448px] bg-white rounded-[30px] shadow-[0_32px_72px_-12px_rgba(0,22,48,0.68),0_0_46px_rgba(0,213,229,0.22)] ring-1 ring-[#69E8F0]/35 px-6 py-7 sm:px-9 sm:py-9 text-[#07365A] relative overflow-hidden">
+      <div className="w-full max-w-[448px] bg-white rounded-[30px] shadow-[0_32px_72px_-12px_rgba(0,22,48,0.68),0_0_46px_rgba(0,213,229,0.22)] ring-1 ring-[#69E8F0]/35 px-6 py-6 sm:px-9 sm:py-7 text-[#07365A] relative overflow-hidden">
         {/* Top-Right Sweeping Turquoise-Cyan Corner Accent matching reference card */}
         <svg
           aria-hidden="true"
@@ -94,12 +94,12 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         </svg>
 
         {/* Corporate AMAN TOOL Logo (Corporate Blue + Orange Accent + Turquoise TOOL Badge) */}
-        <div className="flex items-center justify-center mb-3.5 relative z-10">
+        <div className="flex items-center justify-center mb-2.5 relative z-10">
           <AmanToolLogo systemName={systemName} variant="light" size="lg" />
         </div>
 
         {/* Login Title + Thin Cyan Underline */}
-        <div className="text-center mb-6 relative z-10">
+        <div className="text-center mb-4 relative z-10">
           <h2 className="text-xl sm:text-[23px] font-black text-[#07365A] tracking-tight">
             {isEn ? 'Sign in to your account' : 'تسجيل الدخول إلى حسابك'}
           </h2>

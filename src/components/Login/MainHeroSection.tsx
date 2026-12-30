@@ -18,14 +18,14 @@ export const MainHeroSection: React.FC<MainHeroSectionProps> = ({
     <section
       dir={direction}
       aria-label={isEn ? 'AMAN TOOL Brand Overview' : 'نبذة عن منظومة AMAN TOOL'}
-      className="order-2 lg:order-1 lg:col-span-7 flex flex-col items-center text-center justify-center gap-3 sm:gap-4 tool-fade-up"
+      className="order-2 lg:order-1 lg:col-span-7 flex flex-col items-center text-center justify-center gap-2 sm:gap-3 tool-fade-up"
     >
       {/* Top-Left Branding Area Logo */}
       <BrandHeader systemName={systemName} />
 
-      {/* Main Headline & Supporting Two-Line Description */}
-      <div className="space-y-2.5 max-w-2xl px-2 tool-fade-up tool-fade-delay-1">
-        <h1 className="text-[28px] sm:text-4xl lg:text-[42px] xl:text-[46px] font-black leading-[1.2] tracking-tight text-balance drop-shadow-[0_4px_16px_rgba(0,18,38,0.35)]">
+      {/* Main Headline */}
+      <div className="max-w-2xl px-2 tool-fade-up tool-fade-delay-1">
+        <h1 className="text-[28px] sm:text-4xl lg:text-[40px] xl:text-[44px] font-black leading-[1.2] tracking-tight text-balance drop-shadow-[0_4px_16px_rgba(0,18,38,0.35)]">
           <span className="text-white">
             {isEn ? 'Smarter Operations..' : 'عمليات أكثر ذكاءً..'}
           </span>{' '}
@@ -33,15 +33,10 @@ export const MainHeroSection: React.FC<MainHeroSectionProps> = ({
             {isEn ? 'Greater Impact' : 'وتأثير أكبر'}
           </span>
         </h1>
-        <p className="text-xs sm:text-sm lg:text-[15.5px] text-white/92 leading-[1.7] max-w-[540px] mx-auto font-medium text-balance">
-          {isEn
-            ? 'A new dimension to manage your business through Aman. Track your company operations, connect your services, and monitor performance, reports and service in one place.'
-            : 'تعدد جديد لإدارة أعمالك عبر أمان، تابع أعمال شركتك، اربط خدماتك وراقب الأداء والتقارير والخدمة في مكان واحد.'}
-        </p>
       </div>
 
       {/* 3D Silver Laptop Stage with Glowing Cyan Light Trail Behind/Around + 3 Floating Feature Icons */}
-      <div className="relative w-full max-w-[700px] pt-2 pb-1 px-2 sm:px-8 flex items-center justify-center tool-fade-up tool-fade-delay-2">
+      <div className="relative w-full max-w-[650px] mt-5 sm:mt-7 lg:mt-9 pt-1 pb-0 px-2 sm:px-8 flex items-center justify-center tool-fade-up tool-fade-delay-2">
         {/* Subtle Glowing Cyan Light Trail curving behind the laptop from left to right */}
         <svg
           aria-hidden="true"

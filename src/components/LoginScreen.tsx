@@ -778,7 +778,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Main Split-Screen 16:9 Composition: Left 60% Branding & Laptop | Right 40% White Login Card */}
       <main
         dir="ltr"
-        className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-12 lg:pt-7 pb-3 flex-1 flex items-center relative z-10"
+        className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-10 lg:pt-4 pb-3 flex-1 flex items-center relative z-10"
       >
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-center">
           <MainHeroSection
