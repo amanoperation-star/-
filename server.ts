@@ -543,6 +543,7 @@ let state: {
   handoverLogs?: any[];
   shiftRoster?: any;
   handoverWhatsAppConfig?: any;
+  passwordResetRequests?: any[];
   warRooms?: any[];
   reportDeliveryConfig?: ReportDeliveryConfig;
   userPreferences: Record<string, any>;
@@ -578,6 +579,7 @@ let state: {
     savedGroups: [],
     extraPhones: [],
   },
+  passwordResetRequests: [],
   warRooms: [],
   reportDeliveryConfig: {},
   userPreferences: {},
@@ -1426,6 +1428,11 @@ async function syncWithSupabase(force = false) {
           } else if (item.key === 'handover_whatsapp_config' && item.data && typeof item.data === 'object') {
             state.handoverWhatsAppConfig = sanitizeHandoverWhatsAppConfig(item.data);
             changed = true;
+          } else if (item.key === 'password_reset_requests' && Array.isArray(item.data)) {
+            if (!state.passwordResetRequests || state.passwordResetRequests.length === 0) {
+              state.passwordResetRequests = item.data;
+              changed = true;
+            }
           } else if (item.key === 'epayment_jira_tickets' && Array.isArray(item.data)) {
             if (!state.epaymentJiraTickets || state.epaymentJiraTickets.length === 0) {
               state.epaymentJiraTickets = item.data;
@@ -6068,13 +6075,35 @@ app.post('/api/auth/verify-user-password', requireAuth, (req, res) => {
   }
 });
 
-// Basic in-memory rate limit for forgot-password requests (max 5 per 10 minutes per IP)
+// Dual in-memory rate limits for forgot-password requests (per IP & per identifier)
 const forgotPwdAttempts = new Map<string, number[]>();
+const forgotPwdIdAttempts = new Map<string, number[]>();
 const FORGOT_PWD_WINDOW_MS = 10 * 60 * 1000;
 const FORGOT_PWD_MAX_ATTEMPTS = 5;
+const FORGOT_PWD_ID_WINDOW_MS = 15 * 60 * 1000;
+const FORGOT_PWD_ID_MAX_ATTEMPTS = 3;
 
-// API: Forgot Password Request (dispatches an Admin alert & audit log without leaking account existence)
-app.post('/api/auth/forgot-password', (req, res) => {
+const sanitizeResetRequestsForCloud = (items: any[]) =>
+  items.slice(0, 100).map((r) => ({
+    id: r.id,
+    refCode: r.refCode,
+    identifier: r.identifier,
+    matchedUserId: r.matchedUserId || null,
+    matchedUserName: r.matchedUserName || null,
+    matchedUsername: r.matchedUsername || null,
+    contactInfo: r.contactInfo || '',
+    reason: r.reason || '',
+    channel: r.channel || 'both',
+    status: r.status || 'pending',
+    createdAt: r.createdAt,
+    resolvedAt: r.resolvedAt || null,
+    resolvedBy: r.resolvedBy || null,
+    adminNote: r.adminNote || '',
+    whatsappNotified: Boolean(r.whatsappNotified),
+  }));
+
+// API: Forgot Password Request (creates trackable request, alerts Admins & optional WhatsApp without leaking account existence)
+app.post('/api/auth/forgot-password', async (req, res) => {
   try {
     const clientIp = getClientIp(req);
     const now = Date.now();
@@ -6084,60 +6113,334 @@ app.post('/api/auth/forgot-password', (req, res) => {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((oldest + FORGOT_PWD_WINDOW_MS - now) / 1000))));
       res.status(429).json({
         status: 'error',
+        code: 'RATE_LIMITED',
         error: 'تم إرسال عدة طلبات متتالية. يرجى الانتظار قليلاً قبل المحاولة مجدداً.',
       });
       return;
     }
-    recent.push(now);
-    forgotPwdAttempts.set(clientIp, recent);
 
-    const { identifier } = req.body || {};
+    const { identifier, contactInfo, reason, channel } = req.body || {};
     const cleanIdentifier = typeof identifier === 'string' ? identifier.trim().slice(0, 120) : '';
+    const cleanContact = typeof contactInfo === 'string' ? contactInfo.trim().slice(0, 120) : '';
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 300) : '';
+    const cleanChannel: 'admin_panel' | 'whatsapp' | 'both' =
+      channel === 'admin_panel' || channel === 'whatsapp' || channel === 'both' ? channel : 'both';
+
     if (!cleanIdentifier) {
       res.status(400).json({
         status: 'error',
-        error: 'Please provide a username or email address.',
+        code: 'MISSING_IDENTIFIER',
+        error: 'يرجى إدخال اسم المستخدم أو البريد الإلكتروني.',
       });
       return;
     }
 
+    const idKey = cleanIdentifier.toLowerCase();
+    const recentById = (forgotPwdIdAttempts.get(idKey) || []).filter((t) => now - t < FORGOT_PWD_ID_WINDOW_MS);
+    if (recentById.length >= FORGOT_PWD_ID_MAX_ATTEMPTS) {
+      const oldest = recentById[0] || now;
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((oldest + FORGOT_PWD_ID_WINDOW_MS - now) / 1000))));
+      res.status(429).json({
+        status: 'error',
+        code: 'RATE_LIMITED_ID',
+        error: 'تم إرسال طلب استعادة لهذا الحساب مؤخراً. يرجى الانتظار قليلاً أو التواصل مع المسؤول.',
+      });
+      return;
+    }
+
+    recent.push(now);
+    forgotPwdAttempts.set(clientIp, recent);
+    recentById.push(now);
+    forgotPwdIdAttempts.set(idKey, recentById);
+
     const matchedUser = (state.users || []).find(
       (u) =>
-        (typeof u.username === 'string' && u.username.toLowerCase() === cleanIdentifier.toLowerCase()) ||
-        (typeof u.email === 'string' && u.email.toLowerCase() === cleanIdentifier.toLowerCase())
+        (typeof u.username === 'string' && u.username.toLowerCase() === idKey) ||
+        (typeof u.email === 'string' && u.email.toLowerCase() === idKey)
     );
 
+    const refSuffix = String(crypto.randomInt(1000, 9999));
+    const refCode = `RST-${refSuffix}`;
+    const requestId = `pwd-req-${now}-${refSuffix}`;
     const requestLabel = matchedUser ? `${matchedUser.name} (@${matchedUser.username})` : cleanIdentifier;
+
+    const record = {
+      id: requestId,
+      refCode,
+      identifier: cleanIdentifier,
+      matchedUserId: matchedUser ? String(matchedUser.id) : null,
+      matchedUserName: matchedUser ? String(matchedUser.name || '') : null,
+      matchedUsername: matchedUser ? String(matchedUser.username || '') : null,
+      contactInfo: cleanContact,
+      reason: cleanReason,
+      channel: cleanChannel,
+      status: 'pending',
+      createdAt: new Date(now).toISOString(),
+      resolvedAt: null,
+      resolvedBy: null,
+      adminNote: '',
+      whatsappNotified: false,
+    };
+
+    if (!Array.isArray(state.passwordResetRequests)) {
+      state.passwordResetRequests = [];
+    }
+    state.passwordResetRequests = [record, ...state.passwordResetRequests].slice(0, 100);
+
     const newLog = {
-      id: `a-${Date.now()}`,
-      time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      id: `a-${now}`,
+      time: new Date(now).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
       user: requestLabel,
       action: 'طلب إعادة تعيين كلمة المرور',
-      details: `طلب المستخدم (${requestLabel}) إعادة تعيين كلمة المرور من صفحة تسجيل الدخول.`,
+      details: `طلب رقم (${refCode}) لإعادة تعيين كلمة المرور للمستخدم (${requestLabel})${cleanReason ? ` — السبب: ${cleanReason}` : ''}.`,
     };
     state.auditLogs = [newLog, ...(state.auditLogs || []).slice(0, 99)];
 
     processAndBroadcastTeamAlert(
       {
-        id: `pwd-reset-${Date.now()}`,
-        title: 'طلب إعادة تعيين كلمة مرور 🔐',
-        desc: `المستخدم (${requestLabel}) يطلب إعادة تعيين كلمة المرور عبر مسؤول النظام.`,
+        id: `pwd-reset-${now}`,
+        title: `طلب استعادة كلمة مرور (${refCode}) 🔐`,
+        desc: `المستخدم (${requestLabel}) يطلب إعادة تعيين كلمة المرور عبر مسؤول النظام.${cleanContact ? ` • للتواصل: ${cleanContact}` : ''}`,
         type: 'warning',
       },
       requestLabel
     );
 
+    const waRecipients = getEffectiveWhatsAppRecipients();
+    const waAvailable = whatsappBridge.isConnected() && waRecipients.length > 0;
+    const shouldTryWhatsApp = (cleanChannel === 'whatsapp' || cleanChannel === 'both') && waAvailable;
+
+    if (shouldTryWhatsApp) {
+      const waText = [
+        `🔐 *طلب استعادة كلمة مرور — AMAN TOOL*`,
+        `🔖 رقم الطلب: *${refCode}*`,
+        `👤 الحساب المطلوب: *${requestLabel}*`,
+        matchedUser ? `✅ الحساب موجود بالمنظومة (${matchedUser.role || 'User'})` : `⚠️ لم يتم تطابق اسم الحساب تلقائياً — يُرجى المراجعة`,
+        cleanContact ? `📞 وسيلة التواصل: ${cleanContact}` : null,
+        cleanReason ? `📝 السبب: ${cleanReason}` : null,
+        `🕒 الوقت: ${new Date(now).toLocaleString('ar-EG')}`,
+        ``,
+        `يمكنك معالجة الطلب مباشرة من لوحة الإدارة > المستخدمين.`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      whatsappBridge
+        .sendToMany(
+          waRecipients.map((r) => ({ label: r.label, phone: r.phone })),
+          waText
+        )
+        .then((waRes) => {
+          if (waRes.sentCount > 0) {
+            record.whatsappNotified = true;
+            saveDatabase();
+            pushSystemStoreToSupabase(
+              'password_reset_requests',
+              sanitizeResetRequestsForCloud(state.passwordResetRequests || [])
+            ).catch(() => {});
+          }
+        })
+        .catch((err) => {
+          console.error('[ForgotPwd] WhatsApp notification failed:', err?.message || err);
+        });
+    }
+
     saveDatabase();
+    pushSystemStoreToSupabase(
+      'password_reset_requests',
+      sanitizeResetRequestsForCloud(state.passwordResetRequests)
+    ).catch(() => {});
+
+    // Always return a uniform response regardless of whether the account exists (anti-enumeration)
     res.json({
       status: 'ok',
-      message: 'تم إرسال طلب إعادة تعيين كلمة المرور لمسؤول النظام.',
+      refCode,
+      whatsappAvailable: waAvailable,
+      message:
+        'تم تسجيل طلب استعادة كلمة المرور بنجاح وإبلاغ مسؤولي النظام لمراجعته وتحديث بياناتك.',
     });
   } catch (err: any) {
+    console.error('[ForgotPwd] Unexpected error:', err?.message || err);
     res.status(500).json({
       status: 'error',
-      error: err?.message || 'Failed to submit password reset request.',
+      code: 'SERVER_ERROR',
+      error: 'تعذر تسجيل الطلب حالياً على الخادم. يرجى المحاولة مرة أخرى.',
     });
   }
+});
+
+// Admin API: List password reset requests
+app.get('/api/auth/password-reset-requests', requireAdmin, (_req, res) => {
+  const list = Array.isArray(state.passwordResetRequests) ? state.passwordResetRequests : [];
+  res.json({
+    status: 'ok',
+    whatsappConnected: whatsappBridge.isConnected(),
+    requests: list,
+  });
+});
+
+// Admin API: Resolve (reset password or dismiss) a password reset request
+app.post('/api/auth/password-reset-requests/:id/resolve', requireAdmin, async (req, res) => {
+  try {
+    const targetId = String(req.params.id || '').trim();
+    const { action, newPassword, adminNote, sendWhatsApp } = req.body || {};
+    const list = Array.isArray(state.passwordResetRequests) ? state.passwordResetRequests : [];
+    const idx = list.findIndex((r: any) => r?.id === targetId);
+    if (idx === -1) {
+      res.status(404).json({ status: 'error', error: 'لم يتم العثور على طلب الاستعادة.' });
+      return;
+    }
+
+    const reqItem = list[idx];
+    const cleanNote = typeof adminNote === 'string' ? adminNote.trim().slice(0, 250) : '';
+    const adminActor = (req as any).authUser?.name || (req as any).authUser?.username || 'Admin';
+    const nowIso = new Date().toISOString();
+
+    if (action === 'dismiss') {
+      const updated = {
+        ...reqItem,
+        status: 'dismissed',
+        resolvedAt: nowIso,
+        resolvedBy: adminActor,
+        adminNote: cleanNote,
+      };
+      list[idx] = updated;
+      state.passwordResetRequests = [...list];
+      state.auditLogs = [
+        {
+          id: `a-${Date.now()}`,
+          time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+          user: adminActor,
+          action: 'إغلاق طلب استعادة كلمة المرور',
+          details: `تم إغلاق طلب الاستعادة (${reqItem.refCode}) للحساب (${reqItem.identifier}).`,
+        },
+        ...(state.auditLogs || []).slice(0, 99),
+      ];
+      saveDatabase();
+      pushSystemStoreToSupabase(
+        'password_reset_requests',
+        sanitizeResetRequestsForCloud(state.passwordResetRequests)
+      ).catch(() => {});
+      res.json({ status: 'ok', request: updated, requests: state.passwordResetRequests });
+      return;
+    }
+
+    if (action !== 'reset') {
+      res.status(400).json({ status: 'error', error: 'إجراء غير صالح.' });
+      return;
+    }
+
+    const rawNewPass = typeof newPassword === 'string' ? newPassword.trim() : '';
+    if (rawNewPass.length < 6) {
+      res.status(400).json({
+        status: 'error',
+        error: 'يجب أن تتكون كلمة المرور الجديدة من 6 أحرف على الأقل.',
+      });
+      return;
+    }
+
+    const idLower = String(reqItem.identifier || '').toLowerCase();
+    const userIdx = (state.users || []).findIndex(
+      (u: any) =>
+        (reqItem.matchedUserId && String(u.id) === String(reqItem.matchedUserId)) ||
+        (typeof u.username === 'string' && u.username.toLowerCase() === idLower) ||
+        (typeof u.email === 'string' && u.email.toLowerCase() === idLower)
+    );
+
+    if (userIdx === -1) {
+      res.status(404).json({
+        status: 'error',
+        error: 'لم يتم العثور على حساب مطابق داخل المنظومة لهذا الطلب.',
+      });
+      return;
+    }
+
+    const targetUser = state.users[userIdx];
+    const hashed = hashServerPassword(rawNewPass);
+    state.users[userIdx] = {
+      ...targetUser,
+      password: hashed,
+    };
+
+    const updated = {
+      ...reqItem,
+      matchedUserId: String(targetUser.id),
+      matchedUserName: String(targetUser.name || ''),
+      matchedUsername: String(targetUser.username || ''),
+      status: 'resolved',
+      resolvedAt: nowIso,
+      resolvedBy: adminActor,
+      adminNote: cleanNote,
+    };
+    list[idx] = updated;
+    state.passwordResetRequests = [...list];
+
+    state.auditLogs = [
+      {
+        id: `a-${Date.now()}`,
+        time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+        user: adminActor,
+        action: 'إعادة تعيين كلمة مرور لمستخدم',
+        details: `تم تنفيذ طلب الاستعادة (${reqItem.refCode}) وتحديث كلمة مرور الحساب (@${targetUser.username}).`,
+      },
+      ...(state.auditLogs || []).slice(0, 99),
+    ];
+
+    let whatsappReplySent = false;
+    if (sendWhatsApp && whatsappBridge.isConnected()) {
+      const candidatePhone = normalizeWhatsAppPhone(reqItem.contactInfo || '');
+      if (candidatePhone) {
+        const replyText = [
+          `✅ *تم تحديث كلمة المرور — AMAN TOOL*`,
+          `🔖 رقم الطلب: *${reqItem.refCode}*`,
+          `👤 اسم المستخدم: *${targetUser.username}*`,
+          `🔑 كلمة المرور المؤقتة: *${rawNewPass}*`,
+          ``,
+          `يُرجى تسجيل الدخول وتغييرها فوراً بعد الدخول لحماية حسابك.`,
+        ].join('\n');
+        try {
+          const waRes = await whatsappBridge.sendToMany(
+            [{ label: targetUser.name || '', phone: candidatePhone }],
+            replyText
+          );
+          whatsappReplySent = waRes.sentCount > 0;
+        } catch {
+          whatsappReplySent = false;
+        }
+      }
+    }
+
+    saveDatabase();
+    pushSystemStoreToSupabase(
+      'password_reset_requests',
+      sanitizeResetRequestsForCloud(state.passwordResetRequests)
+    ).catch(() => {});
+
+    res.json({
+      status: 'ok',
+      request: updated,
+      updatedUserId: targetUser.id,
+      hashedPassword: hashed,
+      whatsappReplySent,
+      requests: state.passwordResetRequests,
+    });
+  } catch (err: any) {
+    console.error('[ForgotPwd Resolve] Error:', err?.message || err);
+    res.status(500).json({ status: 'error', error: 'تعذر معالجة طلب الاستعادة.' });
+  }
+});
+
+// Admin API: Delete a password reset request record
+app.delete('/api/auth/password-reset-requests/:id', requireAdmin, (req, res) => {
+  const targetId = String(req.params.id || '').trim();
+  const list = Array.isArray(state.passwordResetRequests) ? state.passwordResetRequests : [];
+  state.passwordResetRequests = list.filter((r: any) => r?.id !== targetId);
+  saveDatabase();
+  pushSystemStoreToSupabase(
+    'password_reset_requests',
+    sanitizeResetRequestsForCloud(state.passwordResetRequests)
+  ).catch(() => {});
+  res.json({ status: 'ok', requests: state.passwordResetRequests });
 });
 
 // Helper: Read Microsoft Entra ID OAuth config from server environment

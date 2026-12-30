@@ -6,8 +6,8 @@ import {
   Loader2,
   Check,
   X,
-  Mail,
-  Send,
+  MessageCircle,
+  Copy,
 } from 'lucide-react';
 import { AppUser, GeneralSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -20,6 +20,7 @@ import {
 import { MainHeroSection } from './Login/MainHeroSection';
 import { LoginCard, LoginNotice } from './Login/LoginCard';
 import { FooterFeatures } from './Login/FooterFeatures';
+import { ForgotPasswordModal } from './Login/ForgotPasswordModal';
 
 export interface PublicAdminContact {
   id: string;
@@ -38,6 +39,8 @@ interface LoginScreenProps {
 
 const STORAGE_REMEMBER_FLAG = 'ENTERPRISE_ISSUE_TRACKER_PRO_V9_REMEMBER_ME';
 const STORAGE_REMEMBER_ID = 'ENTERPRISE_ISSUE_TRACKER_PRO_V9_REMEMBERED_IDENTIFIER';
+const ADMIN_WHATSAPP_DISPLAY = '01050195602';
+const ADMIN_WHATSAPP_INTL = '201050195602';
 
 const EnglandFlagSvg: React.FC<{ className?: string }> = ({ className = 'w-5 h-3.5' }) => (
   <svg viewBox="0 0 24 16" className={`${className} rounded-[3px] shadow-xs shrink-0`} aria-hidden="true">
@@ -105,10 +108,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   // Forgot Password & Contact Administrator modals
   const [showForgotModal, setShowForgotModal] = useState(false);
-  const [forgotIdentifier, setForgotIdentifier] = useState('');
-  const [forgotSubmitting, setForgotSubmitting] = useState(false);
-  const [forgotFeedback, setForgotFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showContactAdminModal, setShowContactAdminModal] = useState(false);
+  const [copiedAdminPhone, setCopiedAdminPhone] = useState(false);
 
   const langMenuRef = useRef<HTMLDivElement>(null);
 
@@ -451,65 +452,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
-  const handleForgotSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setForgotFeedback(null);
-    const clean = forgotIdentifier.trim();
-    if (!clean) {
-      setForgotFeedback({
-        type: 'error',
-        text: isEn
-          ? 'Please enter your username or email address.'
-          : 'يرجى إدخال اسم المستخدم أو البريد الإلكتروني.',
-      });
-      return;
-    }
-
-    setForgotSubmitting(true);
-    try {
-      const res = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: clean }),
-      });
-
-      if (isRateLimitResponse(res)) {
-        recordRateLimitHit(res.headers.get('Retry-After'));
-        const errData = await res.json().catch(() => null);
-        setForgotFeedback({
-          type: 'error',
-          text:
-            errData?.error ||
-            (isEn
-              ? 'Too many requests in a short time. Please wait a few seconds and try again.'
-              : 'تم إرسال عدة طلبات متتالية، يرجى الانتظار قليلاً ثم المحاولة مجدداً.'),
-        });
-        return;
-      }
-
-      if (!res.ok) {
-        throw new Error('Failed');
-      }
-
-      setForgotFeedback({
-        type: 'success',
-        text: isEn
-          ? 'Your password reset request has been sent to the System Administrators. They will update your credentials shortly.'
-          : 'تم إرسال طلب إعادة تعيين كلمة المرور إلى مسؤولي النظام بنجاح لمراجعته وتحديث بياناتك.',
-      });
-      setForgotIdentifier('');
-    } catch {
-      setForgotFeedback({
-        type: 'error',
-        text: isEn
-          ? 'Connection error while sending the request. Please contact an administrator directly.'
-          : 'تعذر إرسال الطلب بسبب خطأ في الاتصال، يرجى التواصل مع مسؤول النظام مباشرة.',
-      });
-    } finally {
-      setForgotSubmitting(false);
-    }
-  };
-
   const adminsList =
     Array.isArray(adminContacts) && adminContacts.length > 0
       ? adminContacts
@@ -518,7 +460,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   return (
     <div
       dir="rtl"
-      className={`min-h-screen w-full relative overflow-x-hidden bg-[#002B4D] text-white flex flex-col justify-between selection:bg-[#00D5E5] selection:text-[#003B64] ${
+      className={`min-h-[100dvh] w-full relative overflow-x-clip bg-[#002B4D] text-white flex flex-col justify-center selection:bg-[#00D5E5] selection:text-[#003B64] ${
         isEn ? "font-['Plus_Jakarta_Sans',sans-serif]" : "font-['Cairo',sans-serif]"
       }`}
     >
@@ -778,7 +720,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Main Split-Screen 16:9 Composition: Left 60% Branding & Laptop | Right 40% White Login Card */}
       <main
         dir="ltr"
-        className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-10 lg:pt-4 pb-3 flex-1 flex items-center relative z-10"
+        className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-12 lg:pt-4 pb-28 sm:pb-[84px] flex-1 flex items-center relative z-10"
       >
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-center">
           <MainHeroSection
@@ -814,8 +756,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             onSubmit={handleSubmit}
             onMicrosoftSignIn={handleMicrosoftSignIn}
             onForgotPassword={() => {
-              setForgotIdentifier(identifier.trim());
-              setForgotFeedback(null);
               setShowForgotModal(true);
             }}
             onContactAdmin={() => setShowContactAdminModal(true)}
@@ -831,90 +771,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         onFocusLogin={() => document.getElementById('tool-login-identifier')?.focus()}
       />
 
-      {/* Forgot Password Modal */}
-      {showForgotModal && (
-        <div
-          dir={direction}
-          className="fixed inset-0 z-50 bg-[#00182B]/75 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowForgotModal(false)}
-        >
-          <div
-            className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-[#DCE7F2] p-6 text-[#07365A]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-bold text-[#07365A]">
-                {isEn ? 'Password Recovery Request' : 'طلب استعادة كلمة المرور'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowForgotModal(false)}
-                aria-label={isEn ? 'Close' : 'إغلاق'}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-[#07365A] hover:bg-[#F5F8FC] transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs sm:text-sm text-slate-600 mb-4 leading-relaxed">
-              {isEn
-                ? `Enter your ${systemName} username or email address to notify the System Administrators to reset your password.`
-                : 'أدخل اسم المستخدم أو البريد الإلكتروني لإرسال طلب إعادة تعيين كلمة المرور إلى مسؤولي النظام.'}
-            </p>
-
-            {forgotFeedback && (
-              <div
-                className={`mb-4 p-3 rounded-xl text-xs sm:text-sm font-medium border flex items-start gap-2 ${
-                  forgotFeedback.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
-                }`}
-              >
-                {forgotFeedback.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
-                )}
-                <span>{forgotFeedback.text}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleForgotSubmit} className="space-y-4">
-              <input
-                type="text"
-                value={forgotIdentifier}
-                onChange={(e) => setForgotIdentifier(e.target.value)}
-                placeholder={isEn ? 'Username or Email Address' : 'اسم المستخدم أو البريد الإلكتروني'}
-                className="w-full rounded-xl border border-[#D4E1EE] bg-[#F5F8FC] px-4 py-2.5 text-sm text-[#07365A] focus:bg-white focus:border-[#00B5C5] focus:outline-none focus:ring-4 focus:ring-[#00D5E5]/15"
-              />
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowForgotModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-[#F5F8FC] transition cursor-pointer"
-                >
-                  {isEn ? 'Cancel' : 'إلغاء'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={forgotSubmitting}
-                  className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white flex items-center gap-2 cursor-pointer disabled:opacity-60 transition shadow-[0_8px_18px_-6px_rgba(0,118,214,0.45)]"
-                  style={{
-                    background:
-                      'linear-gradient(90deg, #00D5E5 0%, #00B5C5 32%, #00518A 100%)',
-                  }}
-                >
-                  {forgotSubmitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                  <span>{isEn ? 'Notify Administrator' : 'إرسال الطلب للمسؤول'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Upgraded Forgot Password Modal */}
+      <ForgotPasswordModal
+        isOpen={showForgotModal}
+        onClose={() => setShowForgotModal(false)}
+        onOpenContactAdmin={() => setShowContactAdminModal(true)}
+        initialIdentifier={identifier.trim()}
+        systemName={systemName}
+        isEn={isEn}
+        direction={direction}
+      />
 
       {/* Contact Administrator Modal */}
       {showContactAdminModal && (
@@ -946,9 +812,65 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 : `يتم إنشاء الحسابات في منظومة ${systemName} عبر مسؤولي النظام. يمكنك التواصل مع أحد المسؤولين التاليين لطلب صلاحية الدخول:`}
             </p>
 
-            <div className="space-y-2.5 max-h-60 overflow-y-auto">
-              {adminsList.length > 0 ? (
-                adminsList.map((admin) => (
+            <div className="mb-4 p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/90 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <MessageCircle className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-emerald-900">
+                      {isEn ? 'Admin WhatsApp Support' : 'دعم مسؤول النظام عبر واتساب'}
+                    </p>
+                    <p className="text-sm font-black text-emerald-700 font-mono tracking-wide" dir="ltr">
+                      {ADMIN_WHATSAPP_DISPLAY}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(ADMIN_WHATSAPP_DISPLAY);
+                      setCopiedAdminPhone(true);
+                      setTimeout(() => setCopiedAdminPhone(false), 1800);
+                    } catch {
+                      setCopiedAdminPhone(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold shrink-0 transition cursor-pointer"
+                >
+                  {copiedAdminPhone ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{isEn ? 'Copied' : 'تم النسخ'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Copy' : 'نسخ'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <a
+                href={`https://wa.me/${ADMIN_WHATSAPP_INTL}?text=${encodeURIComponent(
+                  isEn
+                    ? `Hello, I need help accessing my ${systemName} account.`
+                    : `مرحباً، أحتاج مساعدة بخصوص الوصول إلى حسابي في منظومة ${systemName}.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition shadow-sm"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>{isEn ? 'Chat on WhatsApp' : 'مراسلة عبر واتساب'}</span>
+              </a>
+            </div>
+
+            {adminsList.length > 0 && (
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {adminsList.map((admin) => (
                   <div
                     key={admin.id}
                     className="p-3 rounded-xl border border-[#DCE7F2] bg-[#F5F8FC] flex items-center justify-between gap-3"
@@ -957,25 +879,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       <p className="text-sm font-bold text-[#07365A] truncate">{admin.name}</p>
                       <p className="text-xs text-slate-500 truncate">{admin.department}</p>
                     </div>
-                    {admin.email && (
-                      <a
-                        href={`mailto:${admin.email}?subject=${encodeURIComponent('AMAN TOOL Account Access Request')}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00B5C5]/12 hover:bg-[#00B5C5]/20 text-[#00518A] text-xs font-bold shrink-0 transition"
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                        <span>{isEn ? 'Email' : 'مراسلة'}</span>
-                      </a>
-                    )}
+                    <a
+                      href={`https://wa.me/${ADMIN_WHATSAPP_INTL}?text=${encodeURIComponent(
+                        isEn
+                          ? `Hello ${admin.name}, I need an account or access help in ${systemName}.`
+                          : `مرحباً ${admin.name}، أرغب في التواصل بخصوص حسابي في منظومة ${systemName}.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-xs font-bold shrink-0 transition"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'WhatsApp' : 'واتساب'}</span>
+                    </a>
                   </div>
-                ))
-              ) : (
-                <div className="p-3 rounded-xl border border-[#DCE7F2] bg-[#F5F8FC] text-xs text-slate-600">
-                  {isEn
-                    ? 'Please reach out to your IT Operations / Support lead for account provisioning.'
-                    : 'يرجى التواصل مع مسؤول عمليات تقنية المعلومات أو الدعم الفني لإنشاء حسابك.'}
-                </div>
-              )}
-            </div>
+                ))}
+              </div>
+            )}
 
             <div className="mt-5 flex justify-end">
               <button

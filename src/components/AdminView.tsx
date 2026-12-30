@@ -78,6 +78,7 @@ import { ConfirmActionModal } from './ConfirmActionModal';
 import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
 import { CloudSyncImportModal } from './CloudSyncImportModal';
 import { TableEditorTab } from './TableEditorTab';
+import { PasswordResetRequestsPanel } from './PasswordResetRequestsPanel';
 import { UserLoginHistoryModal } from './UserLoginHistoryModal';
 import { EmployeeLoginHistoryTab } from './EmployeeLoginHistoryTab';
 import { getDefaultPasswordForRole, hashPassword, maskPasswordDisplay, verifyPassword } from '../utils/password';
@@ -1427,6 +1428,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </button>
             </div>
           </div>
+
+          <PasswordResetRequestsPanel
+            onPasswordUpdated={(userId, hashedPassword) => {
+              onUpdateUserPassword?.(userId, hashedPassword);
+            }}
+            showToast={showToast}
+          />
 
           <div className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm overflow-hidden">
             <table className="w-full text-right text-xs">
