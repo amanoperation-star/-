@@ -328,7 +328,7 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
       setJiraStatus({
         configured: Boolean(data.configured),
         baseUrl: String(data.baseUrl || 'https://amanpmo.atlassian.net'),
-        email: String(data.email || 'mohamed.abbas@aman.eg'),
+        email: String(data.email || ''),
         defaultJql: String(data.defaultJql || 'textfields ~ "b*"'),
       });
     } catch {
@@ -352,6 +352,7 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
         body: JSON.stringify({
           jqlOrUrl: jiraJqlInput,
           maxResults: 100,
+          months: 3,
         }),
       });
       if (isRateLimitResponse(resp)) {
@@ -372,8 +373,8 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
         onBulkUpsertTickets(fetchedTickets, 'upsert');
       }
       const msg = isEn
-        ? `Synced ${fetchedTickets.length} Jira ticket(s) (${data?.added || 0} new, ${data?.updated || 0} updated).`
-        : `تمت مزامنة ${fetchedTickets.length} تذكرة من Jira بنجاح (${data?.added || 0} جديدة، ${data?.updated || 0} محدثة).`;
+        ? `Synced ${fetchedTickets.length} Jira ticket(s) from the last 3 months (${data?.added || 0} new, ${data?.updated || 0} updated).`
+        : `تمت مزامنة ${fetchedTickets.length} تذكرة من Jira لآخر 3 شهور بنجاح (${data?.added || 0} جديدة، ${data?.updated || 0} محدثة).`;
       setJiraSyncSummary(msg);
       showNotice('success', msg);
     } catch (err: any) {
@@ -3122,13 +3123,24 @@ export const EpaymentJiraView: React.FC<EpaymentJiraViewProps> = ({
                   <p className="text-[11px] opacity-90 leading-relaxed">
                     {jiraStatus.configured
                       ? isEn
-                        ? 'Read-only pull sync: tickets are imported into E-Payment & Acceptance Jira Ticket for local tracking. Any edits or deletions here remain local and never modify Jira.'
-                        : 'سحب أحادي الاتجاه (للقراءة فقط): يتم جلب التذاكر وحفظها داخل قسم E-Payment & Acceptance Jira Ticket، وأي تعديل أو حذف هنا يظل محلياً ولا يؤثر إطلاقاً على Jira.'
+                        ? 'Read-only pull sync (last 3 months): tickets updated in the last 90 days are imported locally. Edits or deletions here never modify Jira.'
+                        : 'سحب أحادي الاتجاه (للقراءة فقط): يتم جلب تذاكر آخر 3 شهور فقط (90 يوم) وحفظها محلياً، وأي تعديل أو حذف هنا لا يؤثر إطلاقاً على Jira.'
                       : isEn
-                        ? 'Add JIRA_API_TOKEN for mohamed.abbas@aman.eg in Settings > Secrets on the server. Meanwhile, you can import CSV/Excel exported from that Jira filter.'
-                        : 'لجلب التذاكر آلياً لحساب mohamed.abbas@aman.eg، أضف متغير JIRA_API_TOKEN في إعدادات الأسرار (Settings > Secrets). ويمكنك أيضاً استيراد ملف CSV/Excel من نفس رابط الفلتر الآن.'}
+                        ? 'Add JIRA_EMAIL and JIRA_API_TOKEN in Settings > Secrets on the server. Meanwhile, you can import CSV/Excel exported from that Jira filter.'
+                        : 'لجلب التذاكر آلياً، أضف متغيري JIRA_EMAIL و JIRA_API_TOKEN في إعدادات الأسرار (Settings > Secrets). ويمكنك أيضاً استيراد ملف CSV/Excel من نفس رابط الفلتر الآن.'}
                   </p>
                 </div>
+              </div>
+
+              <div className="px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-500/30 text-sky-800 dark:text-cyan-200 text-[11px] font-bold flex items-center justify-between gap-2">
+                <span>
+                  {isEn
+                    ? 'Sync Date Window: Last 3 Months (90 days)'
+                    : 'نطاق السحب التلقائي: آخر 3 شهور فقط (آخر 90 يوم)'}
+                </span>
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/80 dark:bg-slate-900/70 border border-sky-200 dark:border-sky-500/30">
+                  updated &gt;= -90d
+                </span>
               </div>
 
               <div>

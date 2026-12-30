@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { X, CheckCircle2, Zap } from 'lucide-react';
 import { Issue } from '../types';
 import { showToast } from '../utils/toast';
+import { SmartKbSuggestionsPanel } from './SmartKbSuggestionsPanel';
 
 interface ResolveModalProps {
   isOpen: boolean;
   onClose: () => void;
   issue: Issue | null;
   cannedResponses: string[];
+  issues?: Issue[];
   onConfirmResolve: (issueId: string, reason: string) => void;
 }
 
@@ -16,6 +18,7 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
   onClose,
   issue,
   cannedResponses,
+  issues = [],
   onConfirmResolve,
 }) => {
   const [reason, setReason] = useState('');
@@ -35,8 +38,8 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-md rounded-2xl shadow-xl overflow-hidden my-auto">
-        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center text-slate-900 dark:text-white">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 w-full max-w-xl rounded-2xl shadow-xl overflow-hidden my-auto flex flex-col max-h-[90vh]">
+        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center text-slate-900 dark:text-white shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-4 h-4" />
@@ -56,7 +59,19 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs">
+        <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs overflow-y-auto">
+          {issues.length > 0 && (
+            <SmartKbSuggestionsPanel
+              queryText={`${issue.desc || ''} ${issue.tag || ''}`}
+              category={issue.type}
+              issues={issues}
+              cannedResponses={cannedResponses}
+              excludeIssueId={issue.id}
+              mode="resolve"
+              onApplySolutionText={(text) => setReason(text)}
+            />
+          )}
+
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5 text-amber-500" />

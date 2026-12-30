@@ -46,6 +46,7 @@ import {
   createDefaultInlineMeetingConfig,
   scheduleInlineGoogleMeeting,
 } from './InlineMeetingScheduler';
+import { SmartKbSuggestionsPanel } from './SmartKbSuggestionsPanel';
 
 export type ModalDesignType = 'cards' | 'executive' | 'wizard' | 'compact';
 
@@ -61,6 +62,7 @@ interface IssueModalProps {
   externalVendors?: ExternalVendor[];
   onSaveVendor?: (vendor: Omit<ExternalVendor, 'id'>) => void;
   issues?: Issue[];
+  cannedResponses?: string[];
 }
 
 export const IssueModal: React.FC<IssueModalProps> = ({
@@ -75,6 +77,7 @@ export const IssueModal: React.FC<IssueModalProps> = ({
   externalVendors = [],
   onSaveVendor,
   issues = [],
+  cannedResponses = [],
 }) => {
   // Design Layout Selection (Saved in LocalStorage)
   const [modalDesign, setModalDesign] = useState<ModalDesignType>(() => {
@@ -1179,6 +1182,23 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       </button>
                     </div>
                   )}
+
+                  {desc.trim().length >= 3 && (
+                    <div className="mt-2.5">
+                      <SmartKbSuggestionsPanel
+                        queryText={`${desc} ${tag}`}
+                        category={type}
+                        issues={issues}
+                        cannedResponses={cannedResponses}
+                        excludeIssueId={initialData?.id}
+                        mode="create"
+                        onApplyCategory={(catName) => handleCategoryChange(catName)}
+                        onApplySolutionText={(text) =>
+                          setDesc((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1480,6 +1500,23 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                         >
                           تطبيق
                         </button>
+                      </div>
+                    )}
+
+                    {desc.trim().length >= 3 && (
+                      <div className="mt-2.5">
+                        <SmartKbSuggestionsPanel
+                          queryText={`${desc} ${tag}`}
+                          category={type}
+                          issues={issues}
+                          cannedResponses={cannedResponses}
+                          excludeIssueId={initialData?.id}
+                          mode="create"
+                          onApplyCategory={(catName) => handleCategoryChange(catName)}
+                          onApplySolutionText={(text) =>
+                            setDesc((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
+                          }
+                        />
                       </div>
                     )}
                   </div>
@@ -1786,6 +1823,23 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                         </button>
                       </div>
                     )}
+
+                    {desc.trim().length >= 3 && (
+                      <div className="mt-2.5">
+                        <SmartKbSuggestionsPanel
+                          queryText={`${desc} ${tag}`}
+                          category={type}
+                          issues={issues}
+                          cannedResponses={cannedResponses}
+                          excludeIssueId={initialData?.id}
+                          mode="create"
+                          onApplyCategory={(catName) => handleCategoryChange(catName)}
+                          onApplySolutionText={(text) =>
+                            setDesc((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
+                          }
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1989,6 +2043,22 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                   placeholder="اكتب وصف العطل..."
                   className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-slate-900 dark:text-white text-xs"
                 />
+                {desc.trim().length >= 3 && (
+                  <div className="mt-2">
+                    <SmartKbSuggestionsPanel
+                      queryText={`${desc} ${tag}`}
+                      category={type}
+                      issues={issues}
+                      cannedResponses={cannedResponses}
+                      excludeIssueId={initialData?.id}
+                      mode="create"
+                      onApplyCategory={(catName) => handleCategoryChange(catName)}
+                      onApplySolutionText={(text) =>
+                        setDesc((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
+                      }
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2">

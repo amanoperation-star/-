@@ -249,6 +249,31 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         return;
       }
 
+      if (matchedUser.role === 'Admin') {
+        try {
+          const bootRes = await fetch('/api/auth/bootstrap', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: matchedUser.id,
+              name: matchedUser.name,
+              username: matchedUser.username,
+              email: matchedUser.email,
+              department: matchedUser.department,
+              avatar: matchedUser.avatar,
+              permissions: matchedUser.permissions,
+              password: cleanPassword,
+            }),
+          });
+          const bootData = await bootRes.json().catch(() => null);
+          if (bootRes.ok && bootData?.status === 'ok' && typeof bootData.token === 'string' && bootData.token.trim()) {
+            setSessionToken(bootData.token);
+          }
+        } catch {
+          // Non-fatal: continue local login if server is unreachable
+        }
+      }
+
       persistRememberChoice(rememberMe, cleanIdentifier);
       setNotice({
         type: 'success',

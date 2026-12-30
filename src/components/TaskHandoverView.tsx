@@ -30,6 +30,7 @@ import {
   CrisisIncident,
   EpaymentJiraTicket,
   Issue,
+  PersonalTask,
 } from '../types';
 import { ManagedIssue } from '../types/issueMgmt';
 import {
@@ -78,6 +79,7 @@ export interface TaskHandoverViewProps {
   cabActivities: CabBusinessActivity[];
   epaymentJiraTickets: EpaymentJiraTicket[];
   managedIssues: ManagedIssue[];
+  personalTasks?: PersonalTask[];
   breachedCount: number;
   onOpenWhatsAppSettings?: () => void;
 }
@@ -90,6 +92,7 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
   cabActivities = [],
   epaymentJiraTickets = [],
   managedIssues = [],
+  personalTasks = [],
   breachedCount = 0,
   onOpenWhatsAppSettings,
 }) => {
@@ -446,6 +449,136 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
     if (currentUser?.name?.trim()) set.add(currentUser.name.trim());
     return Array.from(set);
   }, [activeWeek, users, currentUser]);
+
+  const pendingPersonalTasks = useMemo(() => {
+    return (personalTasks || []).filter((t) => t && t.bucket !== 'done_today');
+  }, [personalTasks]);
+
+  const openCrisisList = useMemo(() => {
+    return (crisisIncidents || []).filter((c) => {
+      const s = (c.status || '').toLowerCase();
+      return s !== 'closed' && s !== 'resolved';
+    });
+  }, [crisisIncidents]);
+
+  const openJiraHighList = useMemo(() => {
+    const open = (epaymentJiraTickets || []).filter((t) => {
+      const s = (t.status || '').toLowerCase();
+      return s !== 'closed' && s !== 'resolved' && s !== 'done' && s !== 'completed';
+    });
+    const priorityRank = (p?: string) => {
+      const v = (p || '').toLowerCase();
+      if (v.includes('highest') || v.includes('blocker') || v.includes('critical')) return 4;
+      if (v.includes('high')) return 3;
+      if (v.includes('medium')) return 2;
+      return 1;
+    };
+    return [...open].sort((a, b) => priorityRank(b.priority) - priorityRank(a.priority));
+  }, [epaymentJiraTickets]);
+
+  const handleGenerateAutoDraft = () => {
+    const nowMs = Date.now();
+    const noteLines: string[] = [];
+
+    noteLines.push(
+      `• الموقف التشغيلي: ${liveSnapshot.open} تذكرة مفتوحة (${liveSnapshot.breachedSla} متجاوزة SLA) • أُغلق اليوم: ${liveSnapshot.closedToday} • أزمات نشطة: ${liveSnapshot.activeCrisis} • E-Payment Jira مفتوحة: ${liveSnapshot.openEpayJira}.`
+    );
+
+    if (openCrisisList.length > 0) {
+      noteLines.push('• الأزمات الجارية:');
+      openCrisisList.slice(0, 4).forEach((c) => {
+        noteLines.push(
+          `  - [${c.systemAffected || 'نظام'}] (${c.status || 'Open'}) — ${c.impact || c.description?.slice(0, 80) || 'قيد المتابعة'}${c.owner ? ` | المسؤول: ${c.owner}` : ''}`
+        );
+      });
+    }
+
+    if (liveSnapshot.criticalTickets.length > 0) {
+      noteLines.push('• أبرز التذاكر الحرجة / المتجاوزة:');
+      liveSnapshot.criticalTickets.slice(0, 5).forEach((t) => {
+        noteLines.push(
+          `  - #${t.id} (${t.client}) — ${t.breached ? 'متجاوز SLA' : t.priority}${t.owner ? ` | ${t.owner}` : ''}`
+        );
+      });
+    }
+
+    const activeCab = (cabActivities || []).filter(
+      (a) => a.status === 'Pending Approval' || a.status === 'Approved'
+    );
+    if (activeCab.length > 0) {
+      noteLines.push(`• تغييرات CAB القادمة/المعتمدة (${activeCab.length}):`);
+      activeCab.slice(0, 3).forEach((a) => {
+        noteLines.push(`  - ${a.activityName || a.id}${a.date ? ` (${a.date})` : ''} (${a.status})`);
+      });
+    }
+
+    const actionLines: string[] = [];
+
+    // 1. Breached, Pending, or External-owner open tickets needing follow-up
+    const followUpIssues = (issues || [])
+      .filter((i) => i.status !== 'Resolved' && i.status !== 'Closed')
+      .map((i) => {
+        const dueMs = i.dueDate ? new Date(i.dueDate).getTime() : NaN;
+        const breached = !i.slaPaused && !Number.isNaN(dueMs) && dueMs < nowMs;
+        return { issue: i, breached };
+      })
+      .filter(
+        ({ issue, breached }) =>
+          breached ||
+          issue.status === 'Pending' ||
+          issue.isExternalOwner ||
+          issue.priority === 'Critical' ||
+          issue.priority === 'High'
+      )
+      .sort((a, b) => Number(b.breached) - Number(a.breached))
+      .slice(0, 5);
+
+    followUpIssues.forEach(({ issue, breached }) => {
+      const reasonTag = breached
+        ? 'متجاوز SLA'
+        : issue.isExternalOwner
+        ? `بانتظار طرف خارجي (${issue.externalOwnerDetails?.company || issue.owner || 'مورد'})`
+        : issue.status === 'Pending'
+        ? 'معلقة بانتظار رد'
+        : `أولوية ${issue.priority}`;
+      actionLines.push(
+        `• متابعة التذكرة #${issue.id} (${issue.client}) — ${reasonTag}${issue.owner ? ` | المسؤول: ${issue.owner}` : ''}`
+      );
+    });
+
+    // 2. Unfinished Personal Tasks (blocked / follow-up / remaining / new)
+    const prioritizedTasks = [...pendingPersonalTasks].sort((a, b) => {
+      const rank = (bkt: string) =>
+        bkt === 'blocked' ? 4 : bkt === 'followup_tomorrow' ? 3 : bkt === 'remaining' ? 2 : 1;
+      return rank(b.bucket) - rank(a.bucket);
+    });
+    prioritizedTasks.slice(0, 5).forEach((t) => {
+      const extra: string[] = [];
+      if (t.bucket === 'blocked') extra.push(`متوقف على: ${t.waitingOn || 'متابعة'}`);
+      if (t.linkedTicketId) extra.push(`تذكرة #${t.linkedTicketId}`);
+      if (t.followUpDateTime) extra.push(`موعد: ${t.followUpDateTime.replace('T', ' ')}`);
+      actionLines.push(`• مهمة: ${t.title}${extra.length ? ` (${extra.join(' • ')})` : ''}`);
+    });
+
+    // 3. Urgent / High-priority open E-Payment Jira tickets
+    openJiraHighList.slice(0, 4).forEach((j) => {
+      actionLines.push(
+        `• متابعة Jira ${j.ticketKey}: ${j.summary}${j.assignee ? ` — [${j.assignee}]` : ''}`
+      );
+    });
+
+    if (actionLines.length === 0) {
+      actionLines.push('• لا توجد أعطال حرجة أو تذاكر متأخرة حالياً؛ استمرار المراقبة الدورية للأنظمة.');
+    }
+
+    const draftedNotes = noteLines.join('\n');
+    const draftedActions = actionLines.join('\n');
+
+    setNotes((prev) => (prev.trim() ? `${prev.trim()}\n\n${draftedNotes}` : draftedNotes));
+    setActionItems((prev) => (prev.trim() ? `${prev.trim()}\n\n${draftedActions}` : draftedActions));
+    setShowPreview(true);
+    showToast('success', 'تم توليد مسودة التسليم تلقائياً من التذاكر والمهام والأزمات الحية.');
+  };
 
   const previewMessage = useMemo(() => {
     return formatHandoverWhatsAppMessage({
@@ -953,13 +1086,49 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
                   <ClipboardCheck className="w-5 h-5 text-[#00A8C6]" />
                   <span>تسجيل تسليم مهام جديد</span>
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setShowPreview((v) => !v)}
-                  className="text-xs font-bold text-[#0077B6] dark:text-cyan-300 hover:underline cursor-pointer"
-                >
-                  {showPreview ? 'إخفاء معاينة رسالة واتساب' : 'معاينة رسالة واتساب'}
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleGenerateAutoDraft}
+                    className="px-3 py-1.5 rounded-xl bg-gradient-to-l from-[#0077B6] to-[#00A8C6] hover:opacity-95 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                    title="تجميع تلقائي للتذاكر المفتوحة والمتأخرة، مهامك غير المكتملة، الأزمات، وتذاكر Jira"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>توليد مسودة التسليم تلقائياً</span>
+                  </button>
+                  {(notes.trim() || actionItems.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotes('');
+                        setActionItems('');
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold cursor-pointer"
+                    >
+                      تفريغ
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowPreview((v) => !v)}
+                    className="text-xs font-bold text-[#0077B6] dark:text-cyan-300 hover:underline cursor-pointer"
+                  >
+                    {showPreview ? 'إخفاء معاينة رسالة واتساب' : 'معاينة رسالة واتساب'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Auto-Draft Source Summary Bar */}
+              <div className="rounded-xl bg-sky-50/70 dark:bg-[#052338] border border-sky-200/70 dark:border-cyan-500/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700 dark:text-slate-300">
+                <span className="font-bold text-sky-900 dark:text-cyan-200">
+                  مصادر التعبئة التلقائية المتاحة الآن:
+                </span>
+                <div className="flex flex-wrap items-center gap-3 tabular-nums font-semibold">
+                  <span>تذاكر حرجة/متأخرة: {liveSnapshot.criticalTickets.length}</span>
+                  <span>• مهامي غير المكتملة: {pendingPersonalTasks.length}</span>
+                  <span>• أزمات نشطة: {openCrisisList.length}</span>
+                  <span>• Jira مفتوحة: {openJiraHighList.length}</span>
+                </div>
               </div>
 
               {/* Day + Shift selectors */}

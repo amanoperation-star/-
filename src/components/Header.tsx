@@ -429,12 +429,16 @@ export const Header: React.FC<HeaderProps> = ({
             t.sprint,
             t.description,
             t.rootCauseOrNotes,
+            t.reporter,
+            t.priority,
           ]
             .filter(Boolean)
             .some((val) => String(val).toLowerCase().includes(q));
         })
         .slice(0, 8)
     : [];
+
+  const lastAutoJiraKeyRef = useRef<string>('');
 
   const handleLiveJiraHeaderSearch = async () => {
     const trimmed = searchQuery.trim();
@@ -475,6 +479,28 @@ export const Header: React.FC<HeaderProps> = ({
       setIsSearchingLiveJira(false);
     }
   };
+
+  useEffect(() => {
+    if (!isSearchOpen || !canViewJiraTickets) return;
+    const trimmed = searchQuery.trim();
+    const isExactJiraKey = /^[A-Z][A-Z0-9_]{0,19}-\d+$/i.test(trimmed);
+    if (!isExactJiraKey) {
+      lastAutoJiraKeyRef.current = '';
+      return;
+    }
+    const upperKey = trimmed.toUpperCase();
+    const alreadyLocal = (epaymentJiraTickets || []).some(
+      (t) => String(t.ticketKey || '').trim().toUpperCase() === upperKey
+    );
+    if (alreadyLocal || lastAutoJiraKeyRef.current === upperKey) return;
+
+    const timer = window.setTimeout(() => {
+      lastAutoJiraKeyRef.current = upperKey;
+      void handleLiveJiraHeaderSearch();
+    }, 550);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, isSearchOpen, canViewJiraTickets]);
 
   return (
     <>
@@ -967,10 +993,16 @@ export const Header: React.FC<HeaderProps> = ({
                   setSearchQuery(e.target.value);
                   if (liveJiraFeedback) setLiveJiraFeedback(null);
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && canViewJiraTickets && searchQuery.trim().length >= 2) {
+                    e.preventDefault();
+                    void handleLiveJiraHeaderSearch();
+                  }
+                }}
                 placeholder={
                   language === 'en'
-                    ? 'Search ticket (INC-..., SA-...), client, Jira summary...'
-                    : 'ابحث عن رقم التذكرة (INC-... أو Jira مثل SA-...)، اسم العميل، المشكلة...'
+                    ? 'Search ticket (INC-..., Jira SA-...), client, summary... (Enter = Live Jira)'
+                    : 'ابحث عن تذكرة عميل أو Jira (مثل EP-123)... اضغط Enter للبحث المباشر'
                 }
                 className="w-full bg-transparent text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none"
               />

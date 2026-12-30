@@ -177,7 +177,7 @@ export const CrisisManagementView: React.FC<CrisisManagementViewProps> = ({
       systemAffected: inc.systemAffected || '',
       impact: inc.impact || inc.description || '',
       owner: inc.owner || '',
-      attendees: ['mohamedrabas520@gmail.com'],
+      attendees: ['ashraf.elsaqa520@gmail.com'],
     });
     setShowWarRoomView(true);
   };

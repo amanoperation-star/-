@@ -79,7 +79,7 @@ import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
 import { CloudSyncImportModal } from './CloudSyncImportModal';
 import { TableEditorTab } from './TableEditorTab';
 import { PasswordResetRequestsPanel } from './PasswordResetRequestsPanel';
-import { ServerSecretsStatusCard } from './ServerSecretsStatusCard';
+import { SupabaseSecurityPanel } from './SupabaseSecurityPanel';
 import { UserLoginHistoryModal } from './UserLoginHistoryModal';
 import { EmployeeLoginHistoryTab } from './EmployeeLoginHistoryTab';
 import { getDefaultPasswordForRole, hashPassword, maskPasswordDisplay, verifyPassword } from '../utils/password';
@@ -2652,8 +2652,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </button>
               </div>
 
-              {/* Non-Telegram Server Secrets Readiness Panel */}
-              <ServerSecretsStatusCard />
+              {/* In-App Supabase Security & RLS Management Panel */}
+              <SupabaseSecurityPanel />
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-2.5 pt-2">

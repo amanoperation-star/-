@@ -875,7 +875,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
                     title: 'التقرير الليلي للتذاكر المفتوحة والمتأخرة عن SLA',
                     frequency: 'daily',
                     time: '21:00',
-                    recipients: ['mohamedrabas520@gmail.com'],
+                    recipients: ['ashraf.elsaqa520@gmail.com'],
                     includeMttr: true,
                     includeCsat: true,
                     includeSla: true,
@@ -902,7 +902,7 @@ export const ScheduledReportsView: React.FC<ScheduledReportsViewProps> = ({
       {/* In-App Admin Delivery Settings (WhatsApp + ntfy + Telegram + SMTP) */}
       {showDeliverySettings && (
         <ReportDeliverySettingsPanel
-          defaultRecipientEmail="mohamedrabas520@gmail.com"
+          defaultRecipientEmail="ashraf.elsaqa520@gmail.com"
           onRequestRelogin={onRequestRelogin}
           onStatusChange={handleDeliveryStatusChange}
         />

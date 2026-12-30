@@ -871,12 +871,58 @@ function isSupabaseNetworkError(err: any): boolean {
   );
 }
 
-function getSupabaseCredentials(): { url: string; key: string } | null {
-  const url = (state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url || '').trim().replace(/\/+$/, '');
-  const key = (state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key || '').trim();
-  if (!url || !key || !url.startsWith('https://')) return null;
+function isSafeSupabaseUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '169.254.169.254') {
+      return false;
+    }
+    return host.endsWith('.supabase.co') || host.endsWith('.supabase.in');
+  } catch {
+    return false;
+  }
+}
+
+function getSupabaseServiceRoleKey(): string {
+  return (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+}
+
+function hasSupabaseServiceRoleKey(): boolean {
+  return getSupabaseServiceRoleKey().length > 0;
+}
+
+function getResolvedSupabaseUrl(): string {
+  const candidates = [
+    process.env.SUPABASE_URL,
+    process.env.VITE_SUPABASE_URL,
+    state.supabaseConfig?.url,
+    DEFAULT_SUPABASE_CONFIG.url,
+  ];
+  for (const c of candidates) {
+    const clean = String(c || '').trim().replace(/\/+$/, '');
+    if (clean && isSafeSupabaseUrl(clean)) return clean;
+  }
+  return '';
+}
+
+function getSupabaseCredentials(): { url: string; key: string; isServiceRole: boolean } | null {
+  const url = getResolvedSupabaseUrl();
+  if (!url) return null;
   if (state.supabaseConfig?.connected === false || unreachableSupabaseUrls.has(url)) return null;
-  return { url, key };
+  const serviceKey = getSupabaseServiceRoleKey();
+  if (serviceKey) {
+    return { url, key: serviceKey, isServiceRole: true };
+  }
+  const anonKey = (
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    state.supabaseConfig?.key ||
+    DEFAULT_SUPABASE_CONFIG.key ||
+    ''
+  ).trim();
+  if (!anonKey) return null;
+  return { url, key: anonKey, isServiceRole: false };
 }
 
 function handleSupabaseFetchError(url: string, context: string, err: any) {
@@ -3866,8 +3912,24 @@ app.post('/api/jira/sync', requireAuth, async (req, res) => {
   }
 
   try {
-    const rawJql = extractJqlQuery(req.body?.jqlOrUrl, cfg.defaultJql);
-    const jql = /\border\s+by\b/i.test(rawJql) ? rawJql : `${rawJql} ORDER BY updated DESC`;
+    const requestedMonths = Number(req.body?.months);
+    const months = Number.isFinite(requestedMonths)
+      ? Math.min(Math.max(Math.trunc(requestedMonths), 1), 24)
+      : 3;
+    const days = months * 30;
+    const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    const baseRawJql = extractJqlQuery(req.body?.jqlOrUrl, cfg.defaultJql);
+    const orderByMatch = baseRawJql.match(/\border\s+by\b[\s\S]*$/i);
+    const orderByClause = orderByMatch ? orderByMatch[0].trim() : 'ORDER BY updated DESC';
+    const filterPart = (orderByMatch ? baseRawJql.slice(0, orderByMatch.index) : baseRawJql).trim();
+    const hasDateConstraint = /\b(updated|created|updateddate|createddate)\s*(>=|>)/i.test(filterPart);
+    const boundedFilter = hasDateConstraint
+      ? filterPart
+      : filterPart
+      ? `(${filterPart}) AND updated >= -${days}d`
+      : `updated >= -${days}d`;
+    const jql = `${boundedFilter} ${orderByClause}`.trim();
     const maxPerPageRaw = Number(req.body?.maxResults);
     const pageSize = Number.isFinite(maxPerPageRaw) ? Math.min(Math.max(Math.trunc(maxPerPageRaw), 1), 100) : 100;
     const maxPages = 50; // up to 5,000 newest tickets per sync
@@ -3977,7 +4039,14 @@ app.post('/api/jira/sync', requireAuth, async (req, res) => {
       }
     }
 
-    const mappedTickets = rawIssues.map((issue: any) => mapJiraIssueToLocalTicket(issue, cfg.baseUrl));
+    const mappedTickets = rawIssues
+      .map((issue: any) => mapJiraIssueToLocalTicket(issue, cfg.baseUrl))
+      .filter((t: any) => {
+        const refDate = t?.updatedDate || t?.createdDate;
+        if (!refDate) return true;
+        const ts = Date.parse(String(refDate));
+        return !Number.isFinite(ts) || ts >= cutoffMs;
+      });
 
     // Upsert synced tickets into server state & broadcast
     const existingList = Array.isArray(state.epaymentJiraTickets) ? [...state.epaymentJiraTickets] : [];
@@ -4018,6 +4087,9 @@ app.post('/api/jira/sync', requireAuth, async (req, res) => {
     res.json({
       status: 'ok',
       jql,
+      months,
+      days,
+      cutoffDate: new Date(cutoffMs).toISOString(),
       totalFetched: mappedTickets.length,
       added,
       updated,
@@ -4166,21 +4238,689 @@ app.get('/api/jira/search-live', requireAuth, async (req, res) => {
 
 // API: Supabase Configuration CRUD & Multi-browser Persistence
 app.get('/api/supabase-config', requireAuth, (_req, res) => {
-  res.json({ status: 'ok', supabaseConfig: state.supabaseConfig || null });
+  res.json({
+    status: 'ok',
+    supabaseConfig: state.supabaseConfig || null,
+    serverProxyActive: hasSupabaseServiceRoleKey(),
+  });
 });
 
 app.post('/api/supabase-config', requireAdmin, (req, res) => {
-  const config = req.body;
-  if (config) {
-    state.supabaseConfig = config;
+  const raw = req.body;
+  if (raw && typeof raw === 'object') {
+    const cleanUrl = String(raw.url || '').trim().replace(/\/+$/, '');
+    if (cleanUrl && !isSafeSupabaseUrl(cleanUrl)) {
+      res.status(400).json({ status: 'error', error: 'رابط مشروع Supabase غير صالح (يجب أن يكون https://*.supabase.co).' });
+      return;
+    }
+    // Never persist any private service role key inside app database JSON
+    const safeConfig = {
+      url: cleanUrl || state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url,
+      key: typeof raw.key === 'string' && raw.key.trim() ? raw.key.trim() : state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key,
+      connected: typeof raw.connected === 'boolean' ? raw.connected : true,
+      lastSync: raw.lastSync || state.supabaseConfig?.lastSync,
+    };
+    state.supabaseConfig = safeConfig;
+    unreachableSupabaseUrls.delete(safeConfig.url);
     saveDatabase();
     broadcast({
       type: 'supabase:config_updated',
       supabaseConfig: state.supabaseConfig,
     });
-    console.log(`[Database] Supabase configuration updated & persisted for all browsers/devices (${config.url}).`);
+    console.log(`[Database] Supabase configuration updated & persisted for all browsers/devices (${safeConfig.url}).`);
   }
-  res.json({ status: 'ok', supabaseConfig: state.supabaseConfig });
+  res.json({
+    status: 'ok',
+    supabaseConfig: state.supabaseConfig,
+    serverProxyActive: hasSupabaseServiceRoleKey(),
+  });
+});
+
+// =============================================================================
+// Server-Side Authenticated Supabase Proxy (keeps SUPABASE_SERVICE_ROLE_KEY strictly on server)
+// =============================================================================
+const SUPABASE_TABLE_PK: Record<string, string> = {
+  issues: 'id',
+  app_users: 'id',
+  cab_activities: 'id',
+  crisis_incidents: 'id',
+  personal_tasks: 'id',
+  system_cloud_store: 'key',
+  system_store: 'key',
+  audit_logs: 'id',
+  epayment_jira_tickets: 'id',
+  managed_issues: 'id',
+  saved_presentations: 'id',
+};
+
+const SUPABASE_ADMIN_WRITE_TABLES = new Set(['app_users', 'system_cloud_store', 'system_store']);
+const SUPABASE_OWNER_SCOPED_TABLES = new Set(['personal_tasks']);
+
+const parseSupabaseContentRangeCount = (header: string | null): number | null => {
+  if (!header) return null;
+  const slashIdx = header.lastIndexOf('/');
+  if (slashIdx === -1) return null;
+  const totalPart = header.slice(slashIdx + 1).trim();
+  if (!totalPart || totalPart === '*') return null;
+  const num = Number(totalPart);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+};
+
+const mapIssueForSupabase = (i: any) => ({
+  id: String(i.id),
+  client: i.client || '',
+  client_email: i.clientEmail || null,
+  client_phone: i.clientPhone || null,
+  tag: i.tag || '',
+  type: i.type || '',
+  desc_text: i.desc || '',
+  assigned: i.assigned || '',
+  owner: i.owner || '',
+  priority: i.priority || 'Medium',
+  status: i.status || 'Open',
+  worktime: Number(i.workTime || 0) || 0,
+  is_working_now: Boolean(i.isWorkingNow),
+  active_worker: i.activeWorker || null,
+  timer_started_at: i.timerStartedAt || null,
+  csat: Number(i.csat || 5) || 5,
+  created_at: i.createdAt || new Date().toISOString(),
+  due_date: i.dueDate || null,
+  resolved_at: i.resolvedAt || null,
+  comments: Array.isArray(i.comments) ? i.comments : [],
+  timeline: Array.isArray(i.timeline) ? i.timeline : [],
+  attachment: i.attachment || null,
+  is_external_owner: Boolean(i.isExternalOwner),
+  external_owner_details: i.externalOwnerDetails || null,
+  merged_into_ticket_id: i.mergedIntoTicketId || null,
+  merged_ticket_ids: Array.isArray(i.mergedTicketIds) ? i.mergedTicketIds : [],
+  client_notes: i.clientNotes || null,
+  sla_paused: Boolean(i.slaPaused),
+  sla_paused_reason: i.slaPausedReason || null,
+  sla_paused_at: i.slaPausedAt || null,
+  sla_extended_hours: Number(i.slaExtendedHours || 0) || 0,
+  sla_extension_reason: i.slaExtensionReason || null,
+  submitted_by_client: Boolean(i.submittedByClient),
+});
+
+const supabaseProxyUpsertRows = async (
+  url: string,
+  key: string,
+  table: string,
+  rows: any[],
+  onConflict: string
+): Promise<{ ok: boolean; count: number; error?: string }> => {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { ok: true, count: 0 };
+  }
+  const safeConflict = onConflict === 'key' ? 'key' : 'id';
+  const endpoint = `${url}/rest/v1/${table}?on_conflict=${encodeURIComponent(safeConflict)}`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify(rows),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    let msg = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(errText);
+      msg = parsed?.message || parsed?.error || msg;
+    } catch {
+      if (errText) msg = errText.slice(0, 180);
+    }
+    return { ok: false, count: 0, error: msg };
+  }
+  return { ok: true, count: rows.length };
+};
+
+app.get('/api/supabase/proxy/status', requireAdmin, async (_req, res) => {
+  const url = getResolvedSupabaseUrl();
+  const hasServiceKey = hasSupabaseServiceRoleKey();
+  const creds = getSupabaseCredentials();
+  if (!url) {
+    res.json({
+      status: 'ok',
+      url: '',
+      hasServiceRoleKey: hasServiceKey,
+      usingServerProxy: hasServiceKey,
+      tables: [],
+      message: 'رابط مشروع Supabase غير مضبوط أو غير صالح.',
+    });
+    return;
+  }
+
+  // Always probe fresh when Admin opens status panel
+  unreachableSupabaseUrls.delete(url);
+  const activeKey = hasServiceKey ? getSupabaseServiceRoleKey() : creds?.key || '';
+
+  if (!activeKey) {
+    res.json({
+      status: 'ok',
+      url,
+      hasServiceRoleKey: hasServiceKey,
+      usingServerProxy: false,
+      tables: [],
+      message: 'لا يوجد مفتاح اتصال متاح على الخادم حالياً.',
+    });
+    return;
+  }
+
+  const tables = await Promise.all(
+    Object.entries(SUPABASE_TABLE_PK).map(async ([table, pk]) => {
+      try {
+        const probeRes = await fetch(`${url}/rest/v1/${table}?select=${pk}&limit=1`, {
+          method: 'GET',
+          headers: {
+            apikey: activeKey,
+            Authorization: `Bearer ${activeKey}`,
+            Prefer: 'count=exact',
+          },
+          signal: AbortSignal.timeout(4500),
+        });
+        if (probeRes.ok) {
+          const count = parseSupabaseContentRangeCount(probeRes.headers.get('content-range'));
+          return { table, ok: true, count, status: probeRes.status };
+        }
+        const errText = await probeRes.text().catch(() => '');
+        let msg = `HTTP ${probeRes.status}`;
+        try {
+          const parsed = JSON.parse(errText);
+          msg = parsed?.message || parsed?.error || msg;
+        } catch {
+          if (errText) msg = errText.slice(0, 140);
+        }
+        const blockedByRls =
+          probeRes.status === 401 ||
+          probeRes.status === 403 ||
+          msg.toLowerCase().includes('permission denied') ||
+          msg.toLowerCase().includes('row-level security');
+        return { table, ok: false, count: null, status: probeRes.status, blockedByRls, error: msg };
+      } catch (err: any) {
+        return {
+          table,
+          ok: false,
+          count: null,
+          status: 0,
+          error: err?.name === 'TimeoutError' ? 'انتهت مهلة الاتصال بالجدول' : err?.message || 'تعذر الوصول إلى Supabase من الخادم.',
+        };
+      }
+    })
+  );
+
+  res.json({
+    status: 'ok',
+    url,
+    hasServiceRoleKey: hasServiceKey,
+    usingServerProxy: hasServiceKey,
+    tables,
+    checkedAt: new Date().toISOString(),
+  });
+});
+
+app.post('/api/supabase/proxy/push', requireAdmin, async (_req, res) => {
+  const url = getResolvedSupabaseUrl();
+  const serviceKey = getSupabaseServiceRoleKey();
+  if (!url) {
+    res.status(400).json({ status: 'error', error: 'رابط مشروع Supabase غير صالح أو غير مضبوط.' });
+    return;
+  }
+  if (!serviceKey) {
+    res.status(400).json({
+      status: 'error',
+      error: 'أضف SUPABASE_SERVICE_ROLE_KEY في Settings > Secrets أولاً لتفعيل الرفع الآمن عبر الخادم.',
+    });
+    return;
+  }
+
+  unreachableSupabaseUrls.delete(url);
+  const nowIso = new Date().toISOString();
+  const results: Record<string, { ok: boolean; count: number; error?: string }> = {};
+
+  try {
+    const activeIssues = Array.isArray(state.issues) ? state.issues : [];
+    results.issues = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'issues',
+      activeIssues.map(mapIssueForSupabase),
+      'id'
+    );
+
+    const activeUsers = Array.isArray(state.users) ? state.users : [];
+    results.app_users = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'app_users',
+      activeUsers.map((u: any) => ({
+        id: String(u.id),
+        name: u.name || '',
+        username: u.username || '',
+        email: u.email || '',
+        role: u.role || 'Agent',
+        department: u.department || '',
+        avatar: u.avatar || '',
+        permissions: Array.isArray(u.permissions) ? u.permissions : [],
+        password: u.password
+          ? hashServerPassword(String(u.password))
+          : hashServerPassword(getDefaultPasswordForRole(u.role)),
+      })),
+      'id'
+    );
+
+    const activeCab = Array.isArray(state.cabActivities) ? state.cabActivities : [];
+    results.cab_activities = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'cab_activities',
+      activeCab.map((c: any) => ({
+        id: String(c.id),
+        activity_name: c.activityName || '',
+        scope: c.scope || '',
+        impacted_services: c.impactedServices || '',
+        service_impact: c.serviceImpact || '',
+        stop_service_target_system: c.stopServiceTargetSystem || '',
+        stopped_system_name: c.stoppedSystemName || '',
+        downtime_required: c.downtimeRequired || 'No',
+        date: c.date || '',
+        start_time: c.startTime || '',
+        end_time: c.endTime || '',
+        maintenance_window: c.maintenanceWindow || '',
+        requestor: c.requestor || '',
+        tpm: c.tpm || '',
+        change_management: c.changeManagement || '',
+        status: c.status || 'Pending Approval',
+        risk_level: c.riskLevel || 'Low',
+        rollback_plan: c.rollbackPlan || '',
+        rollback_reason: c.rollbackReason || '',
+        comments: Array.isArray(c.comments) ? c.comments : [],
+        audit_trail: Array.isArray(c.auditTrail) ? c.auditTrail : [],
+        created_at: c.createdAt || nowIso,
+      })),
+      'id'
+    );
+
+    const activeCrisis = Array.isArray(state.crisisIncidents) ? state.crisisIncidents : [];
+    results.crisis_incidents = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'crisis_incidents',
+      activeCrisis.map((c: any) => ({
+        id: String(c.id),
+        sender: c.sender || 'Tech-IM',
+        system_affected: c.systemAffected || 'Unknown',
+        start_time: c.startTime || '',
+        closure_time: c.closureTime || '',
+        impact: c.impact || '',
+        description: c.description || '',
+        root_cause: c.rootCause || '',
+        owner: c.owner || '',
+        status: c.status || 'Open',
+        severity: c.severity || null,
+        notes: c.notes || null,
+        created_by: c.createdBy || null,
+        closed_by: c.closedBy || null,
+        created_at: c.createdAt || nowIso,
+        updated_at: c.updatedAt || nowIso,
+      })),
+      'id'
+    );
+
+    const activeTasks = Array.isArray(state.personalTasks) ? state.personalTasks : [];
+    results.personal_tasks = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'personal_tasks',
+      activeTasks.map((t: any) => ({
+        id: String(t.id),
+        user_id: String(t.userId || ''),
+        user_name: t.userName || null,
+        date_key: t.dateKey || '',
+        bucket: t.bucket || 'new',
+        title: t.title || '',
+        notes: t.notes || null,
+        priority: t.priority || 'Normal',
+        waiting_on: t.waitingOn || null,
+        follow_up_at: t.followUpAt || null,
+        follow_up_date_time: t.followUpDateTime || null,
+        reminder_triggered_at: t.reminderTriggeredAt || null,
+        reminder_dismissed: Boolean(t.reminderDismissed),
+        linked_ticket_id: t.linkedTicketId || null,
+        completed_at: t.completedAt || null,
+        created_at: t.createdAt || nowIso,
+        updated_at: t.updatedAt || nowIso,
+      })),
+      'id'
+    );
+
+    const activeJira = Array.isArray(state.epaymentJiraTickets) ? state.epaymentJiraTickets : [];
+    results.epayment_jira_tickets = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'epayment_jira_tickets',
+      activeJira.map((t: any) => ({
+        id: String(t.id),
+        ticket_key: t.ticketKey || null,
+        stream: t.stream || null,
+        summary: t.summary || '',
+        status: t.status || 'Open',
+        priority: t.priority || 'Medium',
+        assignee: t.assignee || null,
+        reporter: t.reporter || null,
+        created_date: t.createdDate || null,
+        updated_date: t.updatedDate || null,
+        due_date: t.dueDate || null,
+        payload: t,
+        updated_at: nowIso,
+      })),
+      'id'
+    );
+
+    const activeManaged = Array.isArray(state.managedIssues) ? state.managedIssues : [];
+    results.managed_issues = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'managed_issues',
+      activeManaged.map((m: any) => ({
+        id: String(m.id),
+        title: m.serviceName || m.description || '',
+        status: m.status || 'Open',
+        priority: 'Medium',
+        owner: m.lastHandler || null,
+        payload: m,
+        updated_at: nowIso,
+      })),
+      'id'
+    );
+
+    const activePres = Array.isArray(state.savedPresentations) ? state.savedPresentations : [];
+    results.saved_presentations = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'saved_presentations',
+      activePres.map((p: any) => ({
+        id: String(p.id),
+        title: p.title || '',
+        created_by: p.createdBy || null,
+        payload: p,
+        updated_at: nowIso,
+      })),
+      'id'
+    );
+
+    const activeAudit = Array.isArray(state.auditLogs) ? state.auditLogs.slice(0, 100) : [];
+    results.audit_logs = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'audit_logs',
+      activeAudit.map((a: any) => ({
+        id: String(a.id || `aud-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+        timestamp: a.timestamp || nowIso,
+        user_name: a.user || a.userName || '',
+        action: a.action || '',
+        details: typeof a.details === 'string' ? a.details : JSON.stringify(a.details || ''),
+      })),
+      'id'
+    );
+
+    const cloudStoreRows = [
+      { key: 'categories', data: state.categories || [], updated_at: nowIso },
+      { key: 'tags', data: state.tags || [], updated_at: nowIso },
+      { key: 'canned_responses', data: state.cannedResponses || [], updated_at: nowIso },
+      { key: 'general_settings', data: state.generalSettings || null, updated_at: nowIso },
+      { key: 'sound_settings', data: state.soundSettings || null, updated_at: nowIso },
+      { key: 'audit_logs', data: activeAudit, updated_at: nowIso },
+      { key: 'external_vendors', data: state.externalVendors || [], updated_at: nowIso },
+      { key: 'sla_settings', data: state.slaSettings || null, updated_at: nowIso },
+      { key: 'epayment_jira_tickets', data: activeJira, updated_at: nowIso },
+      { key: 'google_meet_rooms', data: state.meetRooms || [], updated_at: nowIso },
+      { key: 'managed_issues', data: activeManaged, updated_at: nowIso },
+      { key: 'saved_presentations', data: activePres, updated_at: nowIso },
+      { key: 'deleted_issue_ids', data: state.deletedIssueIds || [], updated_at: nowIso },
+      { key: 'deleted_user_ids', data: state.deletedUserIds || [], updated_at: nowIso },
+    ];
+    results.system_cloud_store = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'system_cloud_store',
+      cloudStoreRows,
+      'key'
+    );
+
+    results.system_store = await supabaseProxyUpsertRows(
+      url,
+      serviceKey,
+      'system_store',
+      [{ key: 'deleted_issue_ids', value: state.deletedIssueIds || [], updated_at: nowIso }],
+      'key'
+    );
+
+    const allOk = Object.values(results).every((r) => r.ok);
+    res.json({
+      status: allOk ? 'ok' : 'partial',
+      results,
+      pushedAt: nowIso,
+    });
+  } catch (err: any) {
+    res.status(502).json({
+      status: 'error',
+      error: err?.message || 'تعذر تنفيذ الرفع السحابي عبر الخادم.',
+      results,
+    });
+  }
+});
+
+app.post('/api/supabase/proxy/pull', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const url = getResolvedSupabaseUrl();
+  const serviceKey = getSupabaseServiceRoleKey();
+  if (!url || !serviceKey) {
+    res.status(400).json({
+      status: 'error',
+      error: 'وضع الرفع/السحب عبر الخادم يتطلب إضافة SUPABASE_SERVICE_ROLE_KEY في Settings > Secrets.',
+    });
+    return;
+  }
+
+  const fetchTable = async (table: string, query = 'select=*') => {
+    const r = await fetch(`${url}/rest/v1/${table}?${query}`, {
+      method: 'GET',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+    });
+    if (!r.ok) return { ok: false, data: [] as any[], status: r.status };
+    const data = await r.json().catch(() => []);
+    return { ok: true, data: Array.isArray(data) ? data : [], status: r.status };
+  };
+
+  try {
+    const uid = encodeURIComponent(String(authUser.userId));
+    const [storeRes, issuesRes, usersRes, cabRes, crisisRes, ptRes, jiraRes, managedRes, presRes] =
+      await Promise.all([
+        fetchTable('system_cloud_store'),
+        fetchTable('issues'),
+        fetchTable('app_users', 'select=id,name,username,email,role,department,avatar,permissions'),
+        fetchTable('cab_activities'),
+        fetchTable('crisis_incidents'),
+        fetchTable('personal_tasks', `select=*&user_id=eq.${uid}`),
+        fetchTable('epayment_jira_tickets'),
+        fetchTable('managed_issues'),
+        fetchTable('saved_presentations'),
+      ]);
+
+    res.json({
+      status: 'ok',
+      pulledAt: new Date().toISOString(),
+      data: {
+        system_cloud_store: storeRes.data,
+        issues: issuesRes.data,
+        // Never return password hashes to browser clients
+        app_users: usersRes.data.map(sanitizeUserForAuthResponse),
+        cab_activities: cabRes.data,
+        crisis_incidents: crisisRes.data,
+        personal_tasks: ptRes.data,
+        epayment_jira_tickets: jiraRes.data,
+        managed_issues: managedRes.data,
+        saved_presentations: presRes.data,
+      },
+      tableStatus: {
+        system_cloud_store: storeRes.ok,
+        issues: issuesRes.ok,
+        app_users: usersRes.ok,
+        cab_activities: cabRes.ok,
+        crisis_incidents: crisisRes.ok,
+        personal_tasks: ptRes.ok,
+        epayment_jira_tickets: jiraRes.ok,
+        managed_issues: managedRes.ok,
+        saved_presentations: presRes.ok,
+      },
+    });
+  } catch (err: any) {
+    res.status(502).json({
+      status: 'error',
+      error: err?.message || 'تعذر السحب السحابي عبر الخادم.',
+    });
+  }
+});
+
+app.post('/api/supabase/proxy/upsert', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const url = getResolvedSupabaseUrl();
+  const serviceKey = getSupabaseServiceRoleKey();
+  if (!url || !serviceKey) {
+    res.status(400).json({ status: 'error', error: 'Proxy غير مفعّل على الخادم.' });
+    return;
+  }
+
+  const table = String(req.body?.table || '').trim();
+  if (!Object.prototype.hasOwnProperty.call(SUPABASE_TABLE_PK, table)) {
+    res.status(400).json({ status: 'error', error: 'اسم الجدول غير مسموح به.' });
+    return;
+  }
+  if (SUPABASE_ADMIN_WRITE_TABLES.has(table) && authUser.role !== 'Admin') {
+    res.status(403).json({ status: 'error', error: 'صلاحية مدير النظام (Admin) مطلوبة لهذا الجدول.' });
+    return;
+  }
+
+  const rawRows = Array.isArray(req.body?.rows)
+    ? req.body.rows
+    : req.body?.row && typeof req.body.row === 'object'
+    ? [req.body.row]
+    : [];
+  if (rawRows.length === 0 || rawRows.length > 500) {
+    res.status(400).json({ status: 'error', error: 'عدد السجلات غير صالح (1 إلى 500).' });
+    return;
+  }
+
+  const rowsToWrite: any[] = [];
+  for (const r of rawRows) {
+    if (!r || typeof r !== 'object') continue;
+    if (SUPABASE_OWNER_SCOPED_TABLES.has(table)) {
+      rowsToWrite.push({ ...r, user_id: String(authUser.userId) });
+    } else if (table === 'app_users') {
+      const next = { ...r };
+      if (typeof next.password === 'string' && next.password.trim()) {
+        next.password = hashServerPassword(next.password);
+      } else {
+        delete next.password;
+      }
+      rowsToWrite.push(next);
+    } else {
+      rowsToWrite.push(r);
+    }
+  }
+
+  if (table === 'app_users' && rowsToWrite.length === 1 && !('password' in rowsToWrite[0]) && rowsToWrite[0].id) {
+    // Update without overwriting password hash
+    const targetId = String(rowsToWrite[0].id);
+    const { id: _id, ...updateFields } = rowsToWrite[0];
+    const patchRes = await fetch(`${url}/rest/v1/app_users?id=eq.${encodeURIComponent(targetId)}`, {
+      method: 'PATCH',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify(updateFields),
+    });
+    if (!patchRes.ok) {
+      const errText = await patchRes.text().catch(() => '');
+      res.status(502).json({ status: 'error', error: errText.slice(0, 180) || `HTTP ${patchRes.status}` });
+      return;
+    }
+    res.json({ status: 'ok', count: 1 });
+    return;
+  }
+
+  const pk = SUPABASE_TABLE_PK[table];
+  const result = await supabaseProxyUpsertRows(url, serviceKey, table, rowsToWrite, pk);
+  if (!result.ok) {
+    res.status(502).json({ status: 'error', error: result.error || 'تعذر الحفظ في Supabase.' });
+    return;
+  }
+  res.json({ status: 'ok', count: result.count });
+});
+
+app.post('/api/supabase/proxy/delete', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const url = getResolvedSupabaseUrl();
+  const serviceKey = getSupabaseServiceRoleKey();
+  if (!url || !serviceKey) {
+    res.status(400).json({ status: 'error', error: 'Proxy غير مفعّل على الخادم.' });
+    return;
+  }
+
+  const table = String(req.body?.table || '').trim();
+  if (!Object.prototype.hasOwnProperty.call(SUPABASE_TABLE_PK, table)) {
+    res.status(400).json({ status: 'error', error: 'اسم الجدول غير مسموح به.' });
+    return;
+  }
+  if (SUPABASE_ADMIN_WRITE_TABLES.has(table) && authUser.role !== 'Admin') {
+    res.status(403).json({ status: 'error', error: 'صلاحية مدير النظام (Admin) مطلوبة لهذا الجدول.' });
+    return;
+  }
+
+  const ids: string[] = Array.isArray(req.body?.ids)
+    ? req.body.ids.map((id: any) => String(id || '').trim()).filter(Boolean).slice(0, 200)
+    : [];
+  if (ids.length === 0) {
+    res.status(400).json({ status: 'error', error: 'يرجى تحديد معرف واحد على الأقل للحذف.' });
+    return;
+  }
+
+  const pk = SUPABASE_TABLE_PK[table];
+  const filter =
+    ids.length === 1
+      ? `${pk}=eq.${encodeURIComponent(ids[0])}`
+      : `${pk}=in.(${ids.map((id: string) => encodeURIComponent(id)).join(',')})`;
+  const ownerFilter = SUPABASE_OWNER_SCOPED_TABLES.has(table)
+    ? `&user_id=eq.${encodeURIComponent(String(authUser.userId))}`
+    : '';
+
+  try {
+    const delRes = await fetch(`${url}/rest/v1/${table}?${filter}${ownerFilter}`, {
+      method: 'DELETE',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+    });
+    if (!delRes.ok) {
+      const errText = await delRes.text().catch(() => '');
+      res.status(502).json({ status: 'error', error: errText.slice(0, 180) || `HTTP ${delRes.status}` });
+      return;
+    }
+    res.json({ status: 'ok', deleted: ids.length });
+  } catch (err: any) {
+    res.status(502).json({ status: 'error', error: err?.message || 'تعذر الحذف في Supabase.' });
+  }
 });
 
 // Helper: build text/html summary + multi-sheet styled ExcelJS workbook for scheduled & mobile reports
@@ -6028,6 +6768,79 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
+// API: One-time first-run Admin bootstrap (atomically locked permanently once state.users has any entry)
+app.post('/api/auth/bootstrap', (req, res) => {
+  try {
+    const clientIp = getClientIp(req);
+    const ipCheck = loginIpLimiter.check(clientIp);
+    if (!ipCheck.allowed) {
+      res.setHeader('Retry-After', String(ipCheck.retryAfterSec));
+      res.status(429).json({
+        status: 'error',
+        code: 'TOO_MANY_ATTEMPTS',
+        error: 'تم تجاوز الحد المسموح للمحاولات مؤقتاً. يرجى الانتظار قليلاً ثم المحاولة مجدداً.',
+      });
+      return;
+    }
+
+    if (Array.isArray(state.users) && state.users.length > 0) {
+      res.status(409).json({
+        status: 'error',
+        code: 'ALREADY_INITIALIZED',
+        error: 'تم تهيئة حسابات الخادم بالفعل، يرجى تسجيل الدخول بالطريقة الاعتيادية.',
+      });
+      return;
+    }
+
+    const { id, name, username, email, department, avatar, permissions, password } = req.body || {};
+    const cleanUsername = typeof username === 'string' ? username.trim().slice(0, 80) : '';
+    const cleanPassword = typeof password === 'string' ? password.trim() : '';
+
+    if (!cleanUsername || cleanPassword.length < 4) {
+      loginIpLimiter.hit(clientIp);
+      res.status(400).json({
+        status: 'error',
+        code: 'INVALID_BOOTSTRAP_INPUT',
+        error: 'يرجى إدخال اسم مستخدم وكلمة مرور صالحة (4 أحرف على الأقل).',
+      });
+      return;
+    }
+
+    const adminUser = {
+      id: typeof id === 'string' && id.trim() ? id.trim().slice(0, 80) : `usr-admin-${Date.now()}`,
+      name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : cleanUsername,
+      username: cleanUsername,
+      email: typeof email === 'string' ? email.trim().slice(0, 160) : '',
+      role: 'Admin',
+      department: typeof department === 'string' ? department.trim().slice(0, 120) : 'الإدارة العليا',
+      avatar: typeof avatar === 'string' ? avatar.trim().slice(0, 300) : 'أ',
+      permissions: Array.isArray(permissions) ? permissions.slice(0, 100) : [],
+      password: hashServerPassword(cleanPassword),
+    };
+
+    state.users = [adminUser];
+    saveDatabase();
+
+    const token = createSessionToken({
+      id: adminUser.id,
+      username: adminUser.username,
+      role: adminUser.role,
+    });
+
+    res.json({
+      status: 'ok',
+      token,
+      user: sanitizeUserForAuthResponse(adminUser),
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      code: 'SERVER_ERROR',
+      error: err?.message || 'Bootstrap server error.',
+    });
+  }
+});
+
 // In-memory rate limit for old-password verification checks (max 10 attempts per 10 minutes per IP)
 const verifyPwdAttempts = new Map<string, number[]>();
 
@@ -6506,10 +7319,13 @@ app.get('/api/system/integrations-status', requireAdmin, (req, res) => {
   if (!envSet('SMTP_FROM') && !state?.reportDeliveryConfig?.smtpFrom) smtpMissing.push('SMTP_FROM');
 
   const supabaseMissing: string[] = [];
-  const supabaseEnvReady = envSet('VITE_SUPABASE_URL') && envSet('VITE_SUPABASE_ANON_KEY');
+  const supabaseServiceReady = hasSupabaseServiceRoleKey();
+  const supabaseUrlEnvReady = envSet('SUPABASE_URL') || envSet('VITE_SUPABASE_URL');
+  const supabaseEnvReady = supabaseUrlEnvReady && supabaseServiceReady;
   const supabaseSavedReady = Boolean(state?.supabaseConfig?.url && state?.supabaseConfig?.key);
-  if (!envSet('VITE_SUPABASE_URL')) supabaseMissing.push('VITE_SUPABASE_URL');
+  if (!envSet('SUPABASE_URL') && !envSet('VITE_SUPABASE_URL')) supabaseMissing.push('VITE_SUPABASE_URL');
   if (!envSet('VITE_SUPABASE_ANON_KEY')) supabaseMissing.push('VITE_SUPABASE_ANON_KEY');
+  if (!supabaseServiceReady) supabaseMissing.push('SUPABASE_SERVICE_ROLE_KEY');
 
   const whatsappMissing: string[] = [];
   if (!envSet('WHATSAPP_PHONE') && !state?.reportDeliveryConfig?.whatsappPhone) {
@@ -6615,15 +7431,15 @@ app.get('/api/system/integrations-status', requireAdmin, (req, res) => {
       },
       {
         key: 'supabase',
-        label: 'قاعدة البيانات السحابية (Supabase)',
+        label: 'قاعدة البيانات السحابية والحماية (Supabase + RLS)',
         configured: supabaseEnvReady || supabaseSavedReady,
-        status: supabaseEnvReady ? 'ready' : supabaseSavedReady ? 'partial' : 'missing',
+        status: supabaseEnvReady ? 'ready' : supabaseServiceReady || supabaseSavedReady ? 'partial' : 'missing',
         note: supabaseEnvReady
-          ? 'مضبوط من خلال أسرار الخادم.'
+          ? 'وضع الحماية عبر الخادم نشط — يمكنك الآن تفعيل RLS من لوحة Supabase داخل الإدارة.'
           : supabaseSavedReady
-          ? 'مرتبط حالياً من إعدادات لوحة الإدارة (يمكن تثبيته أيضاً كـ Secrets).'
-          : 'أضف VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY للربط السحابي.',
-        requiredVars: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'],
+          ? 'متصل مؤقتاً بمفتاح المتصفح؛ أضف SUPABASE_SERVICE_ROLE_KEY لتفعيل الحماية عبر الخادم ثم شغّل كود RLS.'
+          : 'أضف رابط Supabase ومفتاح SUPABASE_SERVICE_ROLE_KEY لتفعيل المزامنة المحمية عبر الخادم.',
+        requiredVars: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'],
         missingVars: supabaseMissing,
       },
       {

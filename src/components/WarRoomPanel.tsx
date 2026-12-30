@@ -184,7 +184,7 @@ export const WarRoomPanel: React.FC<WarRoomPanelProps> = ({
   const [systemAffected, setSystemAffected] = useState('');
   const [impact, setImpact] = useState('');
   const [owner, setOwner] = useState('');
-  const [attendeesInput, setAttendeesInput] = useState('mohamedrabas520@gmail.com');
+  const [attendeesInput, setAttendeesInput] = useState('ashraf.elsaqa520@gmail.com');
 
   // Automation toggles
   const [autoMeet, setAutoMeet] = useState(true);

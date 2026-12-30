@@ -374,4 +374,3 @@ export interface GoogleMeetRoomRecord {
   createdAt: string;
   status?: 'active' | 'ended';
 }
-

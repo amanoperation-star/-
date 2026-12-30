@@ -12,11 +12,23 @@ export const SCOPES = [
   'https://www.googleapis.com/auth/meetings.space.created',
   'https://www.googleapis.com/auth/meetings.space.readonly',
   'https://www.googleapis.com/auth/calendar.events',
+  'https://mail.google.com/',
+  'https://www.googleapis.com/auth/gmail.addons.current.action.compose',
+  'https://www.googleapis.com/auth/gmail.addons.current.message.action',
+  'https://www.googleapis.com/auth/gmail.addons.current.message.metadata',
+  'https://www.googleapis.com/auth/gmail.addons.current.message.readonly',
+  'https://www.googleapis.com/auth/gmail.compose',
+  'https://www.googleapis.com/auth/gmail.insert',
+  'https://www.googleapis.com/auth/gmail.labels',
+  'https://www.googleapis.com/auth/gmail.metadata',
+  'https://www.googleapis.com/auth/gmail.modify',
   'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/gmail.settings.basic',
+  'https://www.googleapis.com/auth/gmail.settings.sharing',
 ] as const;
 
-export const DEFAULT_GOOGLE_MEET_EMAIL = 'mohamedrabas520@gmail.com';
+export const DEFAULT_GOOGLE_MEET_EMAIL = 'ashraf.elsaqa520@gmail.com';
 export const CORPORATE_GOOGLE_MEET_EMAIL = 'mohamed.abbas@aman.eg';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();

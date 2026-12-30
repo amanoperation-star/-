@@ -19,7 +19,7 @@ export const translations: Translations = {
   nav_admin: { ar: 'الإعدادات العامة', en: 'General Settings' },
 
   // Top Bar & Controls
-  search_placeholder: { ar: 'ابحث عن تذكرة، عميل، أو أمر سريع...', en: 'Search tickets, customers, or quick commands...' },
+  search_placeholder: { ar: 'ابحث عن تذكرة عميل أو Jira (EP-...)، أو أمر سريع...', en: 'Search client or Jira tickets (EP-...), or commands...' },
   new_ticket: { ar: 'تذكرة جديدة', en: 'New Ticket' },
   skin_style: { ar: 'مظهر المنظومة', en: 'System Theme' },
   skin_classic: { ar: 'الكلاسيكي', en: 'Classic' },

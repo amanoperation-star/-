@@ -34,6 +34,7 @@ import { collisionManager, useTicketCollision } from '../utils/collisionDetector
 import { CollisionAlertBanner } from './CollisionAlertBanner';
 import { WhatsAppChatModal } from './WhatsAppChatModal';
 import { uploadAttachmentToSupabaseStorage } from '../utils/cloudSyncLog';
+import { SmartKbSuggestionsPanel } from './SmartKbSuggestionsPanel';
 
 interface DetailsModalProps {
   isOpen: boolean;
@@ -844,6 +845,27 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
  }
               return null;
  })()}
+
+            {/* Smart KB Suggestions from Past Resolved Tickets & Canned Replies */}
+            {issue.status !== 'Resolved' && issue.status !== 'Closed' && (
+              <SmartKbSuggestionsPanel
+                queryText={`${issue.desc || ''} ${issue.tag || ''}`}
+                category={issue.type}
+                issues={issues}
+                cannedResponses={cannedResponses}
+                excludeIssueId={issue.id}
+                mode="details"
+                onApplySolutionText={(text) => setCommentInput(text)}
+                onOpenTicket={
+                  onNavigateToTicket
+                    ? (ticketId) => {
+                        onClose();
+                        onNavigateToTicket(ticketId);
+                      }
+                    : undefined
+                }
+              />
+            )}
 
             {/* Add Comment Input */}
             <form onSubmit={handleSendComment} className="space-y-2">

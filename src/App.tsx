@@ -1629,8 +1629,60 @@ export default function App() {
   supabaseRef.current = supabase;
   const supabaseConfigRef = useRef(supabaseConfig);
   supabaseConfigRef.current = supabaseConfig;
+  const supabaseServerProxyActiveRef = useRef<boolean>(false);
+
+  const proxyUpsertSupabase = async (table: string, rows: any[]): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await authFetch('/api/supabase/proxy/upsert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table, rows }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.status !== 'ok') {
+        return { ok: false, error: data?.error || `HTTP ${res.status}` };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Proxy upsert error' };
+    }
+  };
+
+  const proxyDeleteSupabase = async (table: string, ids: string[]): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await authFetch('/api/supabase/proxy/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table, ids }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.status !== 'ok') {
+        return { ok: false, error: data?.error || `HTTP ${res.status}` };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Proxy delete error' };
+    }
+  };
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    authFetch('/api/supabase-config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && typeof d.serverProxyActive === 'boolean') {
+          supabaseServerProxyActiveRef.current = d.serverProxyActive;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
 
   const isSupabaseSyncActive = () => {
+    if (supabaseServerProxyActiveRef.current) return true;
     const cfg = supabaseConfigRef.current;
     return Boolean(cfg?.connected && cfg?.url && isSupabaseUrlReachable(cfg.url));
   };
@@ -4036,6 +4088,14 @@ export default function App() {
         submitted_by_client: issue.submittedByClient || false,
       };
 
+      if (supabaseServerProxyActiveRef.current) {
+        const res = await proxyUpsertSupabase('issues', [fullPayload]);
+        if (!res.ok) {
+          console.warn('[Supabase Proxy] Single issue upsert notice:', res.error);
+        }
+        return;
+      }
+
       const { error: error1 } = await client.from('issues').upsert(fullPayload, { onConflict: 'id' });
       if (!error1) return;
       if (handleSupabaseFailure(error1)) return;
@@ -4123,6 +4183,10 @@ export default function App() {
   const deleteSingleIssueFromSupabase = async (issueId: string) => {
     if (!isSupabaseSyncActive()) return;
     try {
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyDeleteSupabase('issues', [issueId]);
+        return;
+      }
       const client = getSupabaseClient();
       const { error } = await client.from('issues').delete().eq('id', issueId);
       if (error && !handleSupabaseFailure(error)) {
@@ -4138,6 +4202,10 @@ export default function App() {
   const deleteBulkIssuesFromSupabase = async (issueIds: string[]) => {
     if (!issueIds.length || !isSupabaseSyncActive()) return;
     try {
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyDeleteSupabase('issues', issueIds);
+        return;
+      }
       const client = getSupabaseClient();
       const { error } = await client.from('issues').delete().in('id', issueIds);
       if (error && !handleSupabaseFailure(error)) {
@@ -4163,6 +4231,19 @@ export default function App() {
         avatar: user.avatar,
         permissions: user.permissions || [],
       };
+      if (supabaseServerProxyActiveRef.current) {
+        const proxyPayload = user.password ? { ...basePayload, password: user.password } : basePayload;
+        const proxyRes = await proxyUpsertSupabase('app_users', [proxyPayload]);
+        if (!proxyRes.ok) {
+          recordCloudSyncEvent({
+            target: 'app_users',
+            action: `حفظ المستخدم (${user.username})`,
+            status: 'error',
+            message: proxyRes.error || 'تعذر حفظ المستخدم عبر الخادم',
+          });
+        }
+        return;
+      }
       const res = user.password
         ? await supabaseRef.current.from('app_users').upsert({ ...basePayload, password: user.password }, { onConflict: 'id' })
         : await supabaseRef.current.from('app_users').update(basePayload).eq('id', user.id);
@@ -4198,8 +4279,13 @@ export default function App() {
   };
 
   const deleteSingleUserFromSupabase = async (userId: string) => {
-    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    if (!isSupabaseSyncActive()) return;
     try {
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyDeleteSupabase('app_users', [userId]);
+        return;
+      }
+      if (!supabaseRef.current) return;
       const { error } = await supabaseRef.current.from('app_users').delete().eq('id', userId);
       if (error) handleSupabaseFailure(error);
     } catch (err) {
@@ -4236,6 +4322,10 @@ export default function App() {
         audit_trail: cab.auditTrail || [],
         created_at: cab.createdAt || new Date().toISOString(),
       };
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyUpsertSupabase('cab_activities', [payload]);
+        return;
+      }
       const { error } = await supabaseRef.current.from('cab_activities').upsert(payload, { onConflict: 'id' });
       if (error) handleSupabaseFailure(error);
     } catch (err) {
@@ -4246,8 +4336,13 @@ export default function App() {
   };
 
   const deleteSingleCabActivityFromSupabase = async (cabId: string) => {
-    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    if (!isSupabaseSyncActive()) return;
     try {
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyDeleteSupabase('cab_activities', [cabId]);
+        return;
+      }
+      if (!supabaseRef.current) return;
       const { error } = await supabaseRef.current.from('cab_activities').delete().eq('id', cabId);
       if (error) handleSupabaseFailure(error);
     } catch (err) {
@@ -4278,6 +4373,10 @@ export default function App() {
         created_at: crisis.createdAt || new Date().toISOString(),
         updated_at: crisis.updatedAt || new Date().toISOString(),
       };
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyUpsertSupabase('crisis_incidents', [payload]);
+        return;
+      }
       const { error } = await supabaseRef.current.from('crisis_incidents').upsert(payload, { onConflict: 'id' });
       if (error) handleSupabaseFailure(error);
     } catch (err) {
@@ -4288,8 +4387,13 @@ export default function App() {
   };
 
   const deleteSingleCrisisFromSupabase = async (crisisId: string) => {
-    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    if (!isSupabaseSyncActive()) return;
     try {
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyDeleteSupabase('crisis_incidents', [crisisId]);
+        return;
+      }
+      if (!supabaseRef.current) return;
       const { error } = await supabaseRef.current.from('crisis_incidents').delete().eq('id', crisisId);
       if (error) handleSupabaseFailure(error);
     } catch (err) {
@@ -4321,6 +4425,10 @@ export default function App() {
         created_at: task.createdAt || new Date().toISOString(),
         updated_at: task.updatedAt || new Date().toISOString(),
       };
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyUpsertSupabase('personal_tasks', [payload]);
+        return;
+      }
       const { error } = await supabaseRef.current.from('personal_tasks').upsert(payload, { onConflict: 'id' });
       if (error && !error.message?.includes('does not exist')) {
         handleSupabaseFailure(error);
@@ -4333,8 +4441,13 @@ export default function App() {
   };
 
   const deleteSinglePersonalTaskFromSupabase = async (taskId: string) => {
-    if (!isSupabaseSyncActive() || !supabaseRef.current) return;
+    if (!isSupabaseSyncActive()) return;
     try {
+      if (supabaseServerProxyActiveRef.current) {
+        await proxyDeleteSupabase('personal_tasks', [taskId]);
+        return;
+      }
+      if (!supabaseRef.current) return;
       const { error } = await supabaseRef.current.from('personal_tasks').delete().eq('id', taskId);
       if (error && !error.message?.includes('does not exist')) {
         handleSupabaseFailure(error);
@@ -5857,6 +5970,47 @@ export default function App() {
     if (!isSilent && isAuthenticatedRef.current) {
       await syncFullStateToServer();
     }
+    if (supabaseServerProxyActiveRef.current && isAuthenticatedRef.current) {
+      try {
+        const res = await authFetch('/api/supabase/proxy/push', { method: 'POST' });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data) {
+          setSupabaseConfig((prev) => ({
+            ...prev,
+            connected: true,
+            lastSync: new Date().toLocaleTimeString('ar-EG'),
+          }));
+          recordCloudSyncEvent({
+            target: 'Supabase (Proxy)',
+            action: isSilent ? 'مزامنة تلقائية محمية' : 'رفع شامل محمي عبر الخادم',
+            status: data.status === 'ok' ? 'ok' : 'error',
+            message:
+              data.status === 'ok'
+                ? 'تم الرفع الآمن عبر الخادم لجميع الجداول.'
+                : 'اكتمل الرفع جزئياً — راجع حالة الجداول في لوحة الحماية.',
+          });
+          if (!isSilent) {
+            showToast(
+              data.status === 'ok'
+                ? 'تمت المزامنة الآمنة عبر الخادم بنجاح لجميع الجداول.'
+                : 'اكتملت المزامنة جزئياً عبر الخادم — راجع حالة الجداول في لوحة Supabase.',
+              data.status === 'ok' ? 'success' : 'warning',
+              5000
+            );
+          }
+          return;
+        }
+        if (!isSilent) {
+          showToast(data?.error || 'تعذر تنفيذ المزامنة الآمنة عبر الخادم.', 'error', 5000);
+        }
+        return;
+      } catch (err: any) {
+        if (!isSilent) {
+          showToast(`تعذر الاتصال بالخادم للمزامنة: ${err?.message || ''}`, 'error', 5000);
+        }
+        return;
+      }
+    }
     if (!supabaseRef.current) {
       if (!isSilent) showToast('يرجى التأكد من إدخال Project URL و Publishable API Key صالحين أولاً!', 'warning');
       return;
@@ -6229,6 +6383,120 @@ export default function App() {
   // Full Pull from Supabase (Issues, Users, CAB, Settings)
   const handlePullSupabaseNow = async (silent = false) => {
     const isSilent = silent === true;
+    if (supabaseServerProxyActiveRef.current && isAuthenticatedRef.current) {
+      try {
+        const res = await authFetch('/api/supabase/proxy/pull', { method: 'POST' });
+        const body = await res.json().catch(() => null);
+        if (!res.ok || body?.status !== 'ok' || !body.data) {
+          if (!isSilent) {
+            showToast(body?.error || 'تعذر السحب الآمن عبر الخادم.', 'error', 5000);
+          }
+          return;
+        }
+        const d = body.data;
+        const pulledIssuesRows = Array.isArray(d.issues)
+          ? d.issues.filter((row: any) => !deletedIssueIdsRef.current.has(row.id))
+          : [];
+        if (pulledIssuesRows.length > 0) {
+          const mappedIssues: Issue[] = pulledIssuesRows.map(mapSingleRowToIssue);
+          setIssues(mappedIssues);
+          try { localStorage.setItem(STORAGE_KEY + '_ISSUES', JSON.stringify(mappedIssues)); } catch {}
+        }
+        if (Array.isArray(d.app_users) && d.app_users.length > 0) {
+          const mappedUsers: AppUser[] = d.app_users
+            .filter((row: any) => row?.id && !deletedUserIdsRef.current.has(row.id))
+            .map((row: any) => ({
+              id: row.id,
+              name: row.name,
+              username: row.username,
+              email: row.email,
+              role: row.role,
+              department: row.department,
+              avatar: row.avatar || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces`,
+              permissions: Array.isArray(row.permissions) ? row.permissions : [],
+            }));
+          if (mappedUsers.length > 0) {
+            usersRef.current = mappedUsers;
+            setUsers(mappedUsers);
+            try { localStorage.setItem(STORAGE_KEY + '_USERS', JSON.stringify(mappedUsers)); } catch {}
+          }
+        }
+        if (Array.isArray(d.cab_activities) && d.cab_activities.length > 0) {
+          const mappedCab: CabBusinessActivity[] = d.cab_activities.map((row: any) => ({
+            id: row.id,
+            activityName: row.activity_name || row.activityName || 'نشاط صيانة',
+            scope: row.scope,
+            impactedServices: row.impacted_services || row.impactedServices,
+            serviceImpact: row.service_impact || row.serviceImpact,
+            stopServiceTargetSystem: row.stop_service_target_system || row.stopServiceTargetSystem,
+            stoppedSystemName: row.stopped_system_name || row.stoppedSystemName,
+            downtimeRequired: row.downtime_required || row.downtimeRequired || 'No',
+            date: row.date,
+            startTime: row.start_time || row.startTime,
+            endTime: row.end_time || row.endTime,
+            maintenanceWindow: row.maintenance_window || row.maintenanceWindow,
+            requestor: row.requestor,
+            tpm: row.tpm,
+            changeManagement: row.change_management || row.changeManagement,
+            status: row.status || 'Pending Approval',
+            riskLevel: row.risk_level || row.riskLevel || 'Low',
+            rollbackPlan: row.rollback_plan || row.rollbackPlan,
+            rollbackReason: row.rollback_reason || row.rollbackReason,
+            comments: row.comments || [],
+            auditTrail: row.audit_trail || row.auditTrail || [],
+            createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+          }));
+          setCabActivities(mappedCab);
+          try { localStorage.setItem(STORAGE_KEY + '_CAB_ACTIVITIES', JSON.stringify(mappedCab)); } catch {}
+        }
+        if (Array.isArray(d.crisis_incidents) && d.crisis_incidents.length > 0) {
+          const mappedCrisis: CrisisIncident[] = d.crisis_incidents.map(mapSingleRowToCrisis);
+          crisisIncidentsRef.current = mappedCrisis;
+          setCrisisIncidents(mappedCrisis);
+          try { localStorage.setItem('ENTERPRISE_CRISIS_CENTER_V1', JSON.stringify(mappedCrisis)); } catch {}
+        }
+        if (Array.isArray(d.personal_tasks) && d.personal_tasks.length > 0 && currentUserRef.current?.id) {
+          const uid = String(currentUserRef.current.id);
+          const mappedPt: PersonalTask[] = d.personal_tasks
+            .map(mapSingleRowToPersonalTask)
+            .filter((t: PersonalTask) => String(t.userId) === uid);
+          personalTasksRef.current = mappedPt;
+          setPersonalTasks(mappedPt);
+          try { localStorage.setItem(getPersonalTasksStorageKey(uid), JSON.stringify(mappedPt)); } catch {}
+        }
+        if (Array.isArray(d.epayment_jira_tickets) && d.epayment_jira_tickets.length > 0) {
+          const mappedJira = d.epayment_jira_tickets.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+          epaymentJiraTicketsRef.current = mappedJira;
+          setEpaymentJiraTickets(mappedJira);
+          try { localStorage.setItem('ENTERPRISE_EPAYMENT_JIRA_V1', JSON.stringify(mappedJira)); } catch {}
+        }
+        if (Array.isArray(d.managed_issues) && d.managed_issues.length > 0) {
+          const mappedManaged = d.managed_issues.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+          managedIssuesRef.current = mappedManaged;
+          setManagedIssues(mappedManaged);
+          try { localStorage.setItem('ENTERPRISE_ISSUE_MANAGEMENT_DATA_V1', JSON.stringify(mappedManaged)); } catch {}
+        }
+        if (Array.isArray(d.saved_presentations) && d.saved_presentations.length > 0) {
+          const mappedPres = d.saved_presentations.map((r: any) => (r.payload && r.payload.id ? r.payload : r));
+          savedPresentationsRef.current = mappedPres;
+          setSavedPresentations(mappedPres);
+          try { localStorage.setItem('ENTERPRISE_PRESENTATIONS_ARCHIVE_V1', JSON.stringify(mappedPres)); } catch {}
+        }
+        if (!isSilent) {
+          showToast(
+            `تم السحب الآمن عبر الخادم (${pulledIssuesRows.length} تذكرة • ${(d.app_users || []).length} مستخدم • ${(d.cab_activities || []).length} CAB • ${(d.crisis_incidents || []).length} أزمة).`,
+            'success',
+            5000
+          );
+        }
+        return;
+      } catch (err: any) {
+        if (!isSilent) {
+          showToast(`تعذر السحب الآمن عبر الخادم: ${err?.message || ''}`, 'error', 5000);
+        }
+        return;
+      }
+    }
     if (!isSilent) {
       resetSupabaseReachability(supabaseConfigRef.current?.url);
     } else if (!isSupabaseUrlReachable(supabaseConfigRef.current?.url)) {
@@ -7658,6 +7926,7 @@ export default function App() {
             cabActivities={cabActivities}
             epaymentJiraTickets={epaymentJiraTickets}
             managedIssues={managedIssues}
+            personalTasks={isAuthenticated ? personalTasks.filter((pt) => String(pt.userId) === String(currentUser.id)) : []}
             breachedCount={breachedCount}
             onOpenWhatsAppSettings={
               currentUser.role === 'Admin'
@@ -8010,6 +8279,7 @@ export default function App() {
         externalVendors={externalVendors}
         onSaveVendor={handleAddExternalVendor}
         issues={issues}
+        cannedResponses={cannedResponses}
       />
 
       <DetailsModal
@@ -8050,6 +8320,7 @@ export default function App() {
         }}
         issue={resolvingIssue}
         cannedResponses={cannedResponses}
+        issues={issues}
         onConfirmResolve={handleConfirmResolve}
       />
 
