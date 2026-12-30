@@ -2653,7 +2653,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </div>
 
               {/* In-App Supabase Security & RLS Management Panel */}
-              <SupabaseSecurityPanel />
+              <SupabaseSecurityPanel
+                supabaseUrl={sbUrl || supabaseConfig.url}
+                supabaseKey={sbKey || supabaseConfig.key}
+              />
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-2.5 pt-2">

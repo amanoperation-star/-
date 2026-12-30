@@ -38,6 +38,7 @@ interface ProxyStatusResponse {
   url: string;
   hasServiceRoleKey: boolean;
   usingServerProxy: boolean;
+  staticHostFallback?: boolean;
   tables: TableProbe[];
   message?: string;
   checkedAt?: string;
@@ -45,7 +46,33 @@ interface ProxyStatusResponse {
 
 interface SupabaseSecurityPanelProps {
   onProxyModeChange?: (active: boolean) => void;
+  supabaseUrl?: string;
+  supabaseKey?: string;
 }
+
+const TABLE_PK_MAP: Record<string, string> = {
+  issues: 'id',
+  app_users: 'id',
+  cab_activities: 'id',
+  crisis_incidents: 'id',
+  personal_tasks: 'id',
+  system_cloud_store: 'key',
+  system_store: 'key',
+  audit_logs: 'id',
+  epayment_jira_tickets: 'id',
+  managed_issues: 'id',
+  saved_presentations: 'id',
+};
+
+const parseContentRangeCount = (header: string | null): number | null => {
+  if (!header) return null;
+  const slashIdx = header.lastIndexOf('/');
+  if (slashIdx === -1) return null;
+  const totalPart = header.slice(slashIdx + 1).trim();
+  if (!totalPart || totalPart === '*') return null;
+  const num = Number(totalPart);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+};
 
 const TABLE_LABELS: Record<string, string> = {
   issues: 'التذاكر (issues)',
@@ -63,6 +90,8 @@ const TABLE_LABELS: Record<string, string> = {
 
 export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
   onProxyModeChange,
+  supabaseUrl,
+  supabaseKey,
 }) => {
   const [proxyStatus, setProxyStatus] = useState<ProxyStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -80,6 +109,77 @@ export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
       retryTimerRef.current = null;
     }
   }, []);
+
+  const probeDirectSupabase = useCallback(async (): Promise<ProxyStatusResponse | null> => {
+    let url = String(supabaseUrl || '').trim().replace(/\/+$/, '');
+    let key = String(supabaseKey || '').trim();
+    if (!url || !key) {
+      try {
+        const rawStored = localStorage.getItem('itsm_v3_SUPABASE');
+        if (rawStored) {
+          const parsed = JSON.parse(rawStored);
+          if (!url && parsed?.url) url = String(parsed.url).trim().replace(/\/+$/, '');
+          if (!key && parsed?.key) key = String(parsed.key).trim();
+        }
+      } catch {}
+    }
+    if (!url || !key) return null;
+
+    const tables = await Promise.all(
+      Object.entries(TABLE_PK_MAP).map(async ([table, pk]) => {
+        try {
+          const probeRes = await fetch(`${url}/rest/v1/${table}?select=${pk}&limit=1`, {
+            method: 'GET',
+            headers: {
+              apikey: key,
+              Authorization: `Bearer ${key}`,
+              Prefer: 'count=exact',
+            },
+          });
+          if (probeRes.ok) {
+            return {
+              table,
+              ok: true,
+              count: parseContentRangeCount(probeRes.headers.get('content-range')),
+              status: probeRes.status,
+            };
+          }
+          const errText = await probeRes.text().catch(() => '');
+          let msg = `HTTP ${probeRes.status}`;
+          try {
+            const parsed = JSON.parse(errText);
+            msg = parsed?.message || parsed?.error || msg;
+          } catch {
+            if (errText) msg = errText.slice(0, 140);
+          }
+          const blockedByRls =
+            probeRes.status === 401 ||
+            probeRes.status === 403 ||
+            msg.toLowerCase().includes('permission denied') ||
+            msg.toLowerCase().includes('row-level security');
+          return { table, ok: false, count: null, status: probeRes.status, blockedByRls, error: msg };
+        } catch (err: any) {
+          return {
+            table,
+            ok: false,
+            count: null,
+            status: 0,
+            error: err?.message || 'تعذر الوصول المباشر إلى Supabase من المتصفح.',
+          };
+        }
+      })
+    );
+
+    return {
+      status: 'ok',
+      url,
+      hasServiceRoleKey: false,
+      usingServerProxy: false,
+      staticHostFallback: true,
+      tables,
+      checkedAt: new Date().toISOString(),
+    };
+  }, [supabaseUrl, supabaseKey]);
 
   const loadStatus = useCallback(async (manual = false) => {
     clearScheduledRetry();
@@ -125,6 +225,23 @@ export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
           }, waitMs + 400);
         }
         return;
+      }
+
+      if (res.status === 404) {
+        const directFallback = await probeDirectSupabase();
+        if (directFallback) {
+          autoRetriedRef.current = false;
+          setProxyStatus(directFallback);
+          onProxyModeChange?.(false);
+          setError(
+            'ملاحظة: التطبيق مفتوح حالياً عبر استضافة ثابتة بدون خادم خلفي (HTTP 404 على /api)، لذلك تم فحص الجداول مباشرة من المتصفح. لتفعيل وضع الحماية عبر الخادم ومفتاح Service Role، افتح التطبيق من رابط الخادم الكامل.'
+          );
+          if (manual) {
+            const okCnt = directFallback.tables.filter((t) => t.ok).length;
+            showToast(`تم الفحص المباشر من المتصفح: ${okCnt}/${directFallback.tables.length} جدول متصل (الخادم الخلفي غير متاح على هذه الاستضافة).`, 'warning', 5500);
+          }
+          return;
+        }
       }
 
       if (!res.ok || data?.status !== 'ok') {
@@ -174,7 +291,7 @@ export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [clearScheduledRetry, onProxyModeChange]);
+  }, [clearScheduledRetry, onProxyModeChange, probeDirectSupabase]);
 
   useEffect(() => {
     loadStatus(false);

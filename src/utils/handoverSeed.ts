@@ -1,11 +1,11 @@
-import {
+import type {
   HandoverLogRecord,
   HandoverSnapshot,
   ShiftCode,
   ShiftRosterStore,
   ShiftRosterWeek,
   ShiftTeamGroup,
-} from '../types/handover';
+} from '../types/handover.ts';
 
 export interface ShiftDefinition {
   code: ShiftCode;

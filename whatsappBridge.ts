@@ -7,8 +7,8 @@ import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
-  WASocket,
 } from '@whiskeysockets/baileys';
+import type { WASocket } from '@whiskeysockets/baileys';
 
 export type WhatsAppLinkStatus =
   | 'disconnected'
