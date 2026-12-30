@@ -784,6 +784,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               setShowForgotModal(true);
             }}
             onContactAdmin={() => setShowContactAdminModal(true)}
+            onOpenCustomerPortal={onOpenCustomerPortal}
           />
         </div>
       </main>
@@ -792,7 +793,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <FooterFeatures
         isEn={isEn}
         direction={direction}
-        onOpenCustomerPortal={onOpenCustomerPortal}
         onFocusLogin={() => document.getElementById('tool-login-identifier')?.focus()}
       />
 

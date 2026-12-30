@@ -3735,6 +3735,302 @@ Extraction rules:
 });
 
 // ============================================================
+// API: AI-Powered SLA Simulation & Matrix Optimization (Gemini Interactions API)
+// ============================================================
+
+app.post('/api/sla/ai-simulate', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const aiCheck = aiExtractLimiter.check(`${authUser.userId}:ai`);
+  if (!aiCheck.allowed) {
+    res.setHeader('Retry-After', String(aiCheck.retryAfterSec));
+    res.status(429).json({ error: 'تم تجاوز حد طلبات الذكاء الاصطناعي مؤقتاً، يرجى الانتظار قليلاً.' });
+    return;
+  }
+  aiExtractLimiter.hit(`${authUser.userId}:ai`);
+
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY غير مفعّل على الخادم. يرجى إضافته في Settings > Secrets.',
+      });
+      return;
+    }
+
+    const {
+      categoryId = '',
+      categoryName = '',
+      priority = 'High',
+      currentHours = 12,
+      openedAtIso = new Date().toISOString(),
+      businessHoursOnly = false,
+      scenarioText = '',
+    } = req.body || {};
+
+    const allIssues = Array.isArray(state.issues) ? state.issues : [];
+    const matchingIssues = allIssues.filter((i: any) => {
+      const sameCat = categoryName
+        ? String(i?.type || '').trim().toLowerCase() === String(categoryName).trim().toLowerCase()
+        : true;
+      return sameCat;
+    });
+    const samePrioIssues = matchingIssues.filter(
+      (i: any) => String(i?.priority || '').toLowerCase() === String(priority).toLowerCase()
+    );
+
+    const openCount = matchingIssues.filter(
+      (i: any) => i?.status !== 'Resolved' && i?.status !== 'Closed'
+    ).length;
+    const breachedCount = matchingIssues.filter((i: any) => {
+      if (i?.status === 'Resolved' || i?.status === 'Closed' || i?.slaPaused) return false;
+      const dueMs = i?.dueDate ? new Date(i.dueDate).getTime() : NaN;
+      return !Number.isNaN(dueMs) && Date.now() > dueMs;
+    }).length;
+
+    const resolutionSamplesHours: number[] = [];
+    (samePrioIssues.length > 0 ? samePrioIssues : matchingIssues).forEach((i: any) => {
+      if ((i?.status === 'Resolved' || i?.status === 'Closed') && i?.createdAt && i?.resolvedAt) {
+        const start = new Date(i.createdAt).getTime();
+        const end = new Date(i.resolvedAt).getTime();
+        if (!Number.isNaN(start) && !Number.isNaN(end) && end > start) {
+          resolutionSamplesHours.push(Math.round(((end - start) / 3600000) * 10) / 10);
+        }
+      }
+    });
+    const avgResolutionHours =
+      resolutionSamplesHours.length > 0
+        ? Math.round(
+            (resolutionSamplesHours.reduce((a, b) => a + b, 0) / resolutionSamplesHours.length) * 10
+          ) / 10
+        : null;
+
+    const contextPayload = {
+      categoryId,
+      categoryName: categoryName || 'General Support',
+      priority,
+      currentMatrixHours: Number(currentHours) || 12,
+      openedAtIso,
+      businessHoursOnly: Boolean(businessHoursOnly),
+      scenarioDescription: String(scenarioText || '').trim().slice(0, 600),
+      historicalStats: {
+        totalTicketsInCategory: matchingIssues.length,
+        ticketsWithSamePriority: samePrioIssues.length,
+        currentlyOpenInCategory: openCount,
+        currentlyBreachedInCategory: breachedCount,
+        avgActualResolutionHours: avgResolutionHours,
+        totalOpenTicketsSystemWide: allIssues.filter(
+          (i: any) => i?.status !== 'Resolved' && i?.status !== 'Closed'
+        ).length,
+      },
+    };
+
+    const systemInstruction = `You are a senior Enterprise IT Service Management (ITSM) & SLA Architect.
+Analyze the provided category, priority, optional incident scenario, opening timestamp, operational mode (24/7 vs business hours), and live historical ticket performance.
+Recommend a realistic, balanced SLA target in hours ("recommendedHours", >= 1 and rounded cleanly like 1, 2, 4, 6, 8, 12, 16, 24, 36, 48, 72) and estimate expected actual resolution duration ("estimatedResolutionHours").
+Assess breach risk ("Low" | "Medium" | "High" | "Critical") given the current matrix target vs workload/scenario.
+Write "reasoningAr" in clear, concise, practical Arabic (2-3 sentences explaining WHY this duration fits the priority, scenario, and load).
+Provide 2-3 short actionable Arabic tips in "mitigationTips" to avoid SLA breach.
+Keep all JSON fields strictly compliant with the schema.`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: `Analyze this SLA simulation request and return JSON:\n${JSON.stringify(contextPayload, null, 2)}`,
+      system_instruction: systemInstruction,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            recommendedHours: { type: 'number', description: 'Recommended SLA hours target (>= 1).' },
+            estimatedResolutionHours: { type: 'number', description: 'Realistic expected resolution hours.' },
+            breachRisk: { type: 'string', enum: ['Low', 'Medium', 'High', 'Critical'] },
+            reasoningAr: { type: 'string', description: 'Clear Arabic explanation of the recommendation.' },
+            mitigationTips: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Short practical Arabic tips to prevent SLA breach.',
+            },
+          },
+          required: ['recommendedHours', 'estimatedResolutionHours', 'breachRisk', 'reasoningAr', 'mitigationTips'],
+        },
+      },
+    });
+
+    const rawText = (interaction.output_text || '').trim();
+    if (!rawText) {
+      res.status(502).json({ error: 'لم يُرجع الذكاء الاصطناعي استجابة صالحة.' });
+      return;
+    }
+
+    const parsed = JSON.parse(rawText);
+    const recommendedHours = Math.max(1, Math.round(Number(parsed.recommendedHours || currentHours || 4) * 10) / 10);
+    const estimatedResolutionHours = Math.max(
+      0.5,
+      Math.round(Number(parsed.estimatedResolutionHours || recommendedHours) * 10) / 10
+    );
+    const validRisk = ['Low', 'Medium', 'High', 'Critical'].includes(parsed.breachRisk)
+      ? parsed.breachRisk
+      : 'Medium';
+
+    res.json({
+      status: 'ok',
+      analysis: {
+        recommendedHours,
+        estimatedResolutionHours,
+        breachRisk: validRisk,
+        reasoningAr: String(parsed.reasoningAr || '').trim(),
+        mitigationTips: Array.isArray(parsed.mitigationTips)
+          ? parsed.mitigationTips.map((t: any) => String(t || '').trim()).filter(Boolean).slice(0, 4)
+          : [],
+        statsUsed: contextPayload.historicalStats,
+      },
+    });
+  } catch (err: any) {
+    console.error('[SLA-AI-Simulate] Error:', err?.message || err);
+    const rawMsg = String(err?.message || '');
+    const isRateLimit = Number(err?.status) === 429 || /rate\s*exceeded|resource_exhausted|too\s*many\s*requests/i.test(rawMsg);
+    const statusCode = isRateLimit ? 429 : (Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500);
+    res.status(statusCode).json({
+      error: isRateLimit
+        ? 'تم تجاوز حد الطلبات المؤقت لخدمة الذكاء الاصطناعي، يرجى الانتظار قليلاً والمحاولة مجدداً.'
+        : (rawMsg || 'تعذر تحليل المهلة بالذكاء الاصطناعي.'),
+    });
+  }
+});
+
+app.post('/api/sla/ai-optimize-matrix', requireAuth, async (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const aiCheck = aiExtractLimiter.check(`${authUser.userId}:ai`);
+  if (!aiCheck.allowed) {
+    res.setHeader('Retry-After', String(aiCheck.retryAfterSec));
+    res.status(429).json({ error: 'تم تجاوز حد طلبات الذكاء الاصطناعي مؤقتاً، يرجى الانتظار قليلاً.' });
+    return;
+  }
+  aiExtractLimiter.hit(`${authUser.userId}:ai`);
+
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY غير مفعّل على الخادم. يرجى إضافته في Settings > Secrets.',
+      });
+      return;
+    }
+
+    const inputCategories = Array.isArray(req.body?.categories)
+      ? req.body.categories
+      : Array.isArray(state.categories)
+      ? state.categories
+      : [];
+
+    if (inputCategories.length === 0) {
+      res.status(400).json({ error: 'لا توجد أقسام لتحليل مصفوفة الـ SLA الخاصة بها.' });
+      return;
+    }
+
+    const allIssues = Array.isArray(state.issues) ? state.issues : [];
+    const categoryMetrics = inputCategories.slice(0, 25).map((cat: any) => {
+      const catIssues = allIssues.filter(
+        (i: any) => String(i?.type || '').trim().toLowerCase() === String(cat?.name || '').trim().toLowerCase()
+      );
+      const breached = catIssues.filter((i: any) => {
+        if (i?.status === 'Resolved' || i?.status === 'Closed' || i?.slaPaused) return false;
+        const dueMs = i?.dueDate ? new Date(i.dueDate).getTime() : NaN;
+        return !Number.isNaN(dueMs) && Date.now() > dueMs;
+      }).length;
+      return {
+        categoryId: String(cat.id || ''),
+        categoryName: String(cat.name || ''),
+        assignedTeam: String(cat.assignedTeam || ''),
+        currentSlaHours: cat.slaHours || { Critical: 4, High: 12, Medium: 24, Low: 48 },
+        totalTickets: catIssues.length,
+        breachedOpenCount: breached,
+      };
+    });
+
+    const systemInstruction = `You are an Enterprise ITSM & SLA Optimization Architect.
+Given each support category, its current SLA matrix hours (Critical, High, Medium, Low), and ticket/breach volume, recommend an optimized SLA matrix.
+Ensure Critical <= High <= Medium <= Low (in hours, integers >= 1).
+Provide a short Arabic summary ("overallSummaryAr") and a concise Arabic reason ("reasonAr") for each category.`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: `Optimize the SLA hours matrix for these categories:\n${JSON.stringify(categoryMetrics, null, 2)}`,
+      system_instruction: systemInstruction,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            overallSummaryAr: { type: 'string', description: 'Concise Arabic summary of matrix recommendations.' },
+            recommendations: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  categoryId: { type: 'string' },
+                  categoryName: { type: 'string' },
+                  Critical: { type: 'integer' },
+                  High: { type: 'integer' },
+                  Medium: { type: 'integer' },
+                  Low: { type: 'integer' },
+                  reasonAr: { type: 'string' },
+                },
+                required: ['categoryId', 'categoryName', 'Critical', 'High', 'Medium', 'Low', 'reasonAr'],
+              },
+            },
+          },
+          required: ['overallSummaryAr', 'recommendations'],
+        },
+      },
+    });
+
+    const rawText = (interaction.output_text || '').trim();
+    if (!rawText) {
+      res.status(502).json({ error: 'لم يُرجع الذكاء الاصطناعي استجابة صالحة.' });
+      return;
+    }
+
+    const parsed = JSON.parse(rawText);
+    const recommendations = (Array.isArray(parsed.recommendations) ? parsed.recommendations : []).map((r: any) => {
+      const crit = Math.max(1, Math.round(Number(r.Critical || 4)));
+      const high = Math.max(crit, Math.round(Number(r.High || 12)));
+      const med = Math.max(high, Math.round(Number(r.Medium || 24)));
+      const low = Math.max(med, Math.round(Number(r.Low || 48)));
+      return {
+        categoryId: String(r.categoryId || ''),
+        categoryName: String(r.categoryName || ''),
+        Critical: crit,
+        High: high,
+        Medium: med,
+        Low: low,
+        reasonAr: String(r.reasonAr || '').trim(),
+      };
+    });
+
+    res.json({
+      status: 'ok',
+      overallSummaryAr: String(parsed.overallSummaryAr || '').trim(),
+      recommendations,
+    });
+  } catch (err: any) {
+    console.error('[SLA-AI-Optimize-Matrix] Error:', err?.message || err);
+    const rawMsg = String(err?.message || '');
+    const isRateLimit = Number(err?.status) === 429 || /rate\s*exceeded|resource_exhausted|too\s*many\s*requests/i.test(rawMsg);
+    const statusCode = isRateLimit ? 429 : (Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500);
+    res.status(statusCode).json({
+      error: isRateLimit
+        ? 'تم تجاوز حد الطلبات المؤقت لخدمة الذكاء الاصطناعي، يرجى الانتظار قليلاً والمحاولة مجدداً.'
+        : (rawMsg || 'تعذر اقتراح مصفوفة SLA بالذكاء الاصطناعي.'),
+    });
+  }
+});
+
+// ============================================================
 // API: Jira Cloud Integration (Aman PMO — amanpmo.atlassian.net)
 // Read-only pull sync; credentials stay strictly on server via process.env
 // ============================================================

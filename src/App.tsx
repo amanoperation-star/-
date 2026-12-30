@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Radio, Check, X, ExternalLink, Trash2 } from 'lucide-react';
+import { Radio, Check, X, ExternalLink, Trash2, Globe, ArrowRight } from 'lucide-react';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { WelcomeHeroBanner } from './components/WelcomeHeroBanner';
@@ -13,6 +13,7 @@ import { ResolveModal } from './components/ResolveModal';
 import { CustomerModal } from './components/CustomerModal';
 import { MergeTicketsModal } from './components/MergeTicketsModal';
 import { SlaManagementView } from './components/SlaManagementView';
+import { ImportedSlaRowDraft, SlaSheetImportOptions } from './components/SlaSheetImportModal';
 import { CustomerPortalView } from './components/CustomerPortalView';
 import { AgentScratchpad } from './components/AgentScratchpad';
 import { CabBusinessActivityView } from './components/CabBusinessActivityView';
@@ -5884,6 +5885,116 @@ export default function App() {
     addNotification('تعديل قواعد SLA ⏱️', `تم تحديث ساعات SLA للقسم "${target?.name || catId}"`, undefined, 'info');
   };
 
+  const handleBulkImportSla = (
+    drafts: ImportedSlaRowDraft[],
+    options: SlaSheetImportOptions
+  ) => {
+    if (!Array.isArray(drafts) || drafts.length === 0) return;
+
+    const currentCats = categoriesRef.current;
+    const nextCats = [...currentCats];
+    let updatedCount = 0;
+    let createdCount = 0;
+
+    drafts.forEach((draft, idx) => {
+      const targetIdx = nextCats.findIndex(
+        (c) =>
+          (draft.matchedCategoryId && c.id === draft.matchedCategoryId) ||
+          (draft.categoryId && c.id.toLowerCase() === draft.categoryId.toLowerCase()) ||
+          c.name.trim().toLowerCase() === draft.categoryName.trim().toLowerCase()
+      );
+
+      if (targetIdx >= 0) {
+        const existing = nextCats[targetIdx];
+        nextCats[targetIdx] = {
+          ...existing,
+          assignedTeam: draft.assignedTeam || existing.assignedTeam,
+          defaultOwner: draft.defaultOwner || existing.defaultOwner,
+          description: draft.description ?? existing.description,
+          businessHoursOnly:
+            draft.businessHoursOnly !== undefined
+              ? draft.businessHoursOnly
+              : existing.businessHoursOnly,
+          slaHours: { ...draft.slaHours },
+        };
+        updatedCount += 1;
+      } else if (options.createMissingCategories && draft.categoryName.trim()) {
+        nextCats.push({
+          id: draft.categoryId || `cat-sla-${Date.now()}-${idx}`,
+          name: draft.categoryName.trim(),
+          assignedTeam: draft.assignedTeam || 'فريق الدعم الفني',
+          defaultOwner: draft.defaultOwner || currentUser.name || 'مشرف النظام',
+          description: draft.description || '',
+          active: true,
+          businessHoursOnly: draft.businessHoursOnly,
+          slaHours: { ...draft.slaHours },
+        });
+        createdCount += 1;
+      }
+    });
+
+    categoriesRef.current = nextCats;
+    setCategories(nextCats);
+
+    let recalculatedCount = 0;
+    let nextIssuesList: Issue[] | null = null;
+    if (options.recalculateOpenTicketsDueDate) {
+      const activeSla = slaSettingsRef.current;
+      nextIssuesList = issuesRef.current.map((issue) => {
+        if (issue.status === 'Resolved' || issue.status === 'Closed') return issue;
+        const cat = nextCats.find(
+          (c) => c.name.trim().toLowerCase() === (issue.type || '').trim().toLowerCase()
+        );
+        if (!cat) return issue;
+        const customHours = cat.slaHours?.[issue.priority];
+        if (!customHours) return issue;
+        const useBusinessHours =
+          cat.businessHoursOnly !== undefined
+            ? cat.businessHoursOnly
+            : activeSla.businessHoursOnly;
+        const newDue = calculateDueDate(
+          issue.createdAt,
+          issue.priority,
+          customHours,
+          useBusinessHours
+            ? {
+                businessHoursOnly: true,
+                workStartHour: activeSla.workStartHour,
+                workEndHour: activeSla.workEndHour,
+                workDays: activeSla.workDays,
+              }
+            : undefined
+        );
+        recalculatedCount += 1;
+        return { ...issue, dueDate: newDue };
+      });
+
+      issuesRef.current = nextIssuesList;
+      setIssues(nextIssuesList);
+    }
+
+    syncFullStateToServer({
+      categories: nextCats,
+      ...(nextIssuesList ? { issues: nextIssuesList } : {}),
+    });
+
+    const summaryParts = [
+      updatedCount > 0 ? `تحديث ${updatedCount} قسم` : '',
+      createdCount > 0 ? `إضافة ${createdCount} قسم جديد` : '',
+      recalculatedCount > 0 ? `إعادة احتساب مهلة ${recalculatedCount} تذكرة مفتوحة` : '',
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
+    addAuditLog('استيراد شيت SLA', summaryParts || 'تم استيراد قواعد SLA من شيت');
+    addNotification(
+      'استيراد شيت SLA 📊',
+      summaryParts || 'تم تحديث مصفوفة SLA بنجاح من الشيت',
+      undefined,
+      'success'
+    );
+  };
+
   // Canned Responses
   const handleAddCanned = (text: string) => {
     setCannedResponses((prev) => [...prev, text]);
@@ -7385,15 +7496,19 @@ export default function App() {
     if (showPublicCustomerPortalModal) {
       return (
         <div className="min-h-screen bg-slate-950 text-white flex flex-col font-['Cairo',sans-serif]" dir="rtl">
-          <div className="bg-slate-900 border-b border-slate-800 p-4 flex items-center justify-between">
-            <div className="flex items-center gap-2 font-black text-sm">
-              <span>🌐 بوابة العملاء ومتابعة التذاكر</span>
+          <div className="bg-slate-900 border-b border-slate-800 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 font-black text-sm text-white">
+              <span className="w-8 h-8 rounded-lg bg-[#00518A]/70 border border-[#00D5E5]/35 flex items-center justify-center shrink-0">
+                <Globe className="w-4 h-4 text-[#00D5E5]" />
+              </span>
+              <span>بوابة العملاء ومتابعة التذاكر</span>
             </div>
             <button
               type="button"
               onClick={() => setShowPublicCustomerPortalModal(false)}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
             >
+              <ArrowRight className="w-3.5 h-3.5 text-[#00D5E5]" />
               <span>العودة لصفحة تسجيل الدخول</span>
             </button>
           </div>
@@ -7997,6 +8112,7 @@ export default function App() {
             slaSettings={slaSettings}
             onUpdateSlaSettings={handleUpdateSlaSettings}
             onUpdateCategorySla={handleUpdateSlaRules}
+            onBulkImportSla={handleBulkImportSla}
             onUpdateIssue={handleUpdateIssue}
             onSelectTicket={handleSelectTicketById}
             currentUser={currentUser}

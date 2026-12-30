@@ -11,6 +11,7 @@ import {
   WifiOff,
   Loader2,
   Info,
+  TicketCheck,
 } from 'lucide-react';
 import { AmanToolLogo } from '../AmanToolLogo';
 import { MicrosoftLoginButton } from './MicrosoftLoginButton';
@@ -39,6 +40,7 @@ interface LoginCardProps {
   onMicrosoftSignIn: () => void;
   onForgotPassword: () => void;
   onContactAdmin: () => void;
+  onOpenCustomerPortal?: () => void;
 }
 
 export const LoginCard: React.FC<LoginCardProps> = ({
@@ -60,6 +62,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
   onMicrosoftSignIn,
   onForgotPassword,
   onContactAdmin,
+  onOpenCustomerPortal,
 }) => {
   return (
     <section
@@ -67,7 +70,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
       aria-label={isEn ? 'Sign in form' : 'نموذج تسجيل الدخول'}
       className="order-1 lg:order-2 lg:col-span-5 flex flex-col items-center lg:items-end tool-fade-up tool-fade-delay-1"
     >
-      <div className="w-full max-w-[436px] bg-white rounded-[28px] shadow-[0_28px_64px_-12px_rgba(0,22,48,0.68),0_0_42px_rgba(0,213,229,0.22)] ring-1 ring-[#69E8F0]/35 px-6 py-5 sm:px-8 sm:py-5 text-[#07365A] relative overflow-hidden">
+      <div className="w-full max-w-[436px] bg-white rounded-[28px] shadow-[0_28px_64px_-12px_rgba(0,22,48,0.68),0_0_42px_rgba(0,213,229,0.22)] ring-1 ring-[#69E8F0]/35 px-6 py-4 sm:px-8 sm:py-5 text-[#07365A] relative overflow-hidden">
         {/* Top-Right Sweeping Turquoise-Cyan Corner Accent matching reference card */}
         <svg
           aria-hidden="true"
@@ -268,7 +271,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         </form>
 
         {/* Horizontal Divider with "أو" */}
-        <div className="relative my-3 flex items-center justify-center z-10">
+        <div className="relative my-2.5 flex items-center justify-center z-10">
           <div className="w-full h-px bg-[#DCE7F2]" />
           <span className="px-3.5 bg-white text-xs font-bold text-[#07365A]/75 shrink-0">
             {isEn ? 'or' : 'أو'}
@@ -285,7 +288,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         />
 
         {/* Contact System Administrator Section */}
-        <div className="mt-3.5 text-center text-xs sm:text-[13px] text-[#07365A] font-medium relative z-10">
+        <div className="mt-3 text-center text-xs sm:text-[13px] text-[#07365A] font-medium relative z-10">
           <span>{isEn ? "Don't have an account?" : 'ليس لديك حساب؟'} </span>
           <button
             type="button"
@@ -295,6 +298,38 @@ export const LoginCard: React.FC<LoginCardProps> = ({
             {isEn ? 'Contact System Admin' : 'التواصل مع مسؤول النظام'}
           </button>
         </div>
+
+        {/* Dedicated Public Customer Portal & Ticket Tracking Entry */}
+        {onOpenCustomerPortal && (
+          <div className="mt-3 pt-3 border-t border-[#E2ECF5] relative z-10">
+            <button
+              type="button"
+              onClick={onOpenCustomerPortal}
+              className="group w-full py-2.5 px-3.5 rounded-xl bg-[#EEF8FC] hover:bg-[#E0F3FA] border border-[#BAE3F0] hover:border-[#00B5C5] text-[#07365A] transition-all duration-150 flex items-center justify-between gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B5C5]/50"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[#00518A] group-hover:bg-[#003B64] text-white flex items-center justify-center shrink-0 transition-colors shadow-xs">
+                  <TicketCheck className="w-4.5 h-4.5 text-[#69E8F0]" />
+                </div>
+                <div className={`min-w-0 ${isEn ? 'text-left' : 'text-right'}`}>
+                  <p className="text-xs sm:text-[13px] font-extrabold text-[#003B64] leading-tight truncate">
+                    {isEn ? 'Customer Portal & Ticket Tracking' : 'بوابة العملاء ومتابعة التذاكر'}
+                  </p>
+                  <p className="text-[11px] font-semibold text-[#07365A]/75 leading-snug mt-0.5 truncate">
+                    {isEn
+                      ? 'Submit a new ticket or track your request without sign-in'
+                      : 'تقديم بلاغ جديد أو متابعة تذكرتك بدون تسجيل دخول'}
+                  </p>
+                </div>
+              </div>
+              {isEn ? (
+                <ArrowRight className="w-4 h-4 text-[#0077C8] group-hover:translate-x-0.5 transition-transform shrink-0" />
+              ) : (
+                <ArrowLeft className="w-4 h-4 text-[#0077C8] group-hover:-translate-x-0.5 transition-transform shrink-0" />
+              )}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

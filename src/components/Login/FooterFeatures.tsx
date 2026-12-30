@@ -4,20 +4,17 @@ import { CalendarCheck, Clock, TrendingUp, ShieldCheck } from 'lucide-react';
 interface FooterFeaturesProps {
   isEn: boolean;
   direction: 'rtl' | 'ltr';
-  onOpenCustomerPortal?: () => void;
   onFocusLogin: () => void;
 }
 
 /**
  * Full-width dark navy curved footer featuring exactly four corporate capabilities
  * in a single horizontal row on desktop:
- * Visual order matching reference image (RTL):
- *   Rightmost -> مزامنة SLA | تقارير CSAT | موقف العميل | تابع الأنشطة <- Leftmost
+ *   Rightmost -> مزامنة SLA | تقارير CSAT | متابعة فورية | تابع الأنشطة <- Leftmost
  */
 export const FooterFeatures: React.FC<FooterFeaturesProps> = ({
   isEn,
   direction,
-  onOpenCustomerPortal,
   onFocusLogin,
 }) => {
   const features = [
@@ -36,11 +33,11 @@ export const FooterFeatures: React.FC<FooterFeaturesProps> = ({
       onClick: onFocusLogin,
     },
     {
-      key: 'customer',
+      key: 'realtime',
       icon: Clock,
-      ar: 'موقف العميل',
-      en: 'Customer Status',
-      onClick: onOpenCustomerPortal || onFocusLogin,
+      ar: 'متابعة فورية',
+      en: 'Live Tracking',
+      onClick: onFocusLogin,
     },
     {
       key: 'activities',

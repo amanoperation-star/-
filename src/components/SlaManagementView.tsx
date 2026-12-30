@@ -33,7 +33,10 @@ import {
   TrendingUp,
   Plus,
   RefreshCw,
-  Eye
+  Eye,
+  Upload,
+  FileSpreadsheet,
+  Loader2
 } from 'lucide-react';
 import { Issue, CategoryRule, Priority, SlaSettings, AppUser, ExternalVendor } from '../types';
 import {
@@ -46,7 +49,14 @@ import {
   DEFAULT_SLA_SETTINGS,
   generateExternalTicketRef
 } from '../utils/sla';
+import { authFetch } from '../utils/authSession';
 import { PriorityBadge, StatusBadge } from './Badges';
+import {
+  SlaSheetImportModal,
+  ImportedSlaRowDraft,
+  SlaSheetImportOptions,
+  downloadSlaMatrixWorkbook,
+} from './SlaSheetImportModal';
 
 interface SlaManagementViewProps {
   issues: Issue[];
@@ -54,6 +64,7 @@ interface SlaManagementViewProps {
   slaSettings: SlaSettings;
   onUpdateSlaSettings: (newSettings: SlaSettings) => void;
   onUpdateCategorySla: (categoryId: string, rules: Record<Priority, number>) => void;
+  onBulkImportSla?: (drafts: ImportedSlaRowDraft[], options: SlaSheetImportOptions) => void;
   onUpdateIssue?: (issueId: string, updates: Partial<Issue>) => void;
   onSelectTicket?: (ticketId: string) => void;
   currentUser: AppUser;
@@ -66,6 +77,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
   slaSettings,
   onUpdateSlaSettings,
   onUpdateCategorySla,
+  onBulkImportSla,
   onUpdateIssue,
   onSelectTicket,
   currentUser,
@@ -75,6 +87,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
   const [searchFilter, setSearchFilter] = useState('');
   const [queueFilter, setQueueFilter] = useState<'all' | 'breached' | 'at-risk' | 'paused' | 'on-track'>('all');
   const [saveSuccessMessage, setSaveSuccessMessage] = useState('');
+  const [showSlaSheetImportModal, setShowSlaSheetImportModal] = useState(false);
 
   // Editable copy of SLA settings for the rules form
   const [localSettings, setLocalSettings] = useState<SlaSettings>({
@@ -96,6 +109,19 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
     return map;
  });
 
+  React.useEffect(() => {
+    const map: Record<string, Record<Priority, number>> = {};
+    categories.forEach((cat) => {
+      map[cat.id] = {
+        Critical: cat.slaHours?.Critical || DEFAULT_SLA_HOURS.Critical,
+        High: cat.slaHours?.High || DEFAULT_SLA_HOURS.High,
+        Medium: cat.slaHours?.Medium || DEFAULT_SLA_HOURS.Medium,
+        Low: cat.slaHours?.Low || DEFAULT_SLA_HOURS.Low,
+      };
+    });
+    setMatrixValues(map);
+  }, [categories]);
+
   // Extension Modal state
   const [extendTicket, setExtendTicket] = useState<Issue | null>(null);
   const [extendHours, setExtendHours] = useState<number>(4);
@@ -105,6 +131,202 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
   const [simCatId, setSimCatId] = useState<string>(categories[0]?.id || '');
   const [simPriority, setSimPriority] = useState<Priority>('High');
   const [simDate, setSimDate] = useState<string>(new Date().toISOString().slice(0, 16));
+  const [simScenario, setSimScenario] = useState<string>('');
+  const [aiSimLoading, setAiSimLoading] = useState<boolean>(false);
+  const [aiSimError, setAiSimError] = useState<string>('');
+  const [aiSimResult, setAiSimResult] = useState<{
+    recommendedHours: number;
+    estimatedResolutionHours: number;
+    breachRisk: 'Low' | 'Medium' | 'High' | 'Critical';
+    reasoningAr: string;
+    mitigationTips: string[];
+    aiDueDate: string;
+    aiWarningDate: string;
+  } | null>(null);
+
+  // AI Matrix Optimizer State
+  const [aiMatrixLoading, setAiMatrixLoading] = useState<boolean>(false);
+  const [aiMatrixError, setAiMatrixError] = useState<string>('');
+  const [aiMatrixPlan, setAiMatrixPlan] = useState<{
+    overallSummaryAr: string;
+    recommendations: Array<{
+      categoryId: string;
+      categoryName: string;
+      Critical: number;
+      High: number;
+      Medium: number;
+      Low: number;
+      reasonAr: string;
+    }>;
+  } | null>(null);
+
+  const handleRunAiSimulate = async () => {
+    setAiSimLoading(true);
+    setAiSimError('');
+    try {
+      const selectedCat = categories.find((c) => c.id === simCatId) || categories[0];
+      const currentH =
+        matrixValues[simCatId]?.[simPriority] ||
+        selectedCat?.slaHours?.[simPriority] ||
+        DEFAULT_SLA_HOURS[simPriority];
+      const openedIso = new Date(simDate).toISOString();
+
+      const resp = await authFetch('/api/sla/ai-simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          categoryId: selectedCat?.id || simCatId,
+          categoryName: selectedCat?.name || '',
+          priority: simPriority,
+          currentHours: currentH,
+          openedAtIso: openedIso,
+          businessHoursOnly: localSettings.businessHoursOnly,
+          scenarioText: simScenario.trim(),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.status !== 'ok' || !data.analysis) {
+        throw new Error(data.error || 'تعذر تحليل SLA بالذكاء الاصطناعي.');
+      }
+
+      const recHours = Number(data.analysis.recommendedHours) || currentH;
+      const aiDue = calculateDueDate(
+        openedIso,
+        simPriority,
+        recHours,
+        localSettings.businessHoursOnly
+          ? {
+              businessHoursOnly: true,
+              workStartHour: localSettings.workStartHour,
+              workEndHour: localSettings.workEndHour,
+              workDays: localSettings.workDays,
+            }
+          : undefined
+      );
+      const aiWarn = new Date(
+        new Date(aiDue).getTime() - localSettings.warningThresholdMinutes * 60 * 1000
+      ).toISOString();
+
+      setAiSimResult({
+        recommendedHours: recHours,
+        estimatedResolutionHours: Number(data.analysis.estimatedResolutionHours) || recHours,
+        breachRisk: data.analysis.breachRisk || 'Medium',
+        reasoningAr: data.analysis.reasoningAr || '',
+        mitigationTips: Array.isArray(data.analysis.mitigationTips)
+          ? data.analysis.mitigationTips
+          : [],
+        aiDueDate: aiDue,
+        aiWarningDate: aiWarn,
+      });
+    } catch (err: any) {
+      setAiSimError(err?.message || 'حدث خطأ أثناء الاتصال بخدمة الذكاء الاصطناعي.');
+    } finally {
+      setAiSimLoading(false);
+    }
+  };
+
+  const handleApplyAiSimToMatrix = () => {
+    if (!aiSimResult) return;
+    const selectedCat = categories.find((c) => c.id === simCatId) || categories[0];
+    if (!selectedCat) return;
+    const currentCatRules =
+      matrixValues[selectedCat.id] || selectedCat.slaHours || { ...DEFAULT_SLA_HOURS };
+    const nextRules: Record<Priority, number> = {
+      ...currentCatRules,
+      [simPriority]: Math.max(1, Math.round(aiSimResult.recommendedHours)),
+    };
+    onUpdateCategorySla(selectedCat.id, nextRules);
+    setMatrixValues((prev) => ({ ...prev, [selectedCat.id]: nextRules }));
+    setSaveSuccessMessage(
+      `تم اعتماد توصية الذكاء الاصطناعي (${nextRules[simPriority]} ساعة) لقسم "${selectedCat.name}" (${simPriority})!`
+    );
+    setTimeout(() => setSaveSuccessMessage(''), 4500);
+  };
+
+  const handleRunAiMatrixOptimize = async () => {
+    setAiMatrixLoading(true);
+    setAiMatrixError('');
+    try {
+      const resp = await authFetch('/api/sla/ai-optimize-matrix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          categories: categories.map((c) => ({
+            id: c.id,
+            name: c.name,
+            assignedTeam: c.assignedTeam,
+            slaHours: matrixValues[c.id] || c.slaHours || DEFAULT_SLA_HOURS,
+          })),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.status !== 'ok') {
+        throw new Error(data.error || 'تعذر توليد توصيات مصفوفة SLA بالذكاء الاصطناعي.');
+      }
+      setAiMatrixPlan({
+        overallSummaryAr: data.overallSummaryAr || '',
+        recommendations: Array.isArray(data.recommendations) ? data.recommendations : [],
+      });
+    } catch (err: any) {
+      setAiMatrixError(err?.message || 'حدث خطأ أثناء تحليل مصفوفة الـ SLA بالذكاء الاصطناعي.');
+    } finally {
+      setAiMatrixLoading(false);
+    }
+  };
+
+  const handleApplyAllAiMatrix = () => {
+    if (!aiMatrixPlan || aiMatrixPlan.recommendations.length === 0) return;
+    if (onBulkImportSla) {
+      const drafts: ImportedSlaRowDraft[] = aiMatrixPlan.recommendations
+        .map((rec) => {
+          const matched = categories.find(
+            (c) =>
+              c.id === rec.categoryId ||
+              c.name.trim().toLowerCase() === rec.categoryName.trim().toLowerCase()
+          );
+          if (!matched) return null;
+          return {
+            categoryId: matched.id,
+            categoryName: matched.name,
+            assignedTeam: matched.assignedTeam,
+            defaultOwner: matched.defaultOwner,
+            matchedCategoryId: matched.id,
+            isNewCategory: false,
+            slaHours: {
+              Critical: rec.Critical,
+              High: rec.High,
+              Medium: rec.Medium,
+              Low: rec.Low,
+            },
+          } as ImportedSlaRowDraft;
+        })
+        .filter((x): x is ImportedSlaRowDraft => Boolean(x));
+
+      onBulkImportSla(drafts, {
+        createMissingCategories: false,
+        recalculateOpenTicketsDueDate: false,
+      });
+    } else {
+      aiMatrixPlan.recommendations.forEach((rec) => {
+        const matched = categories.find(
+          (c) =>
+            c.id === rec.categoryId ||
+            c.name.trim().toLowerCase() === rec.categoryName.trim().toLowerCase()
+        );
+        if (matched) {
+          onUpdateCategorySla(matched.id, {
+            Critical: rec.Critical,
+            High: rec.High,
+            Medium: rec.Medium,
+            Low: rec.Low,
+          });
+        }
+      });
+    }
+    setAiMatrixPlan(null);
+    setSaveSuccessMessage('تم اعتماد وتطبيق توصيات الذكاء الاصطناعي على مصفوفة SLA بنجاح!');
+    setTimeout(() => setSaveSuccessMessage(''), 4500);
+  };
 
   // Compute live SLA statistics
   const stats = useMemo(() => {
@@ -376,6 +598,24 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => downloadSlaMatrixWorkbook(categories)}
+              className="px-4 py-2.5 bg-white/10 hover:bg-white/20 border border-white/20 text-white rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-sm"
+              title="تحميل شيت Excel جاهز لتعديل ورفع مهل SLA"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-cyan-300" />
+              <span>تحميل شيت SLA (Excel)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSlaSheetImportModal(true)}
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-md shadow-emerald-600/25"
+              title="رفع شيت Excel أو CSV لتحديث ساعات SLA دفعة واحدة"
+            >
+              <Upload className="w-4 h-4" />
+              <span>رفع شيت SLA</span>
+            </button>
             <button
               type="button"
               onClick={handleExportSlaReport}
@@ -901,7 +1141,7 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
 
           {/* SLA Hours Matrix Table */}
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-bold text-sm text-slate-900 dark:text-white">
                   جدول مهل الحل القصوى لكل قسم مصنفاً حسب الأولوية
@@ -910,7 +1150,130 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
                   الساعات المدخلة هنا يتم اعتمادها فوراً كمهلة رسمية (SLA Due Date) عند فتح أي بلاغ جديد في هذا القسم.
                 </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRunAiMatrixOptimize}
+                  disabled={aiMatrixLoading}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+                >
+                  {aiMatrixLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  )}
+                  <span>{aiMatrixLoading ? 'جارٍ التحليل...' : 'اقتراح ضبط المصفوفة بالـ AI'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadSlaMatrixWorkbook(categories)}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span>تحميل الشيت الجاهز (Excel)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSlaSheetImportModal(true)}
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>رفع شيت SLA</span>
+                </button>
+              </div>
             </div>
+
+            {aiMatrixError && (
+              <div className="m-4 p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-between gap-2">
+                <span>{aiMatrixError}</span>
+                <button type="button" onClick={() => setAiMatrixError('')} className="cursor-pointer">
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {aiMatrixPlan && (
+              <div className="m-4 p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-xs font-black text-indigo-950 dark:text-indigo-100">
+                      <Sparkles className="w-4 h-4 text-amber-500" />
+                      <span>توصيات الذكاء الاصطناعي لتحسين مصفوفة SLA</span>
+                    </div>
+                    {aiMatrixPlan.overallSummaryAr && (
+                      <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                        {aiMatrixPlan.overallSummaryAr}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setAiMatrixPlan(null)}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer"
+                    >
+                      تجاهل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyAllAiMatrix}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>اعتماد الكل ({aiMatrixPlan.recommendations.length})</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto">
+                  {aiMatrixPlan.recommendations.map((rec) => (
+                    <div
+                      key={`${rec.categoryId}-${rec.categoryName}`}
+                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/70 dark:border-indigo-900/60 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                          {rec.categoryName}
+                        </div>
+                        <div className="text-[11px] font-mono tabular-nums text-indigo-700 dark:text-indigo-300 font-bold">
+                          C:{rec.Critical}س · H:{rec.High}س · M:{rec.Medium}س · L:{rec.Low}س
+                        </div>
+                        {rec.reasonAr && (
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                            {rec.reasonAr}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const matched = categories.find(
+                            (c) =>
+                              c.id === rec.categoryId ||
+                              c.name.trim().toLowerCase() === rec.categoryName.trim().toLowerCase()
+                          );
+                          if (matched) {
+                            const nextRules = {
+                              Critical: rec.Critical,
+                              High: rec.High,
+                              Medium: rec.Medium,
+                              Low: rec.Low,
+                            };
+                            onUpdateCategorySla(matched.id, nextRules);
+                            setMatrixValues((prev) => ({ ...prev, [matched.id]: nextRules }));
+                            setSaveSuccessMessage(`تم تطبيق توصية AI لقسم "${matched.name}"!`);
+                            setTimeout(() => setSaveSuccessMessage(''), 3500);
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold shrink-0 cursor-pointer"
+                      >
+                        تطبيق
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
@@ -1414,17 +1777,55 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
             </div>
           </div>
 
+          {/* Optional Scenario Description + AI Trigger */}
+          <div className="flex flex-col md:flex-row items-stretch md:items-end gap-3">
+            <div className="flex-1">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                وصف المشكلة أو السيناريو للتحليل بالـ AI (اختياري):
+              </label>
+              <input
+                type="text"
+                value={simScenario}
+                onChange={(e) => setSimScenario(e.target.value)}
+                placeholder="مثال: تعطل التحصيل عند عميل VIP ويحتاج تنسيقاً مع البنك الخارجي..."
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleRunAiSimulate}
+              disabled={aiSimLoading}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-l from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-indigo-600/25 disabled:opacity-60 shrink-0"
+            >
+              {aiSimLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-amber-300" />
+              )}
+              <span>{aiSimLoading ? 'جارٍ التحليل بالذكاء الاصطناعي...' : 'تحليل وتقدير المهلة بالـ AI'}</span>
+            </button>
+          </div>
+
+          {aiSimError && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-between gap-2">
+              <span>{aiSimError}</span>
+              <button type="button" onClick={() => setAiSimError('')} className="cursor-pointer">
+                ✕
+              </button>
+            </div>
+          )}
+
           {/* Simulator Results Display Card */}
           <div className="bg-slate-50 dark:bg-slate-950 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
             <h4 className="font-bold text-xs text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              <span>نتائج المحاكاة والحساب البرمجي المباشر:</span>
+              <Clock className="w-4 h-4 text-indigo-500" />
+              <span>الحساب البرمجي الحالي حسب المصفوفة:</span>
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-right">
               <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
                 <span className="text-[10px] text-slate-500 block mb-1">المهلة المعتمدة:</span>
-                <span className="text-xl font-black text-indigo-600 font-mono">{simHours} ساعة</span>
+                <span className="text-xl font-black text-indigo-600 font-mono tabular-nums">{simHours} ساعة</span>
               </div>
 
               <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -1449,6 +1850,94 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
               </div>
             </div>
           </div>
+
+          {/* AI Recommendation Results Card */}
+          {aiSimResult && (
+            <div className="bg-indigo-50/70 dark:bg-indigo-950/30 p-5 rounded-2xl border border-indigo-200 dark:border-indigo-800 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-black text-indigo-950 dark:text-indigo-100">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  <span>تقدير وتوصية الذكاء الاصطناعي (Gemini AI)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleApplyAiSimToMatrix}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>اعتماد ({aiSimResult.recommendedHours} ساعة) في المصفوفة</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-right">
+                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-800">
+                  <span className="text-[10px] text-slate-500 block mb-1">المهلة المقترحة من AI:</span>
+                  <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+                    {aiSimResult.recommendedHours} ساعة
+                  </span>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-800">
+                  <span className="text-[10px] text-slate-500 block mb-1">زمن الحل المتوقع فعلياً:</span>
+                  <span className="text-xl font-black text-indigo-600 dark:text-indigo-400 font-mono tabular-nums">
+                    ~{aiSimResult.estimatedResolutionHours} ساعة
+                  </span>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-800">
+                  <span className="text-[10px] text-slate-500 block mb-1">الموعد النهائي المقترح (AI):</span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white block font-mono">
+                    {formatArabicDate(aiSimResult.aiDueDate)}
+                  </span>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-800">
+                  <span className="text-[10px] text-slate-500 block mb-1">خطورة تجاوز المهلة الحالية:</span>
+                  <span
+                    className={`text-sm font-black block ${
+                      aiSimResult.breachRisk === 'Critical' || aiSimResult.breachRisk === 'High'
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : aiSimResult.breachRisk === 'Medium'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {aiSimResult.breachRisk === 'Critical'
+                      ? 'حرج جداً (Critical)'
+                      : aiSimResult.breachRisk === 'High'
+                      ? 'مرتفع (High)'
+                      : aiSimResult.breachRisk === 'Medium'
+                      ? 'متوسط (Medium)'
+                      : 'منخفض (Low)'}
+                  </span>
+                </div>
+              </div>
+
+              {aiSimResult.reasoningAr && (
+                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-indigo-100 dark:border-indigo-900/60 space-y-1">
+                  <span className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200 block">
+                    تحليل الذكاء الاصطناعي:
+                  </span>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {aiSimResult.reasoningAr}
+                  </p>
+                </div>
+              )}
+
+              {aiSimResult.mitigationTips.length > 0 && (
+                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-indigo-100 dark:border-indigo-900/60 space-y-1.5">
+                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 block">
+                    توصيات عملية لتفادي تجاوز SLA:
+                  </span>
+                  <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 list-disc pr-4">
+                    {aiSimResult.mitigationTips.map((tip, i) => (
+                      <li key={i}>{tip}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1611,6 +2100,26 @@ export const SlaManagementView: React.FC<SlaManagementViewProps> = ({
           </div>
         </div>
       )}
+      {/* SLA Sheet Import Modal */}
+      <SlaSheetImportModal
+        isOpen={showSlaSheetImportModal}
+        onClose={() => setShowSlaSheetImportModal(false)}
+        categories={categories}
+        onConfirmImport={(drafts, options) => {
+          if (onBulkImportSla) {
+            onBulkImportSla(drafts, options);
+          } else {
+            drafts.forEach((d) => {
+              if (d.matchedCategoryId) {
+                onUpdateCategorySla(d.matchedCategoryId, d.slaHours);
+              }
+            });
+          }
+          setActiveTab('matrix');
+          setSaveSuccessMessage(`تم رفع وتطبيق شيت SLA بنجاح على ${drafts.length} قسم!`);
+          setTimeout(() => setSaveSuccessMessage(''), 5000);
+        }}
+      />
     </div>
   );
 };
