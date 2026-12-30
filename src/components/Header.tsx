@@ -56,7 +56,8 @@ import {
   Presentation,
   CheckSquare,
   Ticket,
-  Video
+  Video,
+  ClipboardCheck
 } from 'lucide-react';
 import { AppUser, NotificationItem, SoundSettings, GeneralSettings, Issue, EpaymentJiraTicket } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
@@ -64,15 +65,16 @@ import { hasPermission } from '../utils/permissions';
 
 import { useLanguage } from '../context/LanguageContext';
 import { ToolLogoMark } from './ToolLogoMark';
+import { AmanToolLogo } from './AmanToolLogo';
 import { verifyPassword } from '../utils/password';
 import { authFetch } from '../utils/authSession';
 
 interface HeaderProps {
-  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'my-tasks' | 'handover' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'my-tasks' | 'handover' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   onGoBack?: () => void;
   canGoBack?: boolean;
-  previousTab?: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
+  previousTab?: 'home' | 'my-tasks' | 'handover' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
   currentUser: AppUser;
   users: AppUser[];
   issues?: Issue[];
@@ -506,23 +508,38 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* TOOL Brand Lockup */}
+            {/* AMAN TOOL Brand Lockup */}
             <button
               type="button"
               onClick={() => setCurrentTab('home')}
-              className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#094468]/92 dark:hover:bg-[#0C507A] dark:border-[#38BDF8]/40 dark:hover:border-[#67E8F9]/70 transition cursor-pointer shrink-0 active:scale-95 whitespace-nowrap"
-              title={generalSettings?.appSubtitle || 'Track • Optimize • Operate • Lead'}
+              className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/90 hover:bg-sky-50 border border-sky-200/90 hover:border-[#00B5C5]/60 dark:bg-[#06324E]/92 dark:hover:bg-[#084064] dark:border-[#38BDF8]/35 dark:hover:border-[#69E8F0]/70 transition cursor-pointer shrink-0 active:scale-95 whitespace-nowrap shadow-2xs"
+              title={generalSettings?.appSubtitle || 'AMAN TOOL — عمليات أكثر ذكاءً.. وتأثير أكبر'}
             >
               {(generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo' ? (
-                <ToolLogoMark className="w-6 h-5 shrink-0" />
+                <>
+                  <AmanToolLogo
+                    systemName={generalSettings?.appName || 'AMAN TOOL'}
+                    variant="light"
+                    size="sm"
+                    className="dark:hidden"
+                  />
+                  <AmanToolLogo
+                    systemName={generalSettings?.appName || 'AMAN TOOL'}
+                    variant="dark"
+                    size="sm"
+                    className="hidden dark:inline-flex"
+                  />
+                </>
               ) : (
-                <span className={`w-6 h-6 rounded-lg bg-gradient-to-tr ${getGradientClass()} flex items-center justify-center text-white shrink-0`}>
-                  {getLogoIcon()}
-                </span>
+                <>
+                  <span className={`w-6 h-6 rounded-lg bg-gradient-to-tr ${getGradientClass()} flex items-center justify-center text-white shrink-0`}>
+                    {getLogoIcon()}
+                  </span>
+                  <span className="text-sm font-black tracking-[0.04em] text-[#003B64] dark:text-white whitespace-nowrap hidden sm:inline">
+                    {generalSettings?.appName || 'AMAN TOOL'}
+                  </span>
+                </>
               )}
-              <span className="text-sm font-black tracking-[0.06em] text-slate-900 dark:text-white whitespace-nowrap hidden sm:inline">
-                {generalSettings?.appName || 'TOOL'}
-              </span>
             </button>
 
             {/* Primary Home Quick Link */}
@@ -789,7 +806,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setShowUserDropdown(!showUserDropdown)}
-                className="flex items-center gap-1.5 bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#0A4A72]/88 dark:border-[#38BDF8]/36 dark:hover:border-[#67E8F9]/68 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95 whitespace-nowrap"
+                className="flex items-center gap-1.5 bg-sky-100/75 hover:bg-sky-100 border border-sky-300/80 hover:border-sky-400 dark:bg-[#0A4A72]/90 dark:hover:bg-[#0E5A88] dark:border-[#38BDF8]/40 dark:hover:border-[#67E8F9]/70 p-1 px-1.5 rounded-xl cursor-pointer transition select-none text-right active:scale-95 whitespace-nowrap"
                 title={language === 'en' ? 'Switch user or log out' : 'تبديل المستخدم أو تسجيل الخروج'}
               >
                 <UserAvatar
@@ -800,9 +817,9 @@ export const Header: React.FC<HeaderProps> = ({
                 />
                 <div className="hidden sm:flex flex-col text-right pl-0.5">
                   <span className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate max-w-[110px]">{currentUser.name || 'أحمد العتيبي'}</span>
-                  <span className="text-[8px] text-sky-700 dark:text-[#38DFF2] font-bold leading-tight uppercase">{currentUser.role || 'Admin'}</span>
+                  <span className="text-[8px] text-sky-700 dark:text-[#67E8F9] font-bold leading-tight uppercase">{currentUser.role || 'Admin'}</span>
                 </div>
-                <i className={`fa-solid fa-chevron-down text-[8px] text-slate-400 px-0.5 transition-transform duration-150 ${showUserDropdown ? 'rotate-180 text-sky-600 dark:text-[#00B4C7]' : ''}`}></i>
+                <i className={`fa-solid fa-chevron-down text-[8px] text-slate-500 dark:text-slate-300 px-0.5 transition-transform duration-150 ${showUserDropdown ? 'rotate-180 text-sky-600 dark:text-[#00D5E5]' : ''}`}></i>
               </button>
 
               {showUserDropdown && (
@@ -1627,6 +1644,16 @@ export const Header: React.FC<HeaderProps> = ({
                   iconBoxStyle: 'bg-emerald-100 border-emerald-200 text-emerald-600 dark:bg-[#132e22] dark:border-emerald-700/50 dark:text-emerald-400',
                   icon: Video,
                   permission: 'page.google_meet',
+                  adminOnly: false,
+                },
+                {
+                  id: 'handover' as const,
+                  title: 'سجل تسليم المهام',
+                  badgeText: 'جدول + واتساب',
+                  badgeStyle: 'bg-cyan-50 border-cyan-200 text-cyan-700 dark:bg-[#0e2d3b] dark:border-cyan-800/60 dark:text-cyan-300',
+                  iconBoxStyle: 'bg-cyan-100 border-cyan-200 text-cyan-600 dark:bg-[#0f2f3d] dark:border-cyan-700/50 dark:text-cyan-400',
+                  icon: ClipboardCheck,
+                  permission: '',
                   adminOnly: false,
                 },
                 {

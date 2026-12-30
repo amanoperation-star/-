@@ -32,7 +32,7 @@ interface GeneralSettingsTabProps {
 }
 
 const AVAILABLE_ICONS = [
-  { id: 'ToolLogo', label: 'شعار TOOL الرسمي', icon: ToolLogoMark },
+  { id: 'ToolLogo', label: 'شعار AMAN TOOL الرسمي', icon: ToolLogoMark },
   { id: 'Headset', label: 'دعم فني (سماعة)', icon: Headset },
   { id: 'ShieldCheck', label: 'أمان وتدقيق', icon: ShieldCheck },
   { id: 'Briefcase', label: 'أعمال ومؤسسي', icon: Briefcase },

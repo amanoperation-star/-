@@ -27,7 +27,8 @@ import {
   Presentation,
   CheckSquare,
   Ticket,
-  Video
+  Video,
+  ClipboardCheck
 } from 'lucide-react';
 import { AppUser, Issue, CabBusinessActivity, CrisisIncident, EpaymentJiraTicket, GeneralSettings, NotificationItem, PersonalTask } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
@@ -37,11 +38,11 @@ import { ToolLogoMark } from './ToolLogoMark';
 import { AmanToolLogo } from './AmanToolLogo';
 
 export interface SidebarProps {
-  currentTab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
-  setCurrentTab: (tab: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
+  currentTab: 'home' | 'my-tasks' | 'handover' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
+  setCurrentTab: (tab: 'home' | 'my-tasks' | 'handover' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations') => void;
   onGoBack?: () => void;
   canGoBack?: boolean;
-  previousTab?: 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
+  previousTab?: 'home' | 'my-tasks' | 'handover' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
   currentUser: AppUser;
   users: AppUser[];
   onSwitchUser: (user: AppUser) => void;
@@ -79,7 +80,7 @@ export interface SidebarProps {
 }
 
 interface NavItemDef {
-  id: 'home' | 'my-tasks' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
+  id: 'home' | 'my-tasks' | 'handover' | 'issues' | 'dashboard' | 'sla' | 'customer' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'admin' | 'issue-mgmt' | 'presentations';
   title: string;
   subtitle: string;
   icon: any;
@@ -98,6 +99,7 @@ const getGroupForTab = (tab: SidebarProps['currentTab']): SidebarGroupId => {
     case 'home':
     case 'my-tasks':
       return 'core';
+    case 'handover':
     case 'issues':
     case 'issue-mgmt':
     case 'crisis':
@@ -170,6 +172,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const tabLabels: Record<SidebarProps['currentTab'], { ar: string; en: string }> = {
     home: { ar: 'الرئيسية', en: 'Home' },
     'my-tasks': { ar: 'مهامي اليومية', en: 'My Tasks' },
+    handover: { ar: 'سجل تسليم المهام', en: 'Task Handover' },
     issues: { ar: 'بلاغات العملاء', en: 'Client Tickets' },
     dashboard: { ar: 'لوحة المؤشرات', en: 'Dashboard' },
     sla: { ar: 'مراقبة SLA', en: 'SLA' },
@@ -255,6 +258,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       groupTitle: language === 'en' ? 'Operations & Tickets' : 'العمليات والتشغيل',
       groupIcon: Briefcase,
       items: [
+        {
+          id: 'handover',
+          title: language === 'en' ? 'Task Handover Log' : 'سجل تسليم المهام',
+          subtitle: language === 'en' ? 'Weekly roster & WhatsApp handover' : 'جدول الفترات الأسبوعي وتسليم واتساب',
+          icon: ClipboardCheck,
+          color: 'cyan',
+          activeColorClass: 'bg-gradient-to-r from-[#00A8C6] to-[#005B96] text-white font-black shadow-md shadow-cyan-600/30 border border-cyan-400/50',
+        },
         {
           id: 'issues',
           title: language === 'en' ? 'Direct Client Tickets' : 'بلاغات العملاء المباشرة',
@@ -464,20 +475,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             {isCollapsed ? (
               <AmanToolLogo
-                systemName={generalSettings?.appName || 'TOOL'}
+                systemName={generalSettings?.appName || 'AMAN TOOL'}
                 compact
                 size="sm"
               />
             ) : (generalSettings?.appLogoIcon || 'ToolLogo') === 'ToolLogo' ? (
               <div className="min-w-0 flex flex-col">
                 <AmanToolLogo
-                  systemName={generalSettings?.appName || 'TOOL'}
+                  systemName={generalSettings?.appName || 'AMAN TOOL'}
                   variant="light"
                   size="sm"
                   className="dark:hidden"
                 />
                 <AmanToolLogo
-                  systemName={generalSettings?.appName || 'TOOL'}
+                  systemName={generalSettings?.appName || 'AMAN TOOL'}
                   variant="dark"
                   size="sm"
                   className="hidden dark:inline-flex"
@@ -491,14 +502,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {getLogoIcon()}
                 </div>
                 <div className="min-w-0 flex-1 truncate">
-                  <h2 className="text-base font-black tracking-[0.06em] text-slate-900 dark:text-white truncate">
-                    {generalSettings?.appName || 'TOOL'}
+                  <h2 className="text-base font-black tracking-[0.04em] text-slate-900 dark:text-white truncate">
+                    {generalSettings?.appName || 'AMAN TOOL'}
                   </h2>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <span className="text-[10px] font-bold text-sky-700 dark:text-[#38DFF2] bg-sky-100 dark:bg-[#002B43]/80 px-1.5 py-0.2 rounded border border-sky-300 dark:border-[#00B4C7]/30">
-                      {generalSettings?.appBadge || 'T.O.O.L'}
+                      {generalSettings?.appBadge || 'AMAN TOOL'}
                     </span>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">v9.4</span>
                   </div>
                 </div>
               </>

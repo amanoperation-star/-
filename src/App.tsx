@@ -55,6 +55,8 @@ import {
   PersonalTask
 } from './types';
 import { GoogleMeetView, GoogleMeetLaunchPreset } from './components/GoogleMeetView';
+import { TaskHandoverView } from './components/TaskHandoverView';
+import { HandoverArrivalModal } from './components/HandoverArrivalModal';
 import { realtimeSync, ActiveUserPresence, SyncConnectionStatus } from './utils/realtimeSync';
 import { realtimeHub } from './utils/realtimeHub';
 import { playNotificationChime } from './utils/audioChime';
@@ -100,32 +102,45 @@ const LEGACY_APP_NAMES = new Set([
   'منظومة تتبع وإدارة المشاكل',
   'منظومة متابعة وتتبع المشاكل والطلبات المؤسسية',
   'منظومة إدارة البلاغات',
+  'TOOL',
 ]);
 
 const normalizeLegacyBranding = (raw: GeneralSettings): GeneralSettings => {
   const next = { ...INITIAL_GENERAL_SETTINGS, ...raw };
   if (!raw.appName || LEGACY_APP_NAMES.has(raw.appName.trim())) {
-    next.appName = 'TOOL';
+    next.appName = 'AMAN TOOL';
   }
   if (!raw.appLogoIcon || raw.appLogoIcon === 'Headset') {
     next.appLogoIcon = 'ToolLogo';
   }
-  if (!raw.appBadge || raw.appBadge === 'Enterprise Pro') {
-    next.appBadge = 'T.O.O.L';
+  if (!raw.appBadge || raw.appBadge === 'Enterprise Pro' || raw.appBadge === 'T.O.O.L') {
+    next.appBadge = 'AMAN TOOL';
   }
-  if (!raw.appSubtitle || raw.appSubtitle.includes('SLA Watcher')) {
-    next.appSubtitle = 'Track • Optimize • Operate • Lead';
+  if (!raw.appSubtitle || raw.appSubtitle.includes('SLA Watcher') || raw.appSubtitle.includes('Track • Optimize')) {
+    next.appSubtitle = 'عمليات أكثر ذكاءً.. وتأثير أكبر';
   }
-  if (!raw.companyName || raw.companyName === 'منظومة الدعم والعمليات الذكية') {
-    next.companyName = 'TOOL';
+  if (!raw.companyName || raw.companyName === 'منظومة الدعم والعمليات الذكية' || raw.companyName === 'TOOL') {
+    next.companyName = 'أمان | AMAN TOOL';
   }
-  if (!raw.customFooterNote || raw.customFooterNote === 'نظام إدارة البلاغات والتذاكر المؤسسي الموحد') {
-    next.customFooterNote = 'TOOL — Smarter Operations. Greater Impact.';
+  if (
+    !raw.customFooterNote ||
+    raw.customFooterNote === 'نظام إدارة البلاغات والتذاكر المؤسسي الموحد' ||
+    raw.customFooterNote === 'TOOL — Smarter Operations. Greater Impact.'
+  ) {
+    next.customFooterNote = 'AMAN TOOL — عمليات أكثر ذكاءً.. وتأثير أكبر';
   }
-  if (!raw.welcomeBannerBadge || raw.welcomeBannerBadge === 'لوحة التحكم الاحترافية الممتازة') {
-    next.welcomeBannerBadge = 'TOOL • T.O.O.L';
+  if (
+    !raw.welcomeBannerBadge ||
+    raw.welcomeBannerBadge === 'لوحة التحكم الاحترافية الممتازة' ||
+    raw.welcomeBannerBadge === 'TOOL • T.O.O.L'
+  ) {
+    next.welcomeBannerBadge = 'AMAN TOOL';
   }
-  if (!raw.welcomeBannerDesc || raw.welcomeBannerDesc.includes('مستر أشرف السقا')) {
+  if (
+    !raw.welcomeBannerDesc ||
+    raw.welcomeBannerDesc.includes('مستر أشرف السقا') ||
+    raw.welcomeBannerDesc.includes('منظومة TOOL الموحدة')
+  ) {
     next.welcomeBannerDesc = INITIAL_GENERAL_SETTINGS.welcomeBannerDesc;
   }
   return next;
@@ -503,7 +518,7 @@ export default function App() {
   }, [appSkin]);
 
   // Tab & Navigation: Default to 'home' (الصفحة الرئيسية) with the welcome banner!
-  type AppTabId = 'home' | 'my-tasks' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
+  type AppTabId = 'home' | 'my-tasks' | 'handover' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
   const [currentTab, setCurrentTabState] = useState<AppTabId>('home');
   const [tabHistory, setTabHistory] = useState<AppTabId[]>([]);
   const currentTabRef = useRef<AppTabId>('home');
@@ -1346,6 +1361,8 @@ export default function App() {
         return hasPermission(user, 'page.epayment_jira');
       case 'google-meet':
         return hasPermission(user, 'page.google_meet');
+      case 'handover':
+        return true;
       case 'admin':
         return user.role === 'Admin';
       default:
@@ -1357,6 +1374,7 @@ export default function App() {
     const order: AppTabId[] = [
       'home',
       'my-tasks',
+      'handover',
       'issues',
       'issue-mgmt',
       'crisis',
@@ -4151,14 +4169,23 @@ export default function App() {
       const { error } = res;
       if (error) {
         if (!handleSupabaseFailure(error)) {
-          console.warn('[Supabase] User auto-upsert error:', error.message || error);
-          recordCloudSyncEvent({
-            target: 'app_users',
-            action: `حفظ المستخدم (${user.username})`,
-            status: 'error',
-            message: error.message || 'تعذر حفظ المستخدم في Supabase',
-          });
-          showToast(`تعذر رفع حساب "${user.username}" إلى Supabase: ${error.message || 'تأكد من جدول app_users'}`, 'warning', 6000);
+          if (isMissingTableError(error)) {
+            console.warn('[Supabase] public.app_users table missing:', error.message || error);
+            showToast(
+              `تم حفظ حساب "${user.username}" على الخادم بنجاح. لمزامنته مع Supabase، أنشئ جدول public.app_users من SQL Editor.`,
+              'info',
+              6000
+            );
+          } else {
+            console.warn('[Supabase] User auto-upsert error:', error.message || error);
+            recordCloudSyncEvent({
+              target: 'app_users',
+              action: `حفظ المستخدم (${user.username})`,
+              status: 'error',
+              message: error.message || 'تعذر حفظ المستخدم في Supabase',
+            });
+            showToast(`تعذر رفع حساب "${user.username}" إلى Supabase: ${error.message || 'تأكد من جدول app_users'}`, 'warning', 6000);
+          }
         }
       } else if (!supabaseConfigRef.current?.connected) {
         setSupabaseConfig((prev) => ({ ...prev, connected: true }));
@@ -7501,6 +7528,7 @@ export default function App() {
             crisis: { ar: 'مركز إدارة الأزمات', en: 'Crisis Management Center' },
             'epayment-jira': { ar: 'E-Payment & Acceptance Jira Ticket', en: 'E-Payment & Acceptance Jira Ticket' },
             'google-meet': { ar: 'Google Workspace (Meet • Calendar • Gmail)', en: 'Google Workspace Hub' },
+            handover: { ar: 'سجل تسليم المهام', en: 'Task Handover Log' },
             analytics: { ar: 'تقارير الأداء', en: 'Performance Analytics' },
             'issue-mgmt': { ar: 'الأعطال التشغيلية والخدمات', en: 'Operational & Service Issues' },
             presentations: { ar: 'مركز العروض التقديمية', en: 'Presentation Center' },
@@ -7617,6 +7645,28 @@ export default function App() {
             onUpdateTask={handleUpdatePersonalTask}
             onDeleteTask={handleDeletePersonalTask}
             onBulkAddTasks={handleBulkAddPersonalTasks}
+          />
+        )}
+
+        {/* Dedicated Task Handover Log (سجل تسليم المهام) & Editable Weekly Shift Roster */}
+        {currentTab === 'handover' && (
+          <TaskHandoverView
+            currentUser={currentUser}
+            users={users}
+            issues={issues}
+            crisisIncidents={crisisIncidents}
+            cabActivities={cabActivities}
+            epaymentJiraTickets={epaymentJiraTickets}
+            managedIssues={managedIssues}
+            breachedCount={breachedCount}
+            onOpenWhatsAppSettings={
+              currentUser.role === 'Admin'
+                ? () => {
+                    setAdminSubTab('reports');
+                    setCurrentTab('admin');
+                  }
+                : undefined
+            }
           />
         )}
 
@@ -8037,10 +8087,17 @@ export default function App() {
       />
 
       {isAuthenticated && currentUser && (
-        <AgentScratchpad
-          currentUser={currentUser}
-          appSkin={appSkin}
-        />
+        <>
+          <AgentScratchpad
+            currentUser={currentUser}
+            appSkin={appSkin}
+          />
+          <HandoverArrivalModal
+            currentUser={currentUser}
+            onOpenHandoverLog={() => setCurrentTab('handover')}
+            onSelectTicketById={handleSelectTicketById}
+          />
+        </>
       )}
 
       {/* Global Cloud Import & Explorer Modal */}

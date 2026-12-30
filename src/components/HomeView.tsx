@@ -19,6 +19,7 @@ import {
   Bell,
   Ticket,
   Video,
+  ClipboardCheck,
 } from 'lucide-react';
 import { WelcomeHeroBanner } from './WelcomeHeroBanner';
 import { Issue, AppUser, GeneralSettings } from '../types';
@@ -28,6 +29,7 @@ import { hasPermission } from '../utils/permissions';
 type HomeModuleTab =
   | 'home'
   | 'my-tasks'
+  | 'handover'
   | 'dashboard'
   | 'issues'
   | 'sla'
@@ -156,6 +158,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       iconBg: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border-indigo-200 dark:border-indigo-400/30',
       hoverBorder: 'hover:border-indigo-400 dark:hover:border-indigo-400/60',
       accentText: 'group-hover:text-indigo-600 dark:group-hover:text-indigo-300',
+    },
+    {
+      id: 'handover' as const,
+      visible: true,
+      title: isEn ? 'Task Handover Log' : 'سجل تسليم المهام',
+      desc: isEn
+        ? 'Hand over operational tasks with editable weekly shift schedule and WhatsApp delivery.'
+        : 'توثيق تسليم المهام اليومي بين الفترات، جدول أسبوعي قابل للتعديل، وإرسال تلقائي عبر واتساب.',
+      stat: isEn ? 'Roster & WA' : 'جدول + واتساب',
+      icon: ClipboardCheck,
+      iconBg: 'bg-cyan-50 dark:bg-[#002B43] text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-500/35',
+      hoverBorder: 'hover:border-cyan-400 dark:hover:border-cyan-400/60',
+      accentText: 'group-hover:text-cyan-700 dark:group-hover:text-cyan-300',
     },
     {
       id: 'issues' as const,

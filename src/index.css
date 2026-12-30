@@ -424,7 +424,9 @@
   .tool-float-card-a,
   .tool-float-card-b,
   .tool-orb-float-a,
-  .tool-orb-float-b {
+  .tool-orb-float-b,
+  .tool-float-gentle-a,
+  .tool-float-gentle-b {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
@@ -477,6 +479,24 @@
   }
 }
 
+@keyframes toolFloatGentleA {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px);
+  }
+  50% {
+    transform: translate3d(0px, -6px, 0px);
+  }
+}
+
+@keyframes toolFloatGentleB {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px);
+  }
+  50% {
+    transform: translate3d(0px, 6px, 0px);
+  }
+}
+
 .tool-cube-float {
   animation: toolCubeFloat 6s ease-in-out infinite;
   transform-style: preserve-3d;
@@ -496,6 +516,14 @@
 
 .tool-orb-float-b {
   animation: toolOrbFloatB 5.4s ease-in-out infinite;
+}
+
+.tool-float-gentle-a {
+  animation: toolFloatGentleA 5.2s ease-in-out infinite;
+}
+
+.tool-float-gentle-b {
+  animation: toolFloatGentleB 5.8s ease-in-out infinite;
 }
 
 

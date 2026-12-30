@@ -8,8 +8,13 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import nodemailer from 'nodemailer';
-import { whatsappBridge, normalizeWhatsAppPhone } from './whatsappBridge.ts';
+import { whatsappBridge, normalizeWhatsAppPhone, isValidWhatsAppGroupJid } from './whatsappBridge.ts';
 import { buildDailyTicketsReport } from './dailyReportBuilder.ts';
+import {
+  createInitialRosterStore,
+  normalizeRosterStore,
+  formatHandoverWhatsAppMessage,
+} from './src/utils/handoverSeed.ts';
 
 // Signed session token setup (persisted in gitignored /data/.session_secret when SESSION_SECRET env var is unset)
 const resolveSessionSecret = (): string => {
@@ -535,6 +540,9 @@ let state: {
   savedPresentations: any[];
   personalTasks: any[];
   scheduledReports: any[];
+  handoverLogs?: any[];
+  shiftRoster?: any;
+  handoverWhatsAppConfig?: any;
   warRooms?: any[];
   reportDeliveryConfig?: ReportDeliveryConfig;
   userPreferences: Record<string, any>;
@@ -562,6 +570,14 @@ let state: {
   savedPresentations: [],
   personalTasks: [],
   scheduledReports: [],
+  handoverLogs: [],
+  shiftRoster: createInitialRosterStore(),
+  handoverWhatsAppConfig: {
+    selectedRecipientIds: [],
+    selectedGroupJids: [],
+    savedGroups: [],
+    extraPhones: [],
+  },
   warRooms: [],
   reportDeliveryConfig: {},
   userPreferences: {},
@@ -1397,6 +1413,19 @@ async function syncWithSupabase(force = false) {
               state.scheduledReports = item.data;
               changed = true;
             }
+          } else if (item.key === 'handover_logs' && Array.isArray(item.data)) {
+            if (!state.handoverLogs || state.handoverLogs.length === 0) {
+              state.handoverLogs = item.data;
+              changed = true;
+            }
+          } else if (item.key === 'shift_roster' && item.data && typeof item.data === 'object') {
+            if (!state.shiftRoster || !Array.isArray(state.shiftRoster.weeks) || state.shiftRoster.weeks.length === 0) {
+              state.shiftRoster = normalizeRosterStore(item.data);
+              changed = true;
+            }
+          } else if (item.key === 'handover_whatsapp_config' && item.data && typeof item.data === 'object') {
+            state.handoverWhatsAppConfig = sanitizeHandoverWhatsAppConfig(item.data);
+            changed = true;
           } else if (item.key === 'epayment_jira_tickets' && Array.isArray(item.data)) {
             if (!state.epaymentJiraTickets || state.epaymentJiraTickets.length === 0) {
               state.epaymentJiraTickets = item.data;
@@ -4654,6 +4683,468 @@ const getMonthlyScheduleSummary = () => {
     nextRun: monthly?.nextRun || null,
   };
 };
+
+// API: Task Handover Log (سجل تسليم المهام) & Editable Weekly Shift Roster
+const getSafeShiftRoster = () => {
+  if (!state.shiftRoster || !Array.isArray(state.shiftRoster.weeks) || state.shiftRoster.weeks.length === 0) {
+    state.shiftRoster = createInitialRosterStore();
+  }
+  return state.shiftRoster;
+};
+
+const sanitizeHandoverWhatsAppConfig = (raw: any) => {
+  const safe = raw && typeof raw === 'object' ? raw : {};
+  const selectedRecipientIds = Array.isArray(safe.selectedRecipientIds)
+    ? Array.from(new Set(safe.selectedRecipientIds.map((id: any) => String(id || '').trim()).filter(Boolean))).slice(0, 30)
+    : [];
+  const selectedGroupJids = Array.isArray(safe.selectedGroupJids)
+    ? Array.from(new Set(safe.selectedGroupJids.map((id: any) => String(id || '').trim()).filter((id: string) => isValidWhatsAppGroupJid(id)))).slice(0, 20)
+    : [];
+  const savedGroups = Array.isArray(safe.savedGroups)
+    ? safe.savedGroups
+        .filter((g: any) => g && isValidWhatsAppGroupJid(String(g.id || '').trim()))
+        .map((g: any) => ({
+          id: String(g.id).trim(),
+          name: String(g.name || 'جروب واتساب').trim().slice(0, 120),
+          participantsCount: Number.isFinite(Number(g.participantsCount)) ? Number(g.participantsCount) : undefined,
+        }))
+        .slice(0, 40)
+    : [];
+  const extraPhones = Array.isArray(safe.extraPhones)
+    ? Array.from(new Set(safe.extraPhones.map((p: any) => normalizeWhatsAppPhone(p)).filter(Boolean))).slice(0, 20)
+    : [];
+  return {
+    selectedRecipientIds,
+    selectedGroupJids,
+    savedGroups,
+    extraPhones,
+  };
+};
+
+const getSafeHandoverWhatsAppConfig = () => {
+  state.handoverWhatsAppConfig = sanitizeHandoverWhatsAppConfig(state.handoverWhatsAppConfig);
+  return state.handoverWhatsAppConfig;
+};
+
+const dispatchHandoverWhatsApp = async (
+  text: string,
+  opts?: {
+    targetRecipientIds?: string[];
+    targetRecipientId?: string;
+    targetGroupJids?: string[];
+    extraPhones?: string[];
+  }
+): Promise<{
+  sentCount: number;
+  phonesSent: number;
+  groupsSent: number;
+  targetLabels: string[];
+  errors: string[];
+}> => {
+  const allRecipients = getEffectiveWhatsAppRecipients();
+  const savedCfg = getSafeHandoverWhatsAppConfig();
+
+  const requestedIds = Array.isArray(opts?.targetRecipientIds)
+    ? opts!.targetRecipientIds.map((x) => String(x || '').trim()).filter(Boolean)
+    : opts?.targetRecipientId
+    ? [opts.targetRecipientId]
+    : savedCfg.selectedRecipientIds;
+
+  const selectedRecipients = requestedIds.length > 0
+    ? allRecipients.filter((r) => requestedIds.includes(r.id))
+    : allRecipients;
+
+  const rawExtraPhones: string[] = Array.isArray(opts?.extraPhones)
+    ? opts!.extraPhones.map((p: unknown) => String(p ?? ''))
+    : (savedCfg.extraPhones as string[]);
+
+  const extraPhoneTargets = rawExtraPhones
+    .map((p: string) => normalizeWhatsAppPhone(p))
+    .filter(Boolean)
+    .map((phone: string) => ({ label: '', phone }));
+
+  const phonePool = [
+    ...selectedRecipients.map((r) => ({ id: r.id, label: r.label || '', phone: r.phone, apiKey: r.apiKey })),
+    ...extraPhoneTargets.map((p: { label: string; phone: string }) => ({ id: `extra-${p.phone}`, label: p.label, phone: p.phone, apiKey: '' })),
+  ];
+
+  const groupIds: string[] = Array.isArray(opts?.targetGroupJids)
+    ? Array.from(new Set(opts!.targetGroupJids.map((g: unknown) => String(g || '').trim()).filter((g: string) => isValidWhatsAppGroupJid(g))))
+    : (savedCfg.selectedGroupJids as string[]);
+
+  const groupMap = new Map<string, string>();
+  savedCfg.savedGroups.forEach((g: any) => groupMap.set(g.id, g.name));
+  const groupTargets = groupIds.map((id: string) => ({
+    id,
+    name: groupMap.get(id) || id,
+  }));
+
+  const targetLabels: string[] = [
+    ...phonePool.map((p) => (p.label ? `${p.label} (${p.phone})` : p.phone)),
+    ...groupTargets.map((g: { id: string; name: string }) => `جروب: ${g.name}`),
+  ];
+
+  if (whatsappBridge.isConnected()) {
+    const res = await whatsappBridge.sendToGroupsAndPhones(
+      {
+        phones: phonePool.map((p) => ({ label: p.label, phone: p.phone })),
+        groups: groupTargets,
+      },
+      text
+    );
+    return {
+      sentCount: res.sentCount,
+      phonesSent: res.phonesSent,
+      groupsSent: res.groupsSent,
+      targetLabels,
+      errors: res.errors,
+    };
+  }
+
+  // Fallback when QR bridge is not connected: CallMeBot for configured phone numbers only
+  const readyPhones = phonePool.filter(
+    (r) => /^\d{8,15}$/.test(r.phone) && Boolean(r.apiKey && r.apiKey.length >= 4)
+  );
+  const errors: string[] = [];
+  if (groupTargets.length > 0) {
+    errors.push('إرسال الرسالة لجروبات واتساب يتطلب ربط واتساب عبر كود QR من إعدادات واتساب.');
+  }
+  if (readyPhones.length === 0) {
+    throw new Error(
+      groupTargets.length > 0
+        ? 'الواتساب غير مربوط بكود QR لإرسال الرسالة للجروب. اربطه من إعدادات واتساب أولاً.'
+        : 'الواتساب غير مربوط بكود QR ولا يوجد رقم بمفتاح CallMeBot API Key.'
+    );
+  }
+  let phonesSent = 0;
+  for (const r of readyPhones) {
+    try {
+      await sendWhatsAppToSingle(r, text);
+      phonesSent += 1;
+    } catch (err: any) {
+      errors.push(`${r.label ? `${r.label} (${r.phone})` : r.phone}: ${err?.message || 'فشل'}`);
+    }
+  }
+  if (phonesSent === 0) {
+    throw new Error(errors.join(' | ') || 'فشل الإرسال عبر واتساب.');
+  }
+  return {
+    sentCount: phonesSent,
+    phonesSent,
+    groupsSent: 0,
+    targetLabels,
+    errors,
+  };
+};
+
+app.get('/api/handover/state', requireAuth, (_req, res) => {
+  const waRecipients = getEffectiveWhatsAppRecipients().map((r) => ({
+    id: r.id,
+    label: r.label || '',
+    phone: r.phone,
+  }));
+  res.json({
+    status: 'ok',
+    handoverLogs: Array.isArray(state.handoverLogs) ? state.handoverLogs : [],
+    shiftRoster: getSafeShiftRoster(),
+    handoverWhatsAppConfig: getSafeHandoverWhatsAppConfig(),
+    whatsappConnected: whatsappBridge.isConnected(),
+    whatsappConfigured: isWhatsAppConfigured(),
+    recipientsCount: waRecipients.length,
+    recipients: waRecipients,
+  });
+});
+
+app.get('/api/handover/whatsapp-groups', requireAuth, async (_req, res) => {
+  const cfg = getSafeHandoverWhatsAppConfig();
+  if (!whatsappBridge.isConnected()) {
+    res.json({
+      status: 'ok',
+      connected: false,
+      groups: cfg.savedGroups,
+      message: 'الواتساب غير مربوط بكود QR حالياً. اربطه من إعدادات واتساب لجلب الجروبات تلقائياً.',
+    });
+    return;
+  }
+  try {
+    const groups = await whatsappBridge.listGroups();
+    // Keep saved group names synced
+    const mergedMap = new Map<string, { id: string; name: string; participantsCount?: number }>();
+    cfg.savedGroups.forEach((g: any) => mergedMap.set(g.id, g));
+    groups.forEach((g) => mergedMap.set(g.id, g));
+    state.handoverWhatsAppConfig = sanitizeHandoverWhatsAppConfig({
+      ...cfg,
+      savedGroups: Array.from(mergedMap.values()),
+    });
+    saveDatabase();
+    res.json({
+      status: 'ok',
+      connected: true,
+      groups,
+      handoverWhatsAppConfig: state.handoverWhatsAppConfig,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      connected: true,
+      groups: cfg.savedGroups,
+      error: err?.message || 'تعذر جلب جروبات واتساب.',
+    });
+  }
+});
+
+app.post('/api/handover/whatsapp-targets', requireAuth, (req, res) => {
+  try {
+    const nextConfig = sanitizeHandoverWhatsAppConfig(req.body?.config || req.body);
+    state.handoverWhatsAppConfig = nextConfig;
+    saveDatabase();
+    pushSystemStoreToSupabase('handover_whatsapp_config', state.handoverWhatsAppConfig).catch(() => {});
+    res.json({
+      status: 'ok',
+      handoverWhatsAppConfig: state.handoverWhatsAppConfig,
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', error: err?.message || 'تعذر حفظ جهات الإرسال.' });
+  }
+});
+
+app.post('/api/handover/roster', requireAuth, (req, res) => {
+  try {
+    const authUser = (req as any).authUser as AuthSessionPayload;
+    const rawRoster = req.body?.shiftRoster;
+    if (!rawRoster || typeof rawRoster !== 'object' || !Array.isArray(rawRoster.weeks) || rawRoster.weeks.length === 0) {
+      res.status(400).json({ status: 'error', error: 'بيانات الجدول الأسبوعي غير صالحة.' });
+      return;
+    }
+    const normalized = normalizeRosterStore(rawRoster);
+    const activeWeek = normalized.weeks.find((w) => w.id === normalized.activeWeekId) || normalized.weeks[0];
+    if (activeWeek) {
+      activeWeek.updatedAt = new Date().toISOString();
+      activeWeek.updatedBy = authUser?.username || 'مستخدم';
+    }
+    state.shiftRoster = normalized;
+    saveDatabase();
+    pushSystemStoreToSupabase('shift_roster', state.shiftRoster).catch(() => {});
+    res.json({
+      status: 'ok',
+      shiftRoster: state.shiftRoster,
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', error: err?.message || 'تعذر حفظ الجدول الأسبوعي.' });
+  }
+});
+
+app.post('/api/handover/logs', requireAuth, async (req, res) => {
+  try {
+    const authUser = (req as any).authUser as AuthSessionPayload;
+    const body = req.body || {};
+    const shiftType = String(body.shiftType || 'Am').trim().slice(0, 32);
+    const fromName = String(body.fromName || authUser?.username || '').trim().slice(0, 120);
+    const toName = String(body.toName || '').trim().slice(0, 120);
+    const notes = String(body.notes || '').trim().slice(0, 4000);
+    const actionItems = String(body.actionItems || '').trim().slice(0, 4000);
+    const sendWhatsApp = Boolean(body.sendWhatsApp);
+    const targetRecipientId = typeof body.targetRecipientId === 'string' && body.targetRecipientId.trim()
+      ? body.targetRecipientId.trim()
+      : undefined;
+    const targetRecipientIds = Array.isArray(body.targetRecipientIds) ? body.targetRecipientIds : undefined;
+    const targetGroupJids = Array.isArray(body.targetGroupJids) ? body.targetGroupJids : undefined;
+    const extraPhones = Array.isArray(body.extraPhones) ? body.extraPhones : undefined;
+
+    if (!fromName || !toName) {
+      res.status(400).json({ status: 'error', error: 'يرجى تحديد اسم المسلّم والمستلم.' });
+      return;
+    }
+
+    const rawSnap = body.snapshot && typeof body.snapshot === 'object' ? body.snapshot : {};
+    const snapshot = {
+      total: Number(rawSnap.total) || 0,
+      open: Number(rawSnap.open) || 0,
+      openedToday: Number(rawSnap.openedToday) || 0,
+      closedToday: Number(rawSnap.closedToday) || 0,
+      breachedSla: Number(rawSnap.breachedSla) || 0,
+      activeCrisis: Number(rawSnap.activeCrisis) || 0,
+      upcomingCab: Number(rawSnap.upcomingCab) || 0,
+      openEpayJira: Number(rawSnap.openEpayJira) || 0,
+      openManagedIssues: Number(rawSnap.openManagedIssues) || 0,
+      criticalTickets: Array.isArray(rawSnap.criticalTickets)
+        ? rawSnap.criticalTickets.slice(0, 12).map((t: any) => ({
+            id: String(t?.id || '').slice(0, 64),
+            client: String(t?.client || '').slice(0, 120),
+            priority: String(t?.priority || '').slice(0, 32),
+            status: String(t?.status || '').slice(0, 32),
+            breached: Boolean(t?.breached),
+            owner: String(t?.owner || '').slice(0, 80),
+          }))
+        : [],
+    };
+
+    const createdAt = new Date().toISOString();
+    const formattedMessage = formatHandoverWhatsAppMessage({
+      shiftType,
+      fromName,
+      toName,
+      createdAt,
+      notes,
+      actionItems,
+      snapshot,
+    });
+
+    const record: any = {
+      id: `HO-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      createdAt,
+      createdBy: authUser?.username || fromName,
+      shiftType,
+      fromName,
+      toName,
+      notes,
+      actionItems,
+      snapshot,
+      status: 'pending',
+      formattedMessage,
+      whatsappSent: false,
+    };
+
+    if (sendWhatsApp) {
+      try {
+        const result = await dispatchHandoverWhatsApp(formattedMessage, {
+          targetRecipientId,
+          targetRecipientIds,
+          targetGroupJids,
+          extraPhones,
+        });
+        record.whatsappSent = result.sentCount > 0;
+        record.whatsappSentAt = new Date().toISOString();
+        record.whatsappRecipientsCount = result.sentCount;
+        record.whatsappPhonesCount = result.phonesSent;
+        record.whatsappGroupsCount = result.groupsSent;
+        record.whatsappTargetLabels = result.targetLabels.slice(0, 12);
+        if (result.errors.length > 0) {
+          record.whatsappError = result.errors.join(' | ');
+        }
+      } catch (waErr: any) {
+        record.whatsappSent = false;
+        record.whatsappError = waErr?.message || 'تعذر الإرسال عبر واتساب حالياً.';
+      }
+    }
+
+    const existing = Array.isArray(state.handoverLogs) ? state.handoverLogs : [];
+    state.handoverLogs = [record, ...existing].slice(0, 300);
+    saveDatabase();
+    pushSystemStoreToSupabase('handover_logs', state.handoverLogs).catch(() => {});
+
+    res.json({
+      status: 'ok',
+      record,
+      handoverLogs: state.handoverLogs,
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', error: err?.message || 'تعذر حفظ سجل تسليم المهام.' });
+  }
+});
+
+app.post('/api/handover/logs/:id/acknowledge', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const targetId = String(req.params.id || '').trim();
+  const actorName = String(req.body?.acknowledgedBy || authUser?.username || 'مستخدم').trim().slice(0, 120);
+  const existing = Array.isArray(state.handoverLogs) ? state.handoverLogs : [];
+  const idx = existing.findIndex((r: any) => r?.id === targetId);
+  if (idx === -1) {
+    res.status(404).json({ status: 'error', error: 'السجل غير موجود.' });
+    return;
+  }
+  const updated = {
+    ...existing[idx],
+    status: 'acknowledged',
+    acknowledgedBy: actorName,
+    acknowledgedAt: new Date().toISOString(),
+  };
+  existing[idx] = updated;
+  state.handoverLogs = [...existing];
+  saveDatabase();
+  pushSystemStoreToSupabase('handover_logs', state.handoverLogs).catch(() => {});
+  res.json({ status: 'ok', record: updated, handoverLogs: state.handoverLogs });
+});
+
+app.post('/api/handover/logs/:id/send-whatsapp', requireAuth, async (req, res) => {
+  const targetId = String(req.params.id || '').trim();
+  const body = req.body || {};
+  const targetRecipientId = typeof body.targetRecipientId === 'string' && body.targetRecipientId.trim()
+    ? body.targetRecipientId.trim()
+    : undefined;
+  const targetRecipientIds = Array.isArray(body.targetRecipientIds) ? body.targetRecipientIds : undefined;
+  const targetGroupJids = Array.isArray(body.targetGroupJids) ? body.targetGroupJids : undefined;
+  const extraPhones = Array.isArray(body.extraPhones) ? body.extraPhones : undefined;
+
+  const existing = Array.isArray(state.handoverLogs) ? state.handoverLogs : [];
+  const idx = existing.findIndex((r: any) => r?.id === targetId);
+  if (idx === -1) {
+    res.status(404).json({ status: 'error', error: 'السجل غير موجود.' });
+    return;
+  }
+  const current = existing[idx];
+  const msg = current.formattedMessage || formatHandoverWhatsAppMessage(current);
+  try {
+    const result = await dispatchHandoverWhatsApp(msg, {
+      targetRecipientId,
+      targetRecipientIds,
+      targetGroupJids,
+      extraPhones,
+    });
+    const updated = {
+      ...current,
+      formattedMessage: msg,
+      whatsappSent: result.sentCount > 0,
+      whatsappSentAt: new Date().toISOString(),
+      whatsappRecipientsCount: result.sentCount,
+      whatsappPhonesCount: result.phonesSent,
+      whatsappGroupsCount: result.groupsSent,
+      whatsappTargetLabels: result.targetLabels.slice(0, 12),
+      whatsappError: result.errors.length > 0 ? result.errors.join(' | ') : undefined,
+    };
+    existing[idx] = updated;
+    state.handoverLogs = [...existing];
+    saveDatabase();
+    pushSystemStoreToSupabase('handover_logs', state.handoverLogs).catch(() => {});
+    res.json({
+      status: 'ok',
+      record: updated,
+      sentCount: result.sentCount,
+      phonesSent: result.phonesSent,
+      groupsSent: result.groupsSent,
+      errors: result.errors,
+      handoverLogs: state.handoverLogs,
+    });
+  } catch (err: any) {
+    const updated = {
+      ...current,
+      whatsappError: err?.message || 'تعذر الإرسال عبر واتساب.',
+    };
+    existing[idx] = updated;
+    state.handoverLogs = [...existing];
+    saveDatabase();
+    res.status(400).json({ status: 'error', error: updated.whatsappError, record: updated, handoverLogs: state.handoverLogs });
+  }
+});
+
+app.delete('/api/handover/logs/:id', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const targetId = String(req.params.id || '').trim();
+  const existing = Array.isArray(state.handoverLogs) ? state.handoverLogs : [];
+  const target = existing.find((r: any) => r?.id === targetId);
+  if (!target) {
+    res.status(404).json({ status: 'error', error: 'السجل غير موجود.' });
+    return;
+  }
+  if (authUser.role !== 'Admin' && authUser.role !== 'Supervisor' && target.createdBy !== authUser.username) {
+    res.status(403).json({ status: 'error', error: 'لا تملك صلاحية حذف هذا السجل.' });
+    return;
+  }
+  state.handoverLogs = existing.filter((r: any) => r?.id !== targetId);
+  saveDatabase();
+  pushSystemStoreToSupabase('handover_logs', state.handoverLogs).catch(() => {});
+  res.json({ status: 'ok', handoverLogs: state.handoverLogs });
+});
 
 app.get('/api/whatsapp-link/status', requireAdmin, (_req, res) => {
   const waRecipients = getEffectiveWhatsAppRecipients().map((r) => ({

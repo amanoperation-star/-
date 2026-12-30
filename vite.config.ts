@@ -9,6 +9,9 @@ export default defineConfig({
     tailwindcss(), // <--- هذه الإضافة هي المسؤولة عن تجميع وتحويل تنسيقات Tailwind والألوان للموقع
   ],
   server: {
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
     hmr: false,
     ws: false,
   },

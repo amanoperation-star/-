@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { AppUser, GeneralSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { AmanToolLogo } from './AmanToolLogo';
 
 interface WelcomeHeroBannerProps {
   currentUser: AppUser;
@@ -38,7 +39,7 @@ export const WelcomeHeroBanner: React.FC<WelcomeHeroBannerProps> = ({
   const { language, direction } = useLanguage();
   const isEn = language === 'en';
 
-  const systemName = (generalSettings?.appName || 'TOOL').trim() || 'TOOL';
+  const systemName = (generalSettings?.appName || 'AMAN TOOL').trim() || 'AMAN TOOL';
   const greetingPrefix = isEn
     ? 'Welcome back,'
     : generalSettings?.welcomeBannerTitlePrefix || 'مرحباً بك مجدداً، أ.';
@@ -76,13 +77,17 @@ export const WelcomeHeroBanner: React.FC<WelcomeHeroBannerProps> = ({
 
       <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
         <div className="space-y-2.5 max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-bold text-cyan-100 dark:text-cyan-300 tracking-wide">
-            <span>{systemName}</span>
-            <span aria-hidden="true" className="text-sky-200/60">
+          <div className="flex flex-wrap items-center gap-3">
+            <AmanToolLogo
+              systemName={systemName}
+              variant="dark"
+              size="sm"
+            />
+            <span aria-hidden="true" className="text-sky-200/50 hidden sm:inline">
               ·
             </span>
-            <span className="text-sky-100/90">
-              {isEn ? 'Unified Operations Hub' : 'بيئة العمل التشغيلية الموحدة'}
+            <span className="text-xs font-bold text-cyan-100/95 tracking-wide">
+              {isEn ? 'Smarter Operations.. Greater Impact' : 'عمليات أكثر ذكاءً.. وتأثير أكبر'}
             </span>
           </div>
 

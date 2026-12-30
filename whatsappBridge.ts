@@ -27,6 +27,15 @@ export interface WhatsAppPublicState {
   hasSavedSession: boolean;
 }
 
+export interface WhatsAppGroupInfo {
+  id: string;
+  name: string;
+  participantsCount: number;
+}
+
+export const isValidWhatsAppGroupJid = (raw: unknown): boolean =>
+  typeof raw === 'string' && /^[\d-]+@g\.us$/.test(raw.trim());
+
 const AUTH_DIR = path.join(process.cwd(), 'data', 'whatsapp_auth');
 const CREDS_FILE = path.join(AUTH_DIR, 'creds.json');
 const silentLogger = pino({ level: 'silent' });
@@ -400,6 +409,150 @@ class WhatsAppBridgeManager {
       throw new Error(errors.join(' | ') || 'فشل إرسال الرسالة عبر واتساب.');
     }
     return { sentCount, total: validTargets.length, errors };
+  }
+
+  async listGroups(): Promise<WhatsAppGroupInfo[]> {
+    if (!this.isConnected() || !this.sock) {
+      throw new Error('الواتساب غير مربوط حالياً. امسح كود QR أولاً لجلب الجروبات.');
+    }
+    const raw = await this.sock.groupFetchAllParticipating();
+    const groups: WhatsAppGroupInfo[] = Object.values(raw || {})
+      .filter((g: any) => g && isValidWhatsAppGroupJid(g.id))
+      .map((g: any) => ({
+        id: String(g.id).trim(),
+        name: String(g.subject || 'جروب بدون اسم').trim(),
+        participantsCount: Array.isArray(g.participants) ? g.participants.length : 0,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    return groups;
+  }
+
+  async sendTextToGroup(
+    rawGroupJid: string,
+    text: string,
+    attachment?: {
+      buffer: Buffer;
+      fileName: string;
+      mimetype: string;
+      caption?: string;
+    }
+  ): Promise<string> {
+    if (!this.isConnected() || !this.sock) {
+      throw new Error('الواتساب غير مربوط حالياً. امسح كود QR أولاً.');
+    }
+    const groupJid = String(rawGroupJid || '').trim();
+    if (!isValidWhatsAppGroupJid(groupJid)) {
+      throw new Error(`معرّف جروب واتساب غير صالح (${groupJid || 'فارغ'}).`);
+    }
+
+    await this.sock.sendMessage(groupJid, {
+      text: String(text || '').slice(0, 4000),
+    });
+
+    if (attachment && Buffer.isBuffer(attachment.buffer) && attachment.buffer.length > 0) {
+      await wait(450);
+      await this.sock.sendMessage(groupJid, {
+        document: attachment.buffer,
+        mimetype: attachment.mimetype,
+        fileName: attachment.fileName,
+        caption: attachment.caption ? String(attachment.caption).slice(0, 1000) : undefined,
+      });
+    }
+
+    return groupJid;
+  }
+
+  async sendToGroupsAndPhones(
+    targets: {
+      phones?: Array<{ label?: string; phone: string }>;
+      groups?: Array<{ id: string; name?: string }>;
+    },
+    text: string,
+    attachment?: {
+      buffer: Buffer;
+      fileName: string;
+      mimetype: string;
+      caption?: string;
+    }
+  ): Promise<{
+    sentCount: number;
+    phonesSent: number;
+    groupsSent: number;
+    total: number;
+    errors: string[];
+  }> {
+    if (!this.isConnected()) {
+      throw new Error('الواتساب غير مربوط حالياً. امسح كود QR أولاً.');
+    }
+
+    const phoneSeen = new Set<string>();
+    const validPhones = (targets.phones || [])
+      .map((r) => ({
+        label: String(r?.label || '').trim(),
+        phone: normalizeWhatsAppPhone(r?.phone),
+      }))
+      .filter((r) => {
+        if (!r.phone || phoneSeen.has(r.phone)) return false;
+        phoneSeen.add(r.phone);
+        return true;
+      });
+
+    const groupSeen = new Set<string>();
+    const validGroups = (targets.groups || [])
+      .map((g) => ({
+        id: String(g?.id || '').trim(),
+        name: String(g?.name || '').trim(),
+      }))
+      .filter((g) => {
+        if (!isValidWhatsAppGroupJid(g.id) || groupSeen.has(g.id)) return false;
+        groupSeen.add(g.id);
+        return true;
+      });
+
+    if (validPhones.length === 0 && validGroups.length === 0 && this.phone) {
+      validPhones.push({ label: 'رقمي المربوط', phone: this.phone });
+    }
+
+    const total = validPhones.length + validGroups.length;
+    if (total === 0) {
+      throw new Error('اختر رقم موبايل أو جروب واتساب واحد على الأقل.');
+    }
+
+    let phonesSent = 0;
+    let groupsSent = 0;
+    const errors: string[] = [];
+
+    for (let i = 0; i < validPhones.length; i++) {
+      const p = validPhones[i];
+      try {
+        await this.sendTextToPhone(p.phone, text, attachment);
+        phonesSent += 1;
+        await wait(550);
+      } catch (err: any) {
+        const display = p.label ? `${p.label} (${p.phone})` : p.phone;
+        errors.push(`${display}: ${err?.message || 'فشل الإرسال'}`);
+      }
+    }
+
+    for (let i = 0; i < validGroups.length; i++) {
+      const g = validGroups[i];
+      try {
+        await this.sendTextToGroup(g.id, text, attachment);
+        groupsSent += 1;
+        if (i < validGroups.length - 1) {
+          await wait(600);
+        }
+      } catch (err: any) {
+        const display = g.name ? `جروب ${g.name}` : g.id;
+        errors.push(`${display}: ${err?.message || 'فشل الإرسال'}`);
+      }
+    }
+
+    const sentCount = phonesSent + groupsSent;
+    if (sentCount === 0) {
+      throw new Error(errors.join(' | ') || 'فشل الإرسال للأرقام والجروبات المحددة.');
+    }
+    return { sentCount, phonesSent, groupsSent, total, errors };
   }
 }
 
