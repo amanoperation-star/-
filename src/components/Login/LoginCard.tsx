@@ -270,22 +270,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
           </button>
         </form>
 
-        {/* Horizontal Divider with "أو" */}
-        <div className="relative my-2.5 flex items-center justify-center z-10">
-          <div className="w-full h-px bg-[#DCE7F2]" />
-          <span className="px-3.5 bg-white text-xs font-bold text-[#07365A]/75 shrink-0">
-            {isEn ? 'or' : 'أو'}
-          </span>
-          <div className="w-full h-px bg-[#DCE7F2]" />
-        </div>
 
-        {/* Microsoft SSO Button */}
-        <MicrosoftLoginButton
-          onClick={onMicrosoftSignIn}
-          disabled={isLoading}
-          isLoading={isMsLoading}
-          isEn={isEn}
-        />
 
         {/* Contact System Administrator Section */}
         <div className="mt-3 text-center text-xs sm:text-[13px] text-[#07365A] font-medium relative z-10">
