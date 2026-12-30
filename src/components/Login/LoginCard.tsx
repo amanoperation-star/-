@@ -67,7 +67,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
       aria-label={isEn ? 'Sign in form' : 'نموذج تسجيل الدخول'}
       className="order-1 lg:order-2 lg:col-span-5 flex flex-col items-center lg:items-end tool-fade-up tool-fade-delay-1"
     >
-      <div className="w-full max-w-[448px] bg-white rounded-[30px] shadow-[0_32px_72px_-12px_rgba(0,22,48,0.68),0_0_46px_rgba(0,213,229,0.22)] ring-1 ring-[#69E8F0]/35 px-6 py-6 sm:px-9 sm:py-7 text-[#07365A] relative overflow-hidden">
+      <div className="w-full max-w-[436px] bg-white rounded-[28px] shadow-[0_28px_64px_-12px_rgba(0,22,48,0.68),0_0_42px_rgba(0,213,229,0.22)] ring-1 ring-[#69E8F0]/35 px-6 py-5 sm:px-8 sm:py-5 text-[#07365A] relative overflow-hidden">
         {/* Top-Right Sweeping Turquoise-Cyan Corner Accent matching reference card */}
         <svg
           aria-hidden="true"
@@ -94,18 +94,18 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         </svg>
 
         {/* Corporate AMAN TOOL Logo (Corporate Blue + Orange Accent + Turquoise TOOL Badge) */}
-        <div className="flex items-center justify-center mb-2.5 relative z-10">
-          <AmanToolLogo systemName={systemName} variant="light" size="lg" />
+        <div className="flex items-center justify-center mb-2 relative z-10">
+          <AmanToolLogo systemName={systemName} variant="light" size="md" />
         </div>
 
         {/* Login Title + Thin Cyan Underline */}
-        <div className="text-center mb-4 relative z-10">
-          <h2 className="text-xl sm:text-[23px] font-black text-[#07365A] tracking-tight">
+        <div className="text-center mb-3 relative z-10">
+          <h2 className="text-lg sm:text-[21px] font-black text-[#07365A] tracking-tight">
             {isEn ? 'Sign in to your account' : 'تسجيل الدخول إلى حسابك'}
           </h2>
           <div
             aria-hidden="true"
-            className="mx-auto mt-2.5 h-[2px] w-56 max-w-[82%] rounded-full"
+            className="mx-auto mt-2 h-[2px] w-48 max-w-[82%] rounded-full"
             style={{
               background:
                 'linear-gradient(90deg, transparent 0%, #00D5E5 50%, transparent 100%)',
@@ -141,7 +141,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         )}
 
         {/* Authentication Form */}
-        <form onSubmit={onSubmit} noValidate className="space-y-3.5 relative z-10">
+        <form onSubmit={onSubmit} noValidate className="space-y-2.5 relative z-10">
           {/* Username Field */}
           <div>
             <label htmlFor="tool-login-identifier" className="sr-only">
@@ -149,11 +149,11 @@ export const LoginCard: React.FC<LoginCardProps> = ({
             </label>
             <div className="flex items-center rounded-xl border border-[#D4E1EE] bg-[#F5F8FC] focus-within:bg-white focus-within:border-[#00B5C5] focus-within:ring-4 focus-within:ring-[#00D5E5]/18 transition-all duration-150 overflow-hidden">
               <div
-                className={`px-3.5 py-3 text-[#00518A] border-[#D4E1EE] flex items-center justify-center shrink-0 ${
+                className={`px-3 py-2.5 text-[#00518A] border-[#D4E1EE] flex items-center justify-center shrink-0 ${
                   isEn ? 'border-r' : 'border-l'
                 }`}
               >
-                <User className="w-4.5 h-4.5" />
+                <User className="w-4 h-4" />
               </div>
               <input
                 id="tool-login-identifier"
@@ -163,7 +163,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                 value={identifier}
                 onChange={(e) => onIdentifierChange(e.target.value)}
                 placeholder={isEn ? 'Username or Email Address' : 'اسم المستخدم أو البريد الإلكتروني'}
-                className={`w-full bg-transparent px-3.5 py-3 text-sm text-[#07365A] placeholder:text-[#07365A]/45 placeholder:font-medium focus:outline-none font-semibold ${
+                className={`w-full bg-transparent px-3 py-2.5 text-sm text-[#07365A] placeholder:text-[#07365A]/45 placeholder:font-medium focus:outline-none font-semibold ${
                   isEn ? 'text-left' : 'text-right'
                 }`}
               />
@@ -177,11 +177,11 @@ export const LoginCard: React.FC<LoginCardProps> = ({
             </label>
             <div className="flex items-center rounded-xl border border-[#D4E1EE] bg-[#F5F8FC] focus-within:bg-white focus-within:border-[#00B5C5] focus-within:ring-4 focus-within:ring-[#00D5E5]/18 transition-all duration-150 overflow-hidden">
               <div
-                className={`px-3.5 py-3 text-[#00518A] border-[#D4E1EE] flex items-center justify-center shrink-0 ${
+                className={`px-3 py-2.5 text-[#00518A] border-[#D4E1EE] flex items-center justify-center shrink-0 ${
                   isEn ? 'border-r' : 'border-l'
                 }`}
               >
-                <Lock className="w-4.5 h-4.5" />
+                <Lock className="w-4 h-4" />
               </div>
               <input
                 id="tool-login-password"
@@ -191,7 +191,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                 value={password}
                 onChange={(e) => onPasswordChange(e.target.value)}
                 placeholder={isEn ? 'Password' : 'كلمة المرور'}
-                className={`w-full bg-transparent px-3.5 py-3 text-sm text-[#07365A] placeholder:text-[#07365A]/45 placeholder:font-medium focus:outline-none font-bold ${
+                className={`w-full bg-transparent px-3 py-2.5 text-sm text-[#07365A] placeholder:text-[#07365A]/45 placeholder:font-medium focus:outline-none font-bold ${
                   isEn ? 'text-left' : 'text-right'
                 }`}
               />
@@ -207,12 +207,12 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                     ? 'Show password'
                     : 'إظهار كلمة المرور'
                 }
-                className="px-3.5 py-3 text-[#07365A]/75 hover:text-[#00518A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:text-[#00B5C5] shrink-0"
+                className="px-3 py-2.5 text-[#07365A]/75 hover:text-[#00518A] transition-colors cursor-pointer focus-visible:outline-none focus-visible:text-[#00B5C5] shrink-0"
               >
                 {showPassword ? (
-                  <EyeOff className="w-4.5 h-4.5" />
+                  <EyeOff className="w-4 h-4" />
                 ) : (
-                  <Eye className="w-4.5 h-4.5" />
+                  <Eye className="w-4 h-4" />
                 )}
               </button>
             </div>
@@ -243,7 +243,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
           <button
             type="submit"
             disabled={isLoading || isMsLoading}
-            className="w-full min-h-[48px] py-3.5 px-5 rounded-xl text-white font-bold text-sm sm:text-[15px] shadow-[0_12px_28px_-6px_rgba(0,118,214,0.52)] hover:shadow-[0_16px_34px_-6px_rgba(0,81,138,0.62)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D5E5] mt-1"
+            className="w-full min-h-[44px] py-2.5 px-5 rounded-xl text-white font-bold text-sm sm:text-[15px] shadow-[0_12px_26px_-6px_rgba(0,118,214,0.52)] hover:shadow-[0_16px_34px_-6px_rgba(0,81,138,0.62)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D5E5] mt-0.5"
             style={{
               background:
                 'linear-gradient(90deg, #00D5E5 0%, #00B5C5 28%, #0077C8 72%, #00518A 100%)',
@@ -251,16 +251,16 @@ export const LoginCard: React.FC<LoginCardProps> = ({
           >
             {isLoading ? (
               <>
-                <Loader2 className="w-4.5 h-4.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
                 <span>{isEn ? 'Signing In...' : 'جارٍ تسجيل الدخول...'}</span>
               </>
             ) : (
               <>
                 <span>{isEn ? 'Sign In' : 'تسجيل الدخول'}</span>
                 {isEn ? (
-                  <ArrowRight className="w-4.5 h-4.5 shrink-0" />
+                  <ArrowRight className="w-4 h-4 shrink-0" />
                 ) : (
-                  <ArrowLeft className="w-4.5 h-4.5 shrink-0" />
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
                 )}
               </>
             )}
@@ -268,7 +268,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         </form>
 
         {/* Horizontal Divider with "أو" */}
-        <div className="relative my-4 flex items-center justify-center z-10">
+        <div className="relative my-3 flex items-center justify-center z-10">
           <div className="w-full h-px bg-[#DCE7F2]" />
           <span className="px-3.5 bg-white text-xs font-bold text-[#07365A]/75 shrink-0">
             {isEn ? 'or' : 'أو'}
@@ -285,7 +285,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         />
 
         {/* Contact System Administrator Section */}
-        <div className="mt-5 text-center text-xs sm:text-[13px] text-[#07365A] font-medium relative z-10">
+        <div className="mt-3.5 text-center text-xs sm:text-[13px] text-[#07365A] font-medium relative z-10">
           <span>{isEn ? "Don't have an account?" : 'ليس لديك حساب؟'} </span>
           <button
             type="button"

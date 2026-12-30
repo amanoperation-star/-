@@ -54,14 +54,14 @@ export const FooterFeatures: React.FC<FooterFeaturesProps> = ({
   return (
     <footer
       dir={direction}
-      className="fixed bottom-0 inset-x-0 w-full z-40 select-none"
+      className="relative shrink-0 w-full z-30 select-none"
     >
       {/* Flowing Curved Upper Edge blending seamlessly from the blue backdrop into the dark navy bar */}
       <svg
         aria-hidden="true"
-        viewBox="0 0 1440 28"
+        viewBox="0 0 1440 24"
         preserveAspectRatio="none"
-        className="block w-full h-4 sm:h-5 -mb-px pointer-events-none"
+        className="block w-full h-3.5 sm:h-4 -mb-px pointer-events-none"
       >
         <defs>
           <linearGradient id="amanFooterEdgeGlow" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -72,12 +72,12 @@ export const FooterFeatures: React.FC<FooterFeaturesProps> = ({
           </linearGradient>
         </defs>
         <path
-          d="M0,28 L0,16 C240,2 560,0 920,13 C1160,21 1320,20 1440,10 L1440,28 Z"
+          d="M0,24 L0,14 C240,2 560,0 920,11 C1160,18 1320,17 1440,9 L1440,24 Z"
           fill="#002544"
           fillOpacity="0.96"
         />
         <path
-          d="M0,16 C240,2 560,0 920,13 C1160,21 1320,20 1440,10"
+          d="M0,14 C240,2 560,0 920,11 C1160,18 1320,17 1440,9"
           fill="none"
           stroke="url(#amanFooterEdgeGlow)"
           strokeWidth="1.4"
@@ -85,7 +85,7 @@ export const FooterFeatures: React.FC<FooterFeaturesProps> = ({
       </svg>
 
       {/* Main Dark Navy Features Band */}
-      <div className="w-full bg-[#002544]/98 backdrop-blur-md border-t border-white/10 px-3 sm:px-8 lg:px-14 py-2 sm:py-2.5 shadow-[0_-10px_30px_rgba(0,18,36,0.55)]">
+      <div className="w-full bg-[#002544]/98 backdrop-blur-md border-t border-white/10 px-3 sm:px-8 lg:px-14 py-1.5 sm:py-2 shadow-[0_-10px_28px_rgba(0,18,36,0.5)]">
         <div
           className={`w-full max-w-[1280px] mx-auto grid grid-cols-2 sm:grid-cols-4 gap-y-1.5 gap-x-2 sm:gap-0 sm:divide-x ${
             isEn ? '' : 'sm:divide-x-reverse'
@@ -100,7 +100,7 @@ export const FooterFeatures: React.FC<FooterFeaturesProps> = ({
                 onClick={feat.onClick}
                 className="group flex items-center justify-center gap-2 sm:gap-2.5 px-2 sm:px-3 py-1 text-white hover:text-[#69E8F0] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D5E5]/50 rounded-lg"
               >
-                <Icon className="w-4 h-4 sm:w-5 sm:h-5 text-[#00D5E5] group-hover:text-[#69E8F0] shrink-0 stroke-[2] transition-colors" />
+                <Icon className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-[#00D5E5] group-hover:text-[#69E8F0] shrink-0 stroke-[2] transition-colors" />
                 <span className="text-[11px] sm:text-sm font-bold whitespace-nowrap tracking-wide">
                   {isEn ? feat.en : feat.ar}
                 </span>

@@ -11,7 +11,7 @@ export const BrandHeader: React.FC<BrandHeaderProps> = ({ systemName }) => {
       <AmanToolLogo
         systemName={systemName}
         variant="dark"
-        size="xl"
+        size="lg"
         className="drop-shadow-[0_10px_28px_rgba(0,18,38,0.42)]"
       />
     </div>

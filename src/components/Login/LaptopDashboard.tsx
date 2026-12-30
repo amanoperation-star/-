@@ -48,7 +48,7 @@ export const LaptopDashboard: React.FC<LaptopDashboardProps> = ({ systemName }) 
   return (
     <div
       dir="ltr"
-      className="relative z-10 w-[90%] sm:w-[86%] max-w-[540px] mx-auto select-none"
+      className="relative z-10 w-[90%] sm:w-[84%] max-w-[490px] xl:max-w-[515px] mx-auto select-none"
       style={{
         transform: 'perspective(1400px) rotateX(1.2deg) rotateY(7.5deg)',
         transformStyle: 'preserve-3d',
@@ -74,7 +74,7 @@ export const LaptopDashboard: React.FC<LaptopDashboardProps> = ({ systemName }) 
           <div className="absolute top-[3px] left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#38BDF8]/60 ring-1 ring-white/10" />
 
           {/* Screen Display */}
-          <div className="relative rounded-[8px] sm:rounded-[10px] overflow-hidden bg-[#F5F8FC] flex min-h-[205px] sm:min-h-[252px] shadow-inner">
+          <div className="relative rounded-[8px] sm:rounded-[10px] overflow-hidden bg-[#F5F8FC] flex min-h-[190px] sm:min-h-[214px] xl:min-h-[228px] shadow-inner">
             {/* Subtle anti-glare diagonal glass reflection */}
             <div
               aria-hidden="true"
@@ -170,7 +170,7 @@ export const LaptopDashboard: React.FC<LaptopDashboardProps> = ({ systemName }) 
               </div>
 
               {/* Bottom Row: Line Chart + Donut Chart */}
-              <div className="grid grid-cols-12 gap-1.5 sm:gap-2.5 flex-1 min-h-[105px] sm:min-h-[126px]">
+              <div className="grid grid-cols-12 gap-1.5 sm:gap-2 flex-1 min-h-[92px] sm:min-h-[108px]">
                 {/* Line Chart Card */}
                 <div className="col-span-7 bg-[#EDF6FC] rounded-xl border border-[#D7E8F5] shadow-[0_3px_10px_rgba(0,59,100,0.05)] p-2 flex flex-col">
                   <svg viewBox="0 0 212 94" className="w-full h-full flex-1">
@@ -340,7 +340,7 @@ export const LaptopDashboard: React.FC<LaptopDashboardProps> = ({ systemName }) 
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none mx-auto w-[92%] h-9 -mt-2 rounded-b-3xl opacity-38"
+        className="pointer-events-none mx-auto w-[92%] h-5 -mt-1 rounded-b-3xl opacity-38"
         style={{
           background:
             'linear-gradient(180deg, rgba(105,232,240,0.48) 0%, rgba(0,181,197,0.16) 52%, transparent 100%)',

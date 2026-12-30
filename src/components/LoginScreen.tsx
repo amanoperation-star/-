@@ -460,7 +460,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   return (
     <div
       dir="rtl"
-      className={`min-h-[100dvh] w-full relative overflow-x-clip bg-[#002B4D] text-white flex flex-col justify-center selection:bg-[#00D5E5] selection:text-[#003B64] ${
+      className={`min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden w-full relative overflow-x-clip bg-[#002B4D] text-white flex flex-col justify-between selection:bg-[#00D5E5] selection:text-[#003B64] ${
         isEn ? "font-['Plus_Jakarta_Sans',sans-serif]" : "font-['Cairo',sans-serif]"
       }`}
     >
@@ -646,7 +646,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </div>
 
       {/* Discreet Top-Left Language Switcher */}
-      <div className="absolute top-3.5 left-4 sm:left-6 z-40" ref={langMenuRef} dir="ltr">
+      <div className="absolute top-3 left-4 sm:left-6 z-40" ref={langMenuRef} dir="ltr">
         <button
           type="button"
           onClick={() => setShowLangDropdown((prev) => !prev)}
@@ -720,7 +720,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Main Split-Screen 16:9 Composition: Left 60% Branding & Laptop | Right 40% White Login Card */}
       <main
         dir="ltr"
-        className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-12 lg:pt-4 pb-28 sm:pb-[84px] flex-1 flex items-center relative z-10"
+        className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-12 lg:pt-3 pb-4 lg:pb-2 flex-1 min-h-0 flex items-center relative z-10"
       >
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-center">
           <MainHeroSection
