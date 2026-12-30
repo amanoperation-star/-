@@ -79,6 +79,7 @@ import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
 import { CloudSyncImportModal } from './CloudSyncImportModal';
 import { TableEditorTab } from './TableEditorTab';
 import { PasswordResetRequestsPanel } from './PasswordResetRequestsPanel';
+import { ServerSecretsStatusCard } from './ServerSecretsStatusCard';
 import { UserLoginHistoryModal } from './UserLoginHistoryModal';
 import { EmployeeLoginHistoryTab } from './EmployeeLoginHistoryTab';
 import { getDefaultPasswordForRole, hashPassword, maskPasswordDisplay, verifyPassword } from '../utils/password';
@@ -2650,6 +2651,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <span>استيراد واسترجاع الكل من السحابة ⬇</span>
                 </button>
               </div>
+
+              {/* Non-Telegram Server Secrets Readiness Panel */}
+              <ServerSecretsStatusCard />
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-2.5 pt-2">

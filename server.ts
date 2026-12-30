@@ -3718,7 +3718,7 @@ const getSafeJiraBaseUrl = (): string => {
 
 const getJiraServerConfig = () => {
   const baseUrl = getSafeJiraBaseUrl();
-  const email = (process.env.JIRA_EMAIL || 'mohamed.abbas@aman.eg').trim();
+  const email = (process.env.JIRA_EMAIL || '').trim();
   const apiToken = (process.env.JIRA_API_TOKEN || '').trim();
   const defaultJql = (process.env.JIRA_DEFAULT_JQL || 'textfields ~ "b*"').trim();
   return {
@@ -6479,6 +6479,165 @@ app.get('/api/auth/microsoft/status', (req, res) => {
     tenantId: cfg.tenantId,
     redirectUri: cfg.redirectUri,
     missingVars: cfg.missingVars,
+  });
+});
+
+// Admin API: Non-Telegram Server Secrets & Integrations Readiness (booleans & names only — never returns secret values)
+app.get('/api/system/integrations-status', requireAdmin, (req, res) => {
+  const envSet = (name: string) => Boolean((process.env[name] || '').trim());
+  const ms = getMicrosoftEntraConfig(req);
+  const jira = getJiraServerConfig();
+  const smtp = getEffectiveSmtp();
+  const ntfy = getEffectiveNtfy();
+  const waRecipients = getEffectiveWhatsAppRecipients();
+  const hasDiskSessionSecret = fs.existsSync(path.join(process.cwd(), 'data', '.session_secret'));
+
+  const jiraMissing: string[] = [];
+  if (!envSet('JIRA_BASE_URL')) jiraMissing.push('JIRA_BASE_URL');
+  if (!jira.email) jiraMissing.push('JIRA_EMAIL');
+  if (!jira.apiToken) jiraMissing.push('JIRA_API_TOKEN');
+  if (!envSet('JIRA_DEFAULT_JQL')) jiraMissing.push('JIRA_DEFAULT_JQL');
+
+  const smtpMissing: string[] = [];
+  if (!smtp.host) smtpMissing.push('SMTP_HOST');
+  if (!envSet('SMTP_PORT') && !state?.reportDeliveryConfig?.smtpPort) smtpMissing.push('SMTP_PORT');
+  if (!smtp.user) smtpMissing.push('SMTP_USER');
+  if (!smtp.pass) smtpMissing.push('SMTP_PASS');
+  if (!envSet('SMTP_FROM') && !state?.reportDeliveryConfig?.smtpFrom) smtpMissing.push('SMTP_FROM');
+
+  const supabaseMissing: string[] = [];
+  const supabaseEnvReady = envSet('VITE_SUPABASE_URL') && envSet('VITE_SUPABASE_ANON_KEY');
+  const supabaseSavedReady = Boolean(state?.supabaseConfig?.url && state?.supabaseConfig?.key);
+  if (!envSet('VITE_SUPABASE_URL')) supabaseMissing.push('VITE_SUPABASE_URL');
+  if (!envSet('VITE_SUPABASE_ANON_KEY')) supabaseMissing.push('VITE_SUPABASE_ANON_KEY');
+
+  const whatsappMissing: string[] = [];
+  if (!envSet('WHATSAPP_PHONE') && !state?.reportDeliveryConfig?.whatsappPhone) {
+    whatsappMissing.push('WHATSAPP_PHONE');
+  }
+  if (!envSet('WHATSAPP_API_KEY') && !state?.reportDeliveryConfig?.whatsappApiKey) {
+    whatsappMissing.push('WHATSAPP_API_KEY');
+  }
+
+  const ntfyMissing: string[] = [];
+  if (!envSet('NTFY_SERVER_URL') && !state?.reportDeliveryConfig?.ntfyServerUrl) {
+    ntfyMissing.push('NTFY_SERVER_URL');
+  }
+  if (!ntfy.topic) ntfyMissing.push('NTFY_TOPIC');
+
+  res.json({
+    status: 'ok',
+    checkedAt: new Date().toISOString(),
+    items: [
+      {
+        key: 'session_secret',
+        label: 'ثبات الجلسات (Session Security)',
+        configured: envSet('SESSION_SECRET'),
+        status: envSet('SESSION_SECRET') ? 'ready' : hasDiskSessionSecret ? 'partial' : 'missing',
+        note: envSet('SESSION_SECRET')
+          ? 'مضبوط من خلال إعدادات الأسرار على الخادم.'
+          : hasDiskSessionSecret
+          ? 'يعمل حالياً بمفتاح محلي مولّد تلقائياً — يُفضّل إضافة SESSION_SECRET ثابت قبل النشر.'
+          : 'يُفضّل إضافة SESSION_SECRET لضمان بقاء جلسات الموظفين بعد إعادة التشغيل.',
+        requiredVars: ['SESSION_SECRET'],
+        missingVars: envSet('SESSION_SECRET') ? [] : ['SESSION_SECRET'],
+      },
+      {
+        key: 'app_url',
+        label: 'رابط المنظومة (APP_URL)',
+        configured: envSet('APP_URL'),
+        status: envSet('APP_URL') ? 'ready' : 'missing',
+        note: envSet('APP_URL')
+          ? 'مضبوط لاستخدامه في روابط المصادقة والنظام.'
+          : 'أضف رابط النشر النهائي للتطبيق في APP_URL.',
+        requiredVars: ['APP_URL'],
+        missingVars: envSet('APP_URL') ? [] : ['APP_URL'],
+      },
+      {
+        key: 'gemini',
+        label: 'الذكاء الاصطناعي (Gemini AI)',
+        configured: envSet('GEMINI_API_KEY'),
+        status: envSet('GEMINI_API_KEY') ? 'ready' : 'missing',
+        note: envSet('GEMINI_API_KEY')
+          ? 'مفتاح Gemini AI مفعّل على الخادم.'
+          : 'أضف GEMINI_API_KEY لتشغيل ميزات التحليل والتقارير الذكية.',
+        requiredVars: ['GEMINI_API_KEY'],
+        missingVars: envSet('GEMINI_API_KEY') ? [] : ['GEMINI_API_KEY'],
+      },
+      {
+        key: 'microsoft',
+        label: 'تسجيل الدخول الموحد (Microsoft Entra ID)',
+        configured: ms.configured,
+        status: ms.configured ? 'ready' : ms.clientId || ms.clientSecret ? 'partial' : 'missing',
+        note: ms.configured
+          ? 'مصادقة Microsoft مفعّلة وجاهزة.'
+          : 'أضف بيانات تطبيق Azure Entra ID ثم سجّل رابط التحويل التالي.',
+        redirectUri: ms.redirectUri,
+        requiredVars: ['MICROSOFT_CLIENT_ID', 'MICROSOFT_CLIENT_SECRET', 'MICROSOFT_TENANT_ID'],
+        missingVars: ms.missingVars,
+      },
+      {
+        key: 'smtp',
+        label: 'إرسال البريد الإلكتروني (SMTP)',
+        configured: isSmtpConfigured(),
+        status: isSmtpConfigured() ? 'ready' : smtp.host || smtp.user ? 'partial' : 'missing',
+        note: isSmtpConfigured()
+          ? 'خادم البريد جاهز لإرسال التقارير والتنبيهات.'
+          : 'أضف بيانات خادم البريد لإرسال التقارير عبر الإيميل.',
+        requiredVars: ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM'],
+        missingVars: smtpMissing,
+      },
+      {
+        key: 'jira',
+        label: 'تكامل Jira (سحب التذاكر)',
+        configured: jira.configured,
+        status: jira.configured ? 'ready' : jira.email || jira.apiToken ? 'partial' : 'missing',
+        note: jira.configured
+          ? 'الاتصال بـ Jira مضبوط وجاهز.'
+          : 'أضف بريد Jira ومفتاح الـ API Token (مع Base URL وJQL اختيارياً).',
+        requiredVars: ['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN', 'JIRA_DEFAULT_JQL'],
+        missingVars: jiraMissing,
+      },
+      {
+        key: 'whatsapp',
+        label: 'واتساب (QR Bridge / API)',
+        configured: isWhatsAppConfigured(),
+        status: whatsappBridge.isConnected()
+          ? 'ready'
+          : isWhatsAppConfigured() || waRecipients.length > 0
+          ? 'partial'
+          : 'missing',
+        note: whatsappBridge.isConnected()
+          ? 'جسر واتساب متصل الآن عبر QR.'
+          : 'اربط واتساب عبر QR من إعدادات التسليم، أو أضف WHATSAPP_PHONE وWHATSAPP_API_KEY كخيار إضافي.',
+        requiredVars: ['WHATSAPP_PHONE', 'WHATSAPP_API_KEY'],
+        missingVars: whatsappMissing,
+      },
+      {
+        key: 'supabase',
+        label: 'قاعدة البيانات السحابية (Supabase)',
+        configured: supabaseEnvReady || supabaseSavedReady,
+        status: supabaseEnvReady ? 'ready' : supabaseSavedReady ? 'partial' : 'missing',
+        note: supabaseEnvReady
+          ? 'مضبوط من خلال أسرار الخادم.'
+          : supabaseSavedReady
+          ? 'مرتبط حالياً من إعدادات لوحة الإدارة (يمكن تثبيته أيضاً كـ Secrets).'
+          : 'أضف VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY للربط السحابي.',
+        requiredVars: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'],
+        missingVars: supabaseMissing,
+      },
+      {
+        key: 'ntfy',
+        label: 'إشعارات الدفع الفورية (Ntfy)',
+        configured: isNtfyConfigured(),
+        status: isNtfyConfigured() ? 'ready' : 'missing',
+        note: isNtfyConfigured()
+          ? 'قناة Ntfy مفعّلة.'
+          : 'اختياري: أضف NTFY_TOPIC لاستقبال إشعارات فورية على الهاتف.',
+        requiredVars: ['NTFY_SERVER_URL', 'NTFY_TOPIC'],
+        missingVars: ntfyMissing,
+      },
+    ],
   });
 });
 
