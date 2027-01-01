@@ -26,6 +26,10 @@ import {
   BarChart3,
   ChevronUp,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+  ArrowUpDown,
   Layers
 } from 'lucide-react';
 import { Issue, AppUser, Priority, IssueStatus, CategoryRule } from '../types';
@@ -159,6 +163,10 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
   const [filterCategory, setFilterCategory] = useState('ALL');
   const [ticketSourceFilter, setTicketSourceFilter] = useState<'ALL' | 'CLIENT' | 'INTERNAL'>('ALL');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [tableDateFilter, setTableDateFilter] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const PAGE_SIZE = 10;
 
   // Status Counts for fast status switching
   const openCount = issues.filter((i) => i.status === 'Open').length;
@@ -240,14 +248,68 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
       if (!match) return false;
  }
 
+    // Table Date Filter (YYYY-MM-DD local match)
+    if (tableDateFilter) {
+      if (!item.createdAt) return false;
+      const dt = new Date(item.createdAt);
+      if (isNaN(dt.getTime())) return false;
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      if (`${y}-${m}-${d}` !== tableDateFilter) return false;
+    }
+
     return true;
  });
 
+  // Sort tickets by createdAt (newest first by default)
+  const sortedIssues = React.useMemo(() => {
+    const arr = [...filteredIssues];
+    arr.sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      const va = isNaN(ta) ? 0 : ta;
+      const vb = isNaN(tb) ? 0 : tb;
+      return sortOrder === 'newest' ? vb - va : va - vb;
+    });
+    return arr;
+  }, [filteredIssues, sortOrder]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedIssues.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedIssues = React.useMemo(
+    () => sortedIssues.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [sortedIssues, safePage]
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    search,
+    filterTag,
+    filterStatus,
+    filterPriority,
+    filterOwner,
+    filterService,
+    filterCategory,
+    ticketSourceFilter,
+    tableDateFilter,
+    sortOrder,
+  ]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
   const handleSelectAll = (checked: boolean) => {
+    const pageIds = paginatedIssues.map((i) => i.id);
     if (checked) {
-      setSelectedIds(filteredIssues.map((i) => i.id));
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
  } else {
-      setSelectedIds([]);
+      const pageSet = new Set(pageIds);
+      setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
  }
  };
 
@@ -934,7 +996,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
             {viewMode === 'table' ? (
               <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden animate-fadeIn">
                 {/* Table Section Title Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60">
                   <div className="flex items-center gap-2 min-w-0">
                     <Server className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                     <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
@@ -942,23 +1004,63 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     </h3>
                     <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
                     <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                      {isEn ? `${filteredIssues.length} records` : `${filteredIssues.length} سجل`}
+                      {isEn ? `${sortedIssues.length} records` : `${sortedIssues.length} سجل`}
                     </span>
                   </div>
-                  {(filterService !== 'ALL' || filterCategory !== 'ALL') && (
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(filterService !== 'ALL' || filterCategory !== 'ALL') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilterService('ALL');
+                          setFilterCategory('ALL');
+                        }}
+                        className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        {filterService !== 'ALL'
+                          ? (isEn ? `System: ${filterService} (Clear)` : `النظام: ${filterService} (إلغاء)`)
+                          : (isEn ? `Category: ${filterCategory} (Clear)` : `التصنيف: ${filterCategory} (إلغاء)`)}
+                      </button>
+                    )}
+
+                    {/* Quick Date Filter */}
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px]">
+                      <Calendar className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <input
+                        type="date"
+                        value={tableDateFilter}
+                        onChange={(e) => setTableDateFilter(e.target.value)}
+                        title={isEn ? 'Filter by date' : 'تصفية بتاريخ محدد'}
+                        className="bg-transparent text-slate-700 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer"
+                      />
+                      {tableDateFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setTableDateFilter('')}
+                          className="text-rose-500 hover:text-rose-400 font-bold px-1 cursor-pointer"
+                          title={isEn ? 'Clear date' : 'مسح التاريخ'}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Newest / Oldest Sort Button */}
                     <button
                       type="button"
-                      onClick={() => {
-                        setFilterService('ALL');
-                        setFilterCategory('ALL');
-                      }}
-                      className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer whitespace-nowrap"
+                      onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-sky-500/50 text-[11px] font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                      title={isEn ? 'Toggle sort by creation date' : 'تبديل الترتيب حسب تاريخ الفتح'}
                     >
-                      {filterService !== 'ALL'
-                        ? (isEn ? `System: ${filterService} (Clear)` : `النظام: ${filterService} (إلغاء)`)
-                        : (isEn ? `Category: ${filterCategory} (Clear)` : `التصنيف: ${filterCategory} (إلغاء)`)}
+                      <ArrowUpDown className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span>
+                        {sortOrder === 'newest'
+                          ? (isEn ? 'Newest First' : 'الأحدث أولاً')
+                          : (isEn ? 'Oldest First' : 'الأقدم أولاً')}
+                      </span>
                     </button>
-                  )}
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto custom-scrollbar">
@@ -969,13 +1071,27 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                           <input
                             type="checkbox"
                             checked={
-                              filteredIssues.length > 0 && selectedIds.length === filteredIssues.length
+                              paginatedIssues.length > 0 && paginatedIssues.every((i) => selectedIds.includes(i.id))
  }
                             onChange={(e) => handleSelectAll(e.target.checked)}
                             className="rounded bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5 cursor-pointer"
                           />
                         </th>
-                        <th className="py-2.5 px-2.5 w-24 font-mono">{isEn ? 'Code' : 'الكود'}</th>
+                        <th className="py-2.5 px-2.5 w-24 font-mono whitespace-nowrap">{isEn ? 'Code' : 'الكود'}</th>
+                        <th
+                          onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
+                          className="py-2.5 px-2.5 min-w-[118px] whitespace-nowrap cursor-pointer hover:text-sky-600 dark:hover:text-sky-300 transition-colors"
+                          title={isEn ? 'Click to sort by date' : 'اضغط للترتيب حسب التاريخ'}
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <span>{isEn ? 'Created Date' : 'تاريخ الفتح'}</span>
+                            {sortOrder === 'newest' ? (
+                              <ChevronDown className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                            ) : (
+                              <ChevronUp className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                            )}
+                          </span>
+                        </th>
                         <th className="py-2.5 px-2.5 min-w-[160px]">{isEn ? 'Client & Tag' : 'العميل والوسم'}</th>
                         <th className="py-2.5 px-2.5 min-w-[190px]">{isEn ? 'Category & Title' : 'التصنيف والوصف'}</th>
                         <th
@@ -1017,9 +1133,9 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-150 dark:divide-slate-800/70 text-xs">
-                      {filteredIssues.length === 0 ? (
+                      {paginatedIssues.length === 0 ? (
                         <tr>
-                          <td colSpan={15} className="text-center py-10 text-slate-500 dark:text-slate-400">
+                          <td colSpan={16} className="text-center py-10 text-slate-500 dark:text-slate-400">
                             <div className="max-w-md mx-auto space-y-2.5">
                               <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
                                 {filterStatus === 'Open'
@@ -1032,6 +1148,15 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                   : 'جرب تغيير معايير الفلترة أو مسح حقول البحث'}
                               </p>
                               <div className="flex flex-wrap justify-center gap-2 pt-1.5">
+                                {tableDateFilter && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setTableDateFilter('')}
+                                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+                                  >
+                                    {isEn ? 'Clear Date Filter' : 'إلغاء فلتر التاريخ'}
+                                  </button>
+                                )}
                                 {filterStatus !== 'ALL' && (
                                   <button
                                     type="button"
@@ -1064,7 +1189,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        filteredIssues.map((item) => {
+                        paginatedIssues.map((item) => {
                           const isBreached = isTicketSlaBreached(item.createdAt, item.dueDate, item.status);
                           const remaining = getRemainingTimeFormatted(item.dueDate, item.status);
                           const isSelected = selectedIds.includes(item.id);
@@ -1136,6 +1261,34 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     );
                                   })()}
                                 </div>
+                              </td>
+
+                              {/* Created Date & Time */}
+                              <td className="py-2 px-2.5 whitespace-nowrap">
+                                {(() => {
+                                  if (!item.createdAt) return <span className="text-[11px] text-slate-400">—</span>;
+                                  const dt = new Date(item.createdAt);
+                                  if (isNaN(dt.getTime())) return <span className="text-[11px] text-slate-400">—</span>;
+                                  const dateStr = dt.toLocaleDateString(isEn ? 'en-GB' : 'ar-EG', {
+                                    year: 'numeric',
+                                    month: '2-digit',
+                                    day: '2-digit',
+                                  });
+                                  const timeStr = dt.toLocaleTimeString(isEn ? 'en-US' : 'ar-EG', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  });
+                                  return (
+                                    <div className="leading-tight tabular-nums">
+                                      <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                        {dateStr}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                                        {timeStr}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
                               </td>
 
                               {/* Client & Tag */}
@@ -1514,6 +1667,70 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     </tbody>
                   </table>
                 </div>
+
+                {/* Pagination Bar (10 tickets per page) */}
+                {sortedIssues.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 text-xs">
+                    <div className="text-slate-600 dark:text-slate-400 font-semibold tabular-nums">
+                      {isEn
+                        ? `Showing ${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, sortedIssues.length)} of ${sortedIssues.length} tickets`
+                        : `عرض ${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, sortedIssues.length)} من أصل ${sortedIssues.length} تذكرة`}
+                    </div>
+
+                    {totalPages > 1 && (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          disabled={safePage <= 1}
+                          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold disabled:opacity-40 hover:border-sky-500/50 cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5 rtl:rotate-0 ltr:rotate-180" />
+                          <span>{isEn ? 'Prev' : 'السابق'}</span>
+                        </button>
+
+                        {Array.from({ length: totalPages }, (_, i) => i + 1)
+                          .filter((pageNum) => {
+                            if (totalPages <= 7) return true;
+                            if (pageNum === 1 || pageNum === totalPages) return true;
+                            return Math.abs(pageNum - safePage) <= 1;
+                          })
+                          .map((pageNum, idx, arr) => {
+                            const prev = arr[idx - 1];
+                            const showEllipsis = prev !== undefined && pageNum - prev > 1;
+                            return (
+                              <React.Fragment key={pageNum}>
+                                {showEllipsis && (
+                                  <span className="px-1.5 text-slate-400 font-bold select-none">…</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setCurrentPage(pageNum)}
+                                  className={`min-w-[30px] h-7 px-2 rounded-lg font-bold tabular-nums transition-colors cursor-pointer ${
+                                    pageNum === safePage
+                                      ? 'bg-[#00518A] dark:bg-[#0082B8] text-white shadow-xs'
+                                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-sky-500/50'
+                                  }`}
+                                >
+                                  {pageNum}
+                                </button>
+                              </React.Fragment>
+                            );
+                          })}
+
+                        <button
+                          type="button"
+                          disabled={safePage >= totalPages}
+                          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold disabled:opacity-40 hover:border-sky-500/50 cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                        >
+                          <span>{isEn ? 'Next' : 'التالي'}</span>
+                          <ChevronLeft className="w-3.5 h-3.5 rtl:rotate-0 ltr:rotate-180" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : viewMode === 'kanban' ? (
               /* KANBAN BOARD VIEW WITH PREMIUM 3D GLASSMORPHIC CARDS */

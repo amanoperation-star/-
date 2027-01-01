@@ -75,6 +75,7 @@ interface ColumnOverrides {
   priority: string;
   status: string;
   closedBy: string;
+  createdAt: string;
   nextStep: string;
   lastAction: string;
   notes: string;
@@ -98,6 +99,7 @@ const EMPTY_OVERRIDES: ColumnOverrides = {
   priority: '',
   status: '',
   closedBy: '',
+  createdAt: '',
   nextStep: '',
   lastAction: '',
   notes: '',
@@ -460,10 +462,10 @@ function autoDetectColumnMap(headers: string[]): Record<MappableFieldKey | 'crea
     priority: '',
     status: '',
     closedBy: '',
+    createdAt: '',
     nextStep: '',
     lastAction: '',
     notes: '',
-    createdAt: '',
   } as Record<MappableFieldKey | 'createdAt', string>;
 
   const normalizedHeaders = headers.map((h) => ({
@@ -747,12 +749,27 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
           columnOverrides.notes,
           sheetAutoMap.notes
         );
-        const createdAt = pickColSmart(
+        const rawCreatedAt = pickColSmart(
           row,
           synMap.get('createdAt') || [],
-          undefined,
+          columnOverrides.createdAt,
           sheetAutoMap.createdAt
         );
+        let parsedCreatedAt: string | undefined = undefined;
+        if (rawCreatedAt) {
+          if (typeof rawCreatedAt === 'number' || !isNaN(Number(rawCreatedAt))) {
+            // Excel serial date number conversion
+            const excelDate = XLSX.SSF.parse_date_code(Number(rawCreatedAt));
+            if (excelDate && excelDate.y) {
+              const dt = new Date(Date.UTC(excelDate.y, excelDate.m - 1, excelDate.d, excelDate.H || 0, excelDate.M || 0, excelDate.S || 0));
+              if (!isNaN(dt.getTime())) parsedCreatedAt = dt.toISOString();
+            }
+          }
+          if (!parsedCreatedAt) {
+            const dt = new Date(rawCreatedAt);
+            if (!isNaN(dt.getTime())) parsedCreatedAt = dt.toISOString();
+          }
+        }
 
         const isExternalOwner = normalizeBoolean(
           pickColSmart(row, ['جهة خارجية؟ (نعم/لا)', 'جهة خارجية', 'external owner', 'is external'])
@@ -798,7 +815,7 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
           closedBy: closedBy || undefined,
           nextStep: nextStep || undefined,
           lastAction: lastAction || undefined,
-          createdAt: createdAt || undefined,
+          createdAt: parsedCreatedAt || undefined,
           notes: notes || undefined,
           isExternalOwner: isExternalOwner || undefined,
           externalCompany: externalCompany || undefined,
@@ -875,6 +892,7 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
         'الأولوية': 'High',
         'الحالة': 'Open',
         'أُغلقت بواسطة (Closed By)': '',
+        'تاريخ الفتح': new Date().toISOString().replace('T', ' ').slice(0, 19),
         'الخطوة القادمة': 'مراجعة السجلات مع فريق التكامل وإفادة العميل',
         'آخر إجراء': 'تم فتح التذكرة ومراجعة الطلب المبدئي',
         'ملاحظات المتابعة': 'متابعة دورية كل ساعة مع العميل',
@@ -1044,8 +1062,8 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
   const nonEmptySheetsCount = parsedSheets.filter((s) => s.rows.length > 0).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-[#02192D] border border-slate-200 dark:border-[#00B5C5]/25 rounded-3xl w-full max-w-6xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white dark:bg-[#02192D] border border-slate-200 dark:border-[#00B5C5]/25 rounded-3xl w-full max-w-[96vw] 2xl:max-w-[1440px] shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-[#00B5C5]/20 flex items-center justify-between bg-slate-50 dark:bg-[#011322]/90">
           <div className="flex items-center gap-3">
@@ -1307,6 +1325,7 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                       { key: 'priority', label: isEn ? 'Priority' : 'الأولوية' },
                       { key: 'status', label: isEn ? 'Status' : 'الحالة' },
                       { key: 'closedBy', label: isEn ? 'Closed By' : 'أُغلقت بواسطة' },
+                      { key: 'createdAt', label: isEn ? 'Created Date' : 'تاريخ الفتح' },
                       { key: 'nextStep', label: isEn ? 'Next Step' : 'الخطوة القادمة' },
                       { key: 'lastAction', label: isEn ? 'Last Action' : 'آخر إجراء' },
                       { key: 'notes', label: isEn ? 'Notes' : 'ملاحظات المتابعة' },
@@ -1388,10 +1407,10 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
 
               <div className="border border-slate-200 dark:border-[#00B5C5]/25 rounded-2xl overflow-hidden bg-white dark:bg-[#02192D]">
                 <div className="max-h-80 overflow-auto">
-                  <table className="w-full min-w-full text-xs text-start border-collapse">
-                    <thead className="bg-slate-100/95 dark:bg-[#011322] text-slate-600 dark:text-sky-100/80 font-bold sticky top-0 z-10 border-b border-slate-200 dark:border-[#00B5C5]/25">
+                  <table className="w-full min-w-[1040px] table-fixed text-xs text-start border-collapse">
+                    <thead className="bg-slate-100/95 dark:bg-[#011322] text-slate-600 dark:text-sky-100/85 font-bold sticky top-0 z-10 border-b border-slate-200 dark:border-[#00B5C5]/25">
                       <tr className="divide-x rtl:divide-x-reverse divide-slate-200/80 dark:divide-[#00B5C5]/15">
-                        <th className="px-3 py-2.5 text-center w-10 whitespace-nowrap">
+                        <th className="px-2 py-2.5 text-center w-9 whitespace-nowrap">
                           <input
                             type="checkbox"
                             checked={allFilteredSelected}
@@ -1400,35 +1419,44 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                             title={isEn ? 'Select / Deselect All Shown' : 'تحديد / إلغاء تحديد الكل'}
                           />
                         </th>
-                        <th className="px-3 py-2.5 text-start whitespace-nowrap"># / الكود</th>
+                        <th className="px-2.5 py-2.5 text-start w-[78px] whitespace-nowrap"># / الكود</th>
                         {activeSheets.length > 1 && (
-                          <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                          <th className="px-2.5 py-2.5 text-start w-[88px] whitespace-nowrap">
                             {isEn ? 'Tab' : 'التاب'}
                           </th>
                         )}
-                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                        <th className="px-2.5 py-2.5 text-start w-[150px] whitespace-nowrap">
                           {isEn ? 'Client & Service' : 'العميل والخدمة'}
                         </th>
-                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                        <th className="px-2.5 py-2.5 text-start w-auto whitespace-nowrap">
                           {isEn ? 'Description & Next Step' : 'الوصف والخطوة القادمة'}
                         </th>
-                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                        <th className="px-2.5 py-2.5 text-start w-[125px] whitespace-nowrap">
                           {isEn ? 'Type & Team' : 'التصنيف والفريق'}
                         </th>
-                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
-                          {isEn ? 'Opened By / Owner' : 'فاتح التذكرة / المسؤول'}
+                        <th
+                          className="px-2.5 py-2.5 text-start w-[112px] whitespace-nowrap"
+                          title={isEn ? 'Opened By / Current Owner' : 'فاتح التذكرة / المسؤول الحالي'}
+                        >
+                          {isEn ? 'Opened By' : 'فاتح التذكرة'}
                         </th>
-                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                        <th
+                          className="px-2.5 py-2.5 text-start w-[112px] whitespace-nowrap"
+                          title={isEn ? 'Closed By' : 'أُغلقت بواسطة (Closed By)'}
+                        >
                           {isEn ? 'Closed By' : 'أُغلقت بواسطة'}
                         </th>
-                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
-                          {isEn ? 'Resp. Dept & Department' : 'الإدارة المسؤولة / Department'}
+                        <th
+                          className="px-2.5 py-2.5 text-start w-[135px] whitespace-nowrap"
+                          title={isEn ? 'Responsible Dept (RC Owner) / Department' : 'الإدارة المسؤولة (RC Owner) / القسم'}
+                        >
+                          {isEn ? 'Dept & RC Owner' : 'الإدارة / القسم'}
                         </th>
-                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
-                          {isEn ? 'Priority & Status' : 'الأولوية والحالة'}
+                        <th className="px-2.5 py-2.5 text-start w-[92px] whitespace-nowrap">
+                          {isEn ? 'Priority / Status' : 'الأولوية / الحالة'}
                         </th>
-                        <th className="px-3 py-2.5 text-center w-14 whitespace-nowrap">
-                          {isEn ? 'Remove' : 'إزالة'}
+                        <th className="px-2 py-2.5 text-center w-11 whitespace-nowrap">
+                          {isEn ? 'Del' : 'حذف'}
                         </th>
                       </tr>
                     </thead>
@@ -1445,7 +1473,7 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                                 : 'opacity-55 hover:bg-slate-50 dark:hover:bg-slate-800/40'
                             }`}
                           >
-                            <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                            <td className="px-2 py-2 text-center" onClick={(e) => e.stopPropagation()}>
                               <input
                                 type="checkbox"
                                 checked={isChecked}
@@ -1453,20 +1481,20 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                                 className="accent-emerald-600 cursor-pointer"
                               />
                             </td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <div className="font-mono tabular-nums text-[11px] text-slate-400">
+                            <td className="px-2.5 py-2 whitespace-nowrap overflow-hidden">
+                              <div className="font-mono tabular-nums text-[10px] text-slate-400">
                                 #{idx + 1}
                               </div>
-                              <div className="font-mono font-bold text-[#0082B8] dark:text-[#69E8F0]">
+                              <div className="font-mono font-bold text-[#0082B8] dark:text-[#69E8F0] truncate">
                                 {d.id || 'Auto'}
                               </div>
                             </td>
                             {activeSheets.length > 1 && (
-                              <td className="px-3 py-2.5 font-semibold text-[#0082B8] dark:text-[#69E8F0] whitespace-nowrap">
+                              <td className="px-2.5 py-2 font-semibold text-[#0082B8] dark:text-[#69E8F0] truncate" title={d._sheetName}>
                                 {d._sheetName}
                               </td>
                             )}
-                            <td className="px-3 py-2.5 min-w-[140px] max-w-[200px]">
+                            <td className="px-2.5 py-2 overflow-hidden">
                               <div className="font-bold text-slate-900 dark:text-white truncate" title={d.client}>
                                 {d.client}
                               </div>
@@ -1477,7 +1505,7 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                                 {d.serviceSystem || '—'}
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 min-w-[180px] max-w-[260px]">
+                            <td className="px-2.5 py-2 overflow-hidden">
                               <div className="truncate font-medium" title={d.desc}>
                                 {d.desc}
                               </div>
@@ -1490,41 +1518,41 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                                 </div>
                               )}
                             </td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <div className="font-medium">{d.type}</div>
-                              <div className="text-[11px] text-slate-500 dark:text-sky-100/65 mt-0.5">
+                            <td className="px-2.5 py-2 overflow-hidden">
+                              <div className="font-medium truncate" title={d.type}>{d.type}</div>
+                              <div className="text-[11px] text-slate-500 dark:text-sky-100/65 truncate mt-0.5" title={d.assigned}>
                                 {d.assigned}
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <span className="font-semibold text-slate-800 dark:text-white">
+                            <td className="px-2.5 py-2 overflow-hidden">
+                              <span className="block font-semibold text-slate-800 dark:text-white truncate" title={d.owner}>
                                 {d.owner}
                               </span>
                             </td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
+                            <td className="px-2.5 py-2 overflow-hidden">
                               {d.closedBy ? (
-                                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                <span className="block font-semibold text-emerald-600 dark:text-emerald-400 truncate" title={d.closedBy}>
                                   {d.closedBy}
                                 </span>
                               ) : (
                                 <span className="text-slate-400 dark:text-slate-600">—</span>
                               )}
                             </td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <div className="font-medium text-slate-700 dark:text-slate-200">
+                            <td className="px-2.5 py-2 overflow-hidden">
+                              <div className="font-medium text-slate-700 dark:text-slate-200 truncate" title={d.rcOwner || ''}>
                                 {d.rcOwner || '—'}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-sky-100/65 mt-0.5">
+                              <div className="text-[11px] text-slate-500 dark:text-sky-100/65 truncate mt-0.5" title={d.rcDepartment || ''}>
                                 {d.rcDepartment || '—'}
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <div className="font-bold">{d.priority}</div>
-                              <div className="text-[11px] font-semibold text-slate-500 dark:text-sky-100/75 mt-0.5">
+                            <td className="px-2.5 py-2 overflow-hidden">
+                              <div className="font-bold truncate">{d.priority}</div>
+                              <div className="text-[11px] font-semibold text-slate-500 dark:text-sky-100/75 truncate mt-0.5">
                                 {d.status}
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                            <td className="px-2 py-2 text-center" onClick={(e) => e.stopPropagation()}>
                               <button
                                 type="button"
                                 onClick={() => handleRemoveDraft(d._key)}

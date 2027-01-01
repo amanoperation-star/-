@@ -5137,6 +5137,14 @@ export default function App() {
         const old = nextList[existingIdx];
         const nextImportedStatus = d.status || old.status;
         const isClosingImported = nextImportedStatus === 'Resolved' || nextImportedStatus === 'Closed';
+        const matchedCat = categories.find((c) => c.name === (d.type || old.type));
+        const slaH = matchedCat ? matchedCat.slaHours[d.priority || old.priority] : undefined;
+        let createdIso = d.createdAt ? d.createdAt : (old.createdAt || nowIso);
+        if (d.createdAt) {
+          const parsed = new Date(d.createdAt);
+          if (!isNaN(parsed.getTime())) createdIso = parsed.toISOString();
+        }
+
         const updated: Issue = {
           ...old,
           client: d.client || old.client,
@@ -5156,6 +5164,8 @@ export default function App() {
           closedBy: isClosingImported
             ? (d.closedBy?.trim() || old.closedBy || currentUser.name)
             : undefined,
+          createdAt: createdIso,
+          dueDate: calculateDueDate(createdIso, d.priority || old.priority || 'Medium', slaH),
           nextStep: d.nextStep || old.nextStep,
           lastAction: d.lastAction || old.lastAction,
           lastActionAt: d.lastAction ? nowIso : old.lastActionAt,
