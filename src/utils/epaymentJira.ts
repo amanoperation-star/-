@@ -425,6 +425,23 @@ export function mapExcelRowToTicket(
     ticketKeyRaw || `${prefix}-${new Date().getFullYear().toString().slice(-2)}${String(rowIndex + 1).padStart(3, '0')}`;
 
   const nowIso = new Date().toISOString();
+  const rawCreatedDate = get('createdDate');
+  const parsedCreatedDateIso = (() => {
+    if (!rawCreatedDate) return '';
+    const dmy = rawCreatedDate.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+    if (dmy) {
+      const p1 = parseInt(dmy[1], 10);
+      const p2 = parseInt(dmy[2], 10);
+      const yr = parseInt(dmy[3], 10);
+      const fullYear = yr < 100 ? 2000 + yr : yr;
+      const day = p1 <= 12 && p2 > 12 ? p2 : p1;
+      const month = p1 <= 12 && p2 > 12 ? p1 : p2;
+      const dt = new Date(fullYear, month - 1, day);
+      if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+    }
+    const dt = new Date(rawCreatedDate);
+    return !Number.isNaN(dt.getTime()) ? dt.toISOString() : '';
+  })();
 
   return {
     id: `JIRA-${ticketKey.replace(/[^a-zA-Z0-9_-]/g, '')}-${Date.now().toString(36).slice(-4)}-${rowIndex}`,
@@ -442,12 +459,12 @@ export function mapExcelRowToTicket(
     sprint: get('sprint'),
     description,
     rootCauseOrNotes: get('rootCauseOrNotes'),
-    createdDate: get('createdDate') || nowIso.slice(0, 10),
+    createdDate: (parsedCreatedDateIso || rawCreatedDate || nowIso).slice(0, 10),
     updatedDate: get('updatedDate') || nowIso.slice(0, 10),
     dueDate: get('dueDate'),
     jiraUrl: get('jiraUrl'),
     source: 'excel',
-    createdAt: nowIso,
+    createdAt: parsedCreatedDateIso || nowIso,
     updatedAt: nowIso,
     createdBy: currentUserName || 'Excel Import',
   };

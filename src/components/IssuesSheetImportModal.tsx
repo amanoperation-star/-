@@ -107,6 +107,9 @@ const EMPTY_OVERRIDES: ColumnOverrides = {
 
 function normalizeHeaderText(raw: string): string {
   return String(raw || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/[\u200E\u200F\u202A-\u202E\u061C\u00A0]/g, ' ')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
     .toLowerCase()
     .replace(/[أإآ]/g, 'ا')
     .replace(/ة/g, 'ه')
@@ -115,6 +118,313 @@ function normalizeHeaderText(raw: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+function normalizeDigitsAndMarks(raw: string): string {
+  return raw
+    .replace(/^\uFEFF/, '')
+    .replace(/[\u200E\u200F\u202A-\u202E\u061C\u00A0]/g, ' ')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String(PERSIAN_DIGITS.indexOf(d)))
+    .replace(/صباحا|صباحاً/g, ' AM ')
+    .replace(/مساءا|مساءاً|مساءً|مساء/g, ' PM ')
+    .replace(/(^|[\s\d:])ص(?=$|[\s,.])/g, '$1 AM ')
+    .replace(/(^|[\s\d:])م(?=$|[\s,.])/g, '$1 PM ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 0, january: 0, يناير: 0, 'كانون الثاني': 0,
+  feb: 1, february: 1, فبراير: 1, شباط: 1,
+  mar: 2, march: 2, مارس: 2, اذار: 2, آذار: 2,
+  apr: 3, april: 3, ابريل: 3, أبريل: 3, نيسان: 3,
+  may: 4, مايو: 4, ايار: 4, أيار: 4,
+  jun: 5, june: 5, يونيو: 5, حزيران: 5,
+  jul: 6, july: 6, يوليو: 6, تموز: 6,
+  aug: 7, august: 7, اغسطس: 7, أغسطس: 7, اب: 7, آب: 7,
+  sep: 8, sept: 8, september: 8, سبتمبر: 8, ايلول: 8, أيلول: 8,
+  oct: 9, october: 9, اكتوبر: 9, أكتوبر: 9, 'تشرين الأول': 9, 'تشرين الاول': 9,
+  nov: 10, november: 10, نوفمبر: 10, 'تشرين الثاني': 10,
+  dec: 11, december: 11, ديسمبر: 11, 'كانون الأول': 11, 'كانون الاول': 11,
+};
+
+function parseTimePart(rawTimeStr: string): { h: number; m: number; s: number } | null {
+  const s = normalizeDigitsAndMarks(rawTimeStr);
+  const match = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(AM|PM)?/i);
+  if (!match) return null;
+  let h = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  const sec = match[3] ? parseInt(match[3], 10) : 0;
+  const ampm = match[4]?.toUpperCase();
+  if (ampm === 'PM' && h < 12) h += 12;
+  if (ampm === 'AM' && h === 12) h = 0;
+  if (h < 0 || h > 23 || m < 0 || m > 59 || sec < 0 || sec > 59) return null;
+  return { h, m, s: sec };
+}
+
+function buildValidLocalDate(
+  year: number,
+  monthIndex: number,
+  day: number,
+  h = 0,
+  m = 0,
+  s = 0
+): Date | null {
+  const fullYear = year < 100 ? (year >= 70 ? 1900 + year : 2000 + year) : year;
+  if (fullYear < 1990 || fullYear > 2100) return null;
+  if (monthIndex < 0 || monthIndex > 11 || day < 1 || day > 31) return null;
+  const dt = new Date(fullYear, monthIndex, day, h, m, s);
+  if (
+    isNaN(dt.getTime()) ||
+    dt.getFullYear() !== fullYear ||
+    dt.getMonth() !== monthIndex ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return dt;
+}
+
+function applySeparateTime(baseDate: Date, rawTime: unknown): Date {
+  if (rawTime === undefined || rawTime === null || rawTime === '') return baseDate;
+  if (baseDate.getHours() !== 0 || baseDate.getMinutes() !== 0 || baseDate.getSeconds() !== 0) {
+    return baseDate;
+  }
+  if (typeof rawTime === 'number' && !isNaN(rawTime) && rawTime > 0 && rawTime < 1) {
+    const totalSeconds = Math.round(rawTime * 86400);
+    const h = Math.floor(totalSeconds / 3600) % 24;
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = totalSeconds % 60;
+    return new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), h, m, s);
+  }
+  if (rawTime instanceof Date && !isNaN(rawTime.getTime())) {
+    return new Date(
+      baseDate.getFullYear(),
+      baseDate.getMonth(),
+      baseDate.getDate(),
+      rawTime.getHours(),
+      rawTime.getMinutes(),
+      rawTime.getSeconds()
+    );
+  }
+  const timeStr = normalizeDigitsAndMarks(String(rawTime));
+  if (/^\d+(\.\d+)?$/.test(timeStr)) {
+    const num = Number(timeStr);
+    if (num > 0 && num < 1) {
+      const totalSeconds = Math.round(num * 86400);
+      const h = Math.floor(totalSeconds / 3600) % 24;
+      const m = Math.floor((totalSeconds % 3600) / 60);
+      const s = totalSeconds % 60;
+      return new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), h, m, s);
+    }
+  }
+  const parsedTime = parseTimePart(timeStr);
+  if (parsedTime) {
+    return new Date(
+      baseDate.getFullYear(),
+      baseDate.getMonth(),
+      baseDate.getDate(),
+      parsedTime.h,
+      parsedTime.m,
+      parsedTime.s
+    );
+  }
+  return baseDate;
+}
+
+function parseSheetDateValue(raw: unknown, rawTime?: unknown): string | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+
+  let result: Date | null = null;
+
+  if (raw instanceof Date) {
+    if (!isNaN(raw.getTime())) result = new Date(raw.getTime());
+  } else {
+    const rawNum =
+      typeof raw === 'number'
+        ? raw
+        : (() => {
+            const cleaned = normalizeDigitsAndMarks(String(raw)).replace(/,/g, '');
+            return /^\d+(\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+          })();
+
+    if (!isNaN(rawNum) && rawNum > 20000 && rawNum < 80000) {
+      // Real Excel serial date (covers ~1954 to ~2119) — use local clock time so it matches Excel
+      const excelDate = XLSX.SSF.parse_date_code(rawNum);
+      if (excelDate && excelDate.y) {
+        result = buildValidLocalDate(
+          excelDate.y,
+          excelDate.m - 1,
+          excelDate.d,
+          excelDate.H || 0,
+          excelDate.M || 0,
+          Math.floor(excelDate.S || 0)
+        );
+      }
+    }
+
+    if (!result) {
+      const text = normalizeDigitsAndMarks(String(raw));
+      if (!text) return undefined;
+
+      // Compact YYYYMMDD or YYYYMMDDHHmmss
+      const compactMatch = text.match(/^(\d{4})(\d{2})(\d{2})(?:(\d{2})(\d{2})(\d{2})?)?$/);
+      if (compactMatch) {
+        result = buildValidLocalDate(
+          parseInt(compactMatch[1], 10),
+          parseInt(compactMatch[2], 10) - 1,
+          parseInt(compactMatch[3], 10),
+          compactMatch[4] ? parseInt(compactMatch[4], 10) : 0,
+          compactMatch[5] ? parseInt(compactMatch[5], 10) : 0,
+          compactMatch[6] ? parseInt(compactMatch[6], 10) : 0
+        );
+      }
+
+      // YYYY/MM/DD or YYYY-MM-DD or YYYY.MM.DD with optional time (before ISO fallback so AM/PM & dots work)
+      if (!result) {
+        const ymdMatch = text.match(
+          /^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?:[T\s,]+(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?))?/i
+        );
+        if (ymdMatch && !/[zZ]|[+\-]\d{2}:?\d{2}$/.test(text)) {
+          const t = ymdMatch[4] ? parseTimePart(ymdMatch[4]) : null;
+          result = buildValidLocalDate(
+            parseInt(ymdMatch[1], 10),
+            parseInt(ymdMatch[2], 10) - 1,
+            parseInt(ymdMatch[3], 10),
+            t?.h || 0,
+            t?.m || 0,
+            t?.s || 0
+          );
+        }
+      }
+
+      // DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY (or 2-digit year) — default to day-first (Egypt/Arab/UK)
+      if (!result) {
+        const dmyMatch = text.match(
+          /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})(?:[T\s,\-]+(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?))?/i
+        );
+        if (dmyMatch) {
+          const p1 = parseInt(dmyMatch[1], 10);
+          const p2 = parseInt(dmyMatch[2], 10);
+          const yr = parseInt(dmyMatch[3], 10);
+          const t = dmyMatch[4] ? parseTimePart(dmyMatch[4]) : null;
+          let day = p1;
+          let month = p2;
+          if (p1 <= 12 && p2 > 12) {
+            month = p1;
+            day = p2;
+          }
+          result = buildValidLocalDate(yr, month - 1, day, t?.h || 0, t?.m || 0, t?.s || 0);
+        }
+      }
+
+      // Named month: "25-Dec-2026", "25 ديسمبر 2026 10:30 PM", "Dec 25, 2026 2:30 PM"
+      if (!result) {
+        const lower = text.toLowerCase();
+        const t = parseTimePart(text);
+        const dayMonthYear = lower.match(
+          /^(\d{1,2})[\s\-\/.,]+([a-z\u0600-\u06FF]+(?:\s+(?:الثاني|الأول|الاول))?)[\s\-\/.,]+(\d{2,4})/i
+        );
+        if (dayMonthYear) {
+          const mIdx = MONTH_NAME_MAP[dayMonthYear[2].trim()];
+          if (mIdx !== undefined) {
+            result = buildValidLocalDate(
+              parseInt(dayMonthYear[3], 10),
+              mIdx,
+              parseInt(dayMonthYear[1], 10),
+              t?.h || 0,
+              t?.m || 0,
+              t?.s || 0
+            );
+          }
+        }
+        if (!result) {
+          const monthDayYear = lower.match(
+            /^([a-z\u0600-\u06FF]+(?:\s+(?:الثاني|الأول|الاول))?)[\s\-\/.,]+(\d{1,2})[\s\-\/.,]+(\d{2,4})/i
+          );
+          if (monthDayYear) {
+            const mIdx = MONTH_NAME_MAP[monthDayYear[1].trim()];
+            if (mIdx !== undefined) {
+              result = buildValidLocalDate(
+                parseInt(monthDayYear[3], 10),
+                mIdx,
+                parseInt(monthDayYear[2], 10),
+                t?.h || 0,
+                t?.m || 0,
+                t?.s || 0
+              );
+            }
+          }
+        }
+      }
+
+      // ISO / timezone-aware fallback
+      if (!result) {
+        const isoDt = new Date(text);
+        if (!isNaN(isoDt.getTime()) && isoDt.getFullYear() >= 1990 && isoDt.getFullYear() <= 2100) {
+          result = isoDt;
+        }
+      }
+    }
+  }
+
+  if (!result || isNaN(result.getTime())) return undefined;
+  result = applySeparateTime(result, rawTime);
+  return result.toISOString();
+}
+
+function isDateLikeHeader(normHeader: string): boolean {
+  return (
+    normHeader.includes('date') ||
+    normHeader.includes('time') ||
+    normHeader.includes('timestamp') ||
+    normHeader.includes('تاريخ') ||
+    normHeader.includes('وقت') ||
+    normHeader.includes('created at') ||
+    normHeader.includes('opened at') ||
+    normHeader.includes('reported at') ||
+    normHeader.includes('logged at')
+  );
+}
+
+function isExcludedFromCreatedAt(normHeader: string): boolean {
+  return (
+    normHeader.includes(' by') ||
+    normHeader.startsWith('by ') ||
+    normHeader.includes('بواسطه') ||
+    normHeader.includes('creator') ||
+    normHeader.includes('author') ||
+    normHeader.includes('closed') ||
+    normHeader.includes('resolved') ||
+    normHeader.includes('due') ||
+    normHeader.includes('deadline') ||
+    normHeader.includes('end date') ||
+    normHeader.includes('اغلقت') ||
+    normHeader.includes('اغلاق') ||
+    normHeader.includes('حل') ||
+    normHeader.includes('استحقاق') ||
+    normHeader.includes('تسليم') ||
+    normHeader.includes('نهايه')
+  );
+}
+
+const TIME_ONLY_CANDIDATES = [
+  'وقت الفتح',
+  'وقت الانشاء',
+  'وقت البلاغ',
+  'الوقت',
+  'وقت',
+  'open time',
+  'created time',
+  'ticket time',
+  'time opened',
+  'time created',
+  'time',
+];
 
 const FIELD_SYNONYMS: Array<{ key: MappableFieldKey | 'createdAt'; candidates: string[] }> = [
   {
@@ -427,20 +737,59 @@ const FIELD_SYNONYMS: Array<{ key: MappableFieldKey | 'createdAt'; candidates: s
   {
     key: 'createdAt',
     candidates: [
-      'تاريخ الإنشاء',
       'تاريخ الفتح',
+      'تاريخ الانشاء',
+      'تاريخ فتح التذكره',
+      'تاريخ انشاء التذكره',
+      'تاريخ ووقت الفتح',
+      'تاريخ ووقت الانشاء',
+      'تاريخ البلاغ',
+      'تاريخ التذكره',
+      'تاريخ المشكله',
+      'تاريخ التسجيل',
+      'تاريخ الشكوي',
+      'تاريخ الورود',
+      'تاريخ',
       'التاريخ',
-      'الوقت',
-      'created at',
-      'created date',
-      'ticket created at',
       'open date',
+      'opened date',
+      'date opened',
+      'date time opened',
       'opened at',
-      'last time update',
+      'opened on',
+      'opening date',
+      'created date',
+      'date created',
+      'creation date',
+      'create date',
+      'created at',
+      'created on',
+      'created time',
+      'ticket created at',
+      'ticket created date',
+      'ticket created',
+      'issue created at',
+      'issue created date',
+      'issue date',
+      'ticket date',
       'incident date',
       'report date',
+      'reported date',
+      'reported at',
+      'log date',
+      'logged date',
+      'logged at',
+      'raised date',
+      'raised at',
+      'submitted date',
+      'submitted at',
+      'submission date',
+      'start date',
+      'created',
+      'opened',
       'timestamp',
       'date',
+      'last time update',
     ],
   },
 ];
@@ -479,7 +828,10 @@ function autoDetectColumnMap(headers: string[]): Record<MappableFieldKey | 'crea
     for (const cand of field.candidates) {
       const normCand = normalizeHeaderText(cand);
       const found = normalizedHeaders.find(
-        (h) => !claimedRaw.has(h.raw) && h.norm === normCand
+        (h) =>
+          !claimedRaw.has(h.raw) &&
+          h.norm === normCand &&
+          (field.key !== 'createdAt' || !isExcludedFromCreatedAt(h.norm))
       );
       if (found) {
         result[field.key] = found.raw;
@@ -490,17 +842,33 @@ function autoDetectColumnMap(headers: string[]): Record<MappableFieldKey | 'crea
   }
 
   // Pass 2: Partial / phrase match on remaining unclaimed headers
-  for (const field of FIELD_SYNONYMS) {
+  // Prioritize createdAt before generic fields like desc ('issue') or lastAction ('update')
+  const pass2Fields = [
+    ...FIELD_SYNONYMS.filter((f) => f.key === 'createdAt'),
+    ...FIELD_SYNONYMS.filter((f) => f.key !== 'createdAt'),
+  ];
+  for (const field of pass2Fields) {
     if (result[field.key]) continue;
     for (const cand of field.candidates) {
       const normCand = normalizeHeaderText(cand);
       if (normCand.length < 3) continue;
-      const found = normalizedHeaders.find(
-        (h) =>
-          !claimedRaw.has(h.raw) &&
-          h.norm.length >= 3 &&
-          (h.norm.includes(normCand) || normCand.includes(h.norm))
-      );
+      const found = normalizedHeaders.find((h) => {
+        if (claimedRaw.has(h.raw) || h.norm.length < 3) return false;
+        if (field.key === 'createdAt') {
+          if (isExcludedFromCreatedAt(h.norm)) return false;
+          // Don't let short generic token 'date' match unrelated columns unless date-like
+          if (normCand === 'date' && !h.norm.includes('date')) return false;
+          if (normCand === 'created' && h.norm.includes('by')) return false;
+          if (normCand === 'opened' && h.norm.includes('by')) return false;
+        } else if (
+          isDateLikeHeader(h.norm) &&
+          field.key !== 'owner' &&
+          field.key !== 'closedBy'
+        ) {
+          return false;
+        }
+        return h.norm.includes(normCand) || normCand.includes(h.norm);
+      });
       if (found) {
         result[field.key] = found.raw;
         claimedRaw.add(found.raw);
@@ -510,6 +878,16 @@ function autoDetectColumnMap(headers: string[]): Record<MappableFieldKey | 'crea
   }
 
   return result;
+}
+
+function detectSeparateTimeColumn(headers: string[], createdAtCol: string): string {
+  const normCreated = normalizeHeaderText(createdAtCol);
+  for (const cand of TIME_ONLY_CANDIDATES) {
+    const normCand = normalizeHeaderText(cand);
+    const exact = headers.find((h) => h !== createdAtCol && normalizeHeaderText(h) === normCand);
+    if (exact && !normCreated.includes('time') && !normCreated.includes('وقت')) return exact;
+  }
+  return '';
 }
 
 interface IssuesSheetImportModalProps {
@@ -574,6 +952,36 @@ function pickColSmart(
     const foundKey = keys.find((k) => normalizeHeaderText(k) === normCand);
     if (foundKey && row[foundKey] !== undefined && row[foundKey] !== null && String(row[foundKey]).trim() !== '') {
       return String(row[foundKey]).trim();
+    }
+  }
+  return '';
+}
+
+function pickColSmartRaw(
+  row: Record<string, any>,
+  candidates: string[],
+  overrideCol?: string,
+  autoDetectedCol?: string,
+  excludeFn?: (normHeader: string) => boolean
+): unknown {
+  if (overrideCol && row[overrideCol] !== undefined && row[overrideCol] !== null) {
+    if (String(row[overrideCol]).trim() !== '') return row[overrideCol];
+  }
+  if (autoDetectedCol && row[autoDetectedCol] !== undefined && row[autoDetectedCol] !== null) {
+    if (String(row[autoDetectedCol]).trim() !== '') return row[autoDetectedCol];
+  }
+  const keys = Object.keys(row);
+  for (const cand of candidates) {
+    const exact = row[cand];
+    if (exact !== undefined && exact !== null && String(exact).trim() !== '') {
+      if (!excludeFn || !excludeFn(normalizeHeaderText(cand))) return exact;
+    }
+    const normCand = normalizeHeaderText(cand);
+    const foundKey = keys.find(
+      (k) => normalizeHeaderText(k) === normCand && (!excludeFn || !excludeFn(normalizeHeaderText(k)))
+    );
+    if (foundKey && row[foundKey] !== undefined && row[foundKey] !== null && String(row[foundKey]).trim() !== '') {
+      return row[foundKey];
     }
   }
   return '';
@@ -749,27 +1157,19 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
           columnOverrides.notes,
           sheetAutoMap.notes
         );
-        const rawCreatedAt = pickColSmart(
+        const rawCreatedAt = pickColSmartRaw(
           row,
           synMap.get('createdAt') || [],
           columnOverrides.createdAt,
-          sheetAutoMap.createdAt
+          sheetAutoMap.createdAt,
+          isExcludedFromCreatedAt
         );
-        let parsedCreatedAt: string | undefined = undefined;
-        if (rawCreatedAt) {
-          if (typeof rawCreatedAt === 'number' || !isNaN(Number(rawCreatedAt))) {
-            // Excel serial date number conversion
-            const excelDate = XLSX.SSF.parse_date_code(Number(rawCreatedAt));
-            if (excelDate && excelDate.y) {
-              const dt = new Date(Date.UTC(excelDate.y, excelDate.m - 1, excelDate.d, excelDate.H || 0, excelDate.M || 0, excelDate.S || 0));
-              if (!isNaN(dt.getTime())) parsedCreatedAt = dt.toISOString();
-            }
-          }
-          if (!parsedCreatedAt) {
-            const dt = new Date(rawCreatedAt);
-            if (!isNaN(dt.getTime())) parsedCreatedAt = dt.toISOString();
-          }
-        }
+        const separateTimeCol = detectSeparateTimeColumn(
+          sheet.headers,
+          columnOverrides.createdAt || sheetAutoMap.createdAt
+        );
+        const rawCreatedTime = separateTimeCol ? row[separateTimeCol] : undefined;
+        const parsedCreatedAt = parseSheetDateValue(rawCreatedAt, rawCreatedTime);
 
         const isExternalOwner = normalizeBoolean(
           pickColSmart(row, ['جهة خارجية؟ (نعم/لا)', 'جهة خارجية', 'external owner', 'is external'])
@@ -1380,6 +1780,26 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
 
           {allDrafts.length > 0 && (
             <>
+              {!columnOverrides.createdAt && !detectedColumns.createdAt && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-700 dark:text-amber-300 font-bold flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isEn
+                        ? 'No "Created Date" column was auto-detected — tickets without a date will use today\'s date. Open column mapping to pick your date column manually.'
+                        : 'لم يتم التعرف تلقائياً على عمود "تاريخ الفتح" — سيتم استخدام تاريخ اليوم إن لم يُحدد. اضغط لربط عمود التاريخ يدوياً.'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowColumnMapper(true)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[11px] font-black cursor-pointer whitespace-nowrap"
+                  >
+                    {isEn ? 'Map Date Column' : 'تحديد عمود التاريخ'}
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1451,6 +1871,9 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                           title={isEn ? 'Responsible Dept (RC Owner) / Department' : 'الإدارة المسؤولة (RC Owner) / القسم'}
                         >
                           {isEn ? 'Dept & RC Owner' : 'الإدارة / القسم'}
+                        </th>
+                        <th className="px-2.5 py-2.5 text-start w-[108px] whitespace-nowrap">
+                          {isEn ? 'Created Date' : 'تاريخ الفتح'}
                         </th>
                         <th className="px-2.5 py-2.5 text-start w-[92px] whitespace-nowrap">
                           {isEn ? 'Priority / Status' : 'الأولوية / الحالة'}
@@ -1545,6 +1968,44 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                               <div className="text-[11px] text-slate-500 dark:text-sky-100/65 truncate mt-0.5" title={d.rcDepartment || ''}>
                                 {d.rcDepartment || '—'}
                               </div>
+                            </td>
+                            <td className="px-2.5 py-2 overflow-hidden whitespace-nowrap">
+                              {d.createdAt ? (
+                                (() => {
+                                  const dt = new Date(d.createdAt);
+                                  if (isNaN(dt.getTime())) {
+                                    return (
+                                      <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                        {isEn ? 'Today' : 'تاريخ اليوم'}
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <div className="leading-tight tabular-nums">
+                                      <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                                        {dt.toLocaleDateString(isEn ? 'en-GB' : 'ar-EG', {
+                                          year: 'numeric',
+                                          month: '2-digit',
+                                          day: '2-digit',
+                                        })}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 dark:text-sky-100/65 mt-0.5">
+                                        {dt.toLocaleTimeString(isEn ? 'en-US' : 'ar-EG', {
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                        })}
+                                      </div>
+                                    </div>
+                                  );
+                                })()
+                              ) : (
+                                <span
+                                  className="text-[10px] font-bold text-amber-600 dark:text-amber-400"
+                                  title={isEn ? 'No opening date parsed — will use today' : 'لم يُقرأ تاريخ — سيُستخدم تاريخ اليوم'}
+                                >
+                                  {isEn ? 'Today (no date)' : 'تاريخ اليوم'}
+                                </span>
+                              )}
                             </td>
                             <td className="px-2.5 py-2 overflow-hidden">
                               <div className="font-bold truncate">{d.priority}</div>

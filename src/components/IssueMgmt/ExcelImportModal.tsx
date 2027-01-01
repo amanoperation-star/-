@@ -69,12 +69,48 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
             row['آخر إجراء'] || 
             'Imported via Excel';
 
-          const lastTimeUpdate = 
-            row['Last Time Update'] || 
-            row['Update Time'] || 
-            row['تاريخ التحديث'] || 
-            row['آخر تحديث'] || 
-            new Date().toISOString().replace('T', ' ').substring(0, 16);
+          const rawDate =
+            row['Created Date'] ||
+            row['Created At'] ||
+            row['Open Date'] ||
+            row['تاريخ الفتح'] ||
+            row['تاريخ الإنشاء'] ||
+            row['Last Time Update'] ||
+            row['Update Time'] ||
+            row['تاريخ التحديث'] ||
+            row['آخر تحديث'];
+
+          const parsedCreatedIso = (() => {
+            if (typeof rawDate === 'number' && rawDate > 20000 && rawDate < 80000) {
+              const ed = XLSX.SSF.parse_date_code(rawDate);
+              if (ed && ed.y) {
+                const dt = new Date(ed.y, ed.m - 1, ed.d, ed.H || 0, ed.M || 0, Math.floor(ed.S || 0));
+                if (!isNaN(dt.getTime())) return dt.toISOString();
+              }
+            }
+            const s = String(rawDate || '').trim();
+            if (!s) return '';
+            const dmy = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})(?:\s+(\d{1,2}):(\d{2}))?/);
+            if (dmy) {
+              const p1 = parseInt(dmy[1], 10);
+              const p2 = parseInt(dmy[2], 10);
+              const yr = parseInt(dmy[3], 10);
+              const fullYr = yr < 100 ? 2000 + yr : yr;
+              const day = p1 <= 12 && p2 > 12 ? p2 : p1;
+              const month = p1 <= 12 && p2 > 12 ? p1 : p2;
+              const h = dmy[4] ? parseInt(dmy[4], 10) : 0;
+              const m = dmy[5] ? parseInt(dmy[5], 10) : 0;
+              const dt = new Date(fullYr, month - 1, day, h, m, 0);
+              if (!isNaN(dt.getTime())) return dt.toISOString();
+            }
+            const dt = new Date(s);
+            return !isNaN(dt.getTime()) ? dt.toISOString() : '';
+          })();
+
+          const lastTimeUpdate =
+            (rawDate !== undefined && rawDate !== null && String(rawDate).trim() !== ''
+              ? (parsedCreatedIso ? parsedCreatedIso.replace('T', ' ').substring(0, 16) : String(rawDate))
+              : new Date().toISOString().replace('T', ' ').substring(0, 16));
 
           const lastHandler = 
             row['Last Handler'] || 
@@ -122,7 +158,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                 notes: 'Imported from Excel file'
               }
             ],
-            createdAt: new Date().toISOString()
+            createdAt: parsedCreatedIso || new Date().toISOString()
           };
         });
 
