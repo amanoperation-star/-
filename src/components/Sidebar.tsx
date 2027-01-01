@@ -28,7 +28,8 @@ import {
   CheckSquare,
   Ticket,
   Video,
-  ClipboardCheck
+  ClipboardCheck,
+  BookOpen
 } from 'lucide-react';
 import { AppUser, Issue, CabBusinessActivity, CrisisIncident, EpaymentJiraTicket, GeneralSettings, NotificationItem, PersonalTask } from '../types';
 import { ActiveUserPresence, SyncConnectionStatus } from '../utils/realtimeSync';
@@ -182,7 +183,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     'epayment-jira': { ar: 'تذاكر E-Payment Jira', en: 'E-Payment Jira' },
     'google-meet': { ar: 'Google Workspace', en: 'Google Workspace' },
     analytics: { ar: 'تقارير الأداء', en: 'Analytics' },
-    'issue-mgmt': { ar: 'الأعطال التشغيلية', en: 'Service Ops' },
+    'issue-mgmt': { ar: 'دليل الأنظمة والدعم', en: 'Support & Systems Hub' },
     presentations: { ar: 'العروض التقديمية', en: 'Presentations' },
     admin: { ar: 'الإدارة والتحكم', en: 'Admin' },
   };
@@ -279,11 +280,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
  },
         {
           id: 'issue-mgmt',
-          title: language === 'en' ? 'Operational & Service Issues' : 'الأعطال التشغيلية والخدمات',
-          subtitle: language === 'en' ? 'Service-level outages, actions & Excel' : 'مشاكل فنية عامة بالخدمة + خطوات العمل',
-          icon: Wrench,
-          color: 'emerald',
-          activeColorClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
+          title: language === 'en' ? 'Support & Systems Hub' : 'دليل الأنظمة والدعم',
+          subtitle: language === 'en' ? 'Systems, contacts, procedures & docs' : 'دليل الأنظمة وجهات الاتصال والإجراءات',
+          icon: BookOpen,
+          color: 'blue',
+          activeColorClass: 'bg-[#12304D] text-white shadow-md shadow-[#12304D]/25 border border-[#1E476E]',
           permission: 'page.issue_mgmt',
  },
         {

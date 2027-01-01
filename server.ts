@@ -545,6 +545,7 @@ let state: {
   handoverLogs?: any[];
   shiftRoster?: any;
   handoverWhatsAppConfig?: any;
+  knowledgeCenter?: any;
   passwordResetRequests?: any[];
   warRooms?: any[];
   reportDeliveryConfig?: ReportDeliveryConfig;
@@ -575,6 +576,7 @@ let state: {
   scheduledReports: [],
   handoverLogs: [],
   shiftRoster: createInitialRosterStore(),
+  knowledgeCenter: null,
   handoverWhatsAppConfig: {
     selectedRecipientIds: [],
     selectedGroupJids: [],
@@ -1532,6 +1534,9 @@ async function syncWithSupabase(force = false) {
             }
           } else if (item.key === 'handover_whatsapp_config' && item.data && typeof item.data === 'object') {
             state.handoverWhatsAppConfig = sanitizeHandoverWhatsAppConfig(item.data);
+            changed = true;
+          } else if (item.key === 'knowledge_center' && item.data && typeof item.data === 'object') {
+            state.knowledgeCenter = item.data;
             changed = true;
           } else if (item.key === 'password_reset_requests' && Array.isArray(item.data)) {
             if (!state.passwordResetRequests || state.passwordResetRequests.length === 0) {
@@ -5085,6 +5090,7 @@ async function performFullSupabasePush(trigger: 'auto' | 'manual' = 'manual'): P
       { key: 'shift_roster', data: state.shiftRoster || null, updated_at: nowIso },
       { key: 'handover_logs', data: state.handoverLogs || [], updated_at: nowIso },
       { key: 'handover_whatsapp_config', data: state.handoverWhatsAppConfig || null, updated_at: nowIso },
+      { key: 'knowledge_center', data: state.knowledgeCenter || null, updated_at: nowIso },
       { key: 'deleted_issue_ids', data: state.deletedIssueIds || [], updated_at: nowIso },
       { key: 'deleted_user_ids', data: state.deletedUserIds || [], updated_at: nowIso },
     ];
@@ -6352,6 +6358,54 @@ app.post('/api/handover/logs', requireAuth, async (req, res) => {
     });
   } catch (err: any) {
     res.status(500).json({ status: 'error', error: err?.message || 'تعذر حفظ سجل تسليم المهام.' });
+  }
+});
+
+// ========================================================
+// Backoffice Knowledge Center — Dynamic Persistent Store
+// ========================================================
+app.get('/api/knowledge-center', requireAuth, (_req, res) => {
+  res.json({
+    status: 'ok',
+    data: state.knowledgeCenter || null,
+  });
+});
+
+app.put('/api/knowledge-center', requireAuth, (req, res) => {
+  try {
+    const authUser = (req as any).authUser as AuthSessionPayload;
+    const payload = req.body?.data;
+    if (!payload || typeof payload !== 'object' || !Array.isArray(payload.categories) || !Array.isArray(payload.items)) {
+      return res.status(400).json({ status: 'error', error: 'بيانات مركز المعرفة غير صالحة.' });
+    }
+
+    const updatedAt = new Date().toISOString();
+    const actorUser = (state.users || []).find((u: any) => String(u.id) === String(authUser.userId));
+    const actorName = String(actorUser?.name || authUser.username || 'System');
+    const prevCats = Array.isArray(state.knowledgeCenter?.categories) ? state.knowledgeCenter.categories : [];
+    const roleUpper = String(authUser.role || '').toLowerCase();
+    const isAdminOrLead = roleUpper === 'admin' || roleUpper === 'supervisor' || roleUpper === 'super_admin' || roleUpper === 'superadmin';
+
+    // Non-admins cannot delete/reorder/modify category definitions when categories already exist
+    const safeCategories = isAdminOrLead || prevCats.length === 0 ? payload.categories : prevCats;
+
+    const normalized = {
+      categories: safeCategories,
+      subcategories: Array.isArray(payload.subcategories) ? payload.subcategories : [],
+      items: payload.items,
+      tips: Array.isArray(payload.tips) ? payload.tips : [],
+      auditLogs: Array.isArray(payload.auditLogs) ? payload.auditLogs.slice(0, 500) : [],
+      updatedAt,
+      updatedBy: actorName,
+    };
+
+    state.knowledgeCenter = normalized;
+    saveDatabase();
+    pushSystemStoreToSupabase('knowledge_center', normalized).catch(() => {});
+
+    return res.json({ status: 'ok', data: normalized });
+  } catch (err: any) {
+    return res.status(500).json({ status: 'error', error: err?.message || 'تعذر حفظ بيانات مركز المعرفة.' });
   }
 });
 

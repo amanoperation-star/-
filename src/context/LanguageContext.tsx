@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Language, translations, getTranslation } from '../utils/i18n';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Language, getTranslation } from '../utils/i18n';
 
 interface LanguageContextType {
   language: Language;
@@ -40,20 +40,25 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     document.documentElement.lang = language;
   }, [language, direction]);
 
-  const setLanguage = (lang: Language) => {
+  const setLanguage = useCallback((lang: Language) => {
     setLanguageState(lang);
-  };
+  }, []);
 
-  const toggleLanguage = () => {
+  const toggleLanguage = useCallback(() => {
     setLanguageState((prev) => (prev === 'ar' ? 'en' : 'ar'));
-  };
+  }, []);
 
-  const t = (key: string): string => {
+  const t = useCallback((key: string): string => {
     return getTranslation(key, language);
-  };
+  }, [language]);
+
+  const value = useMemo(
+    () => ({ language, direction, setLanguage, toggleLanguage, t }),
+    [language, direction, setLanguage, toggleLanguage, t]
+  );
 
   return (
-    <LanguageContext.Provider value={{ language, direction, setLanguage, toggleLanguage, t }}>
+    <LanguageContext.Provider value={value}>
       {children}
     </LanguageContext.Provider>
   );

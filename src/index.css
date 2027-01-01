@@ -526,4 +526,90 @@
   animation: toolFloatGentleB 5.8s ease-in-out infinite;
 }
 
+@keyframes kcLogo3DFloat {
+  0% {
+    transform: translate3d(0px, 0px, 0px) rotateY(-7deg) rotateX(3.5deg);
+  }
+  25% {
+    transform: translate3d(0px, -7px, 0px) rotateY(0deg) rotateX(-2deg);
+  }
+  50% {
+    transform: translate3d(0px, -10px, 0px) rotateY(7deg) rotateX(3.5deg);
+  }
+  75% {
+    transform: translate3d(0px, -5px, 0px) rotateY(1deg) rotateX(-2.5deg);
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotateY(-7deg) rotateX(3.5deg);
+  }
+}
 
+@keyframes kcLogoShadowBreathe {
+  0%, 100% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleX(0.82) scaleY(0.8);
+    opacity: 0.42;
+  }
+}
+
+@keyframes kcLogoSheenSweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.55;
+  }
+  42% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes kcLogoGlowPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1.12);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.32);
+  }
+}
+
+.kc-logo-3d-float {
+  animation: kcLogo3DFloat 7.2s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.kc-logo-shadow-breathe {
+  animation: kcLogoShadowBreathe 7.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.kc-logo-sheen-sweep {
+  animation: kcLogoSheenSweep 5.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.kc-logo-glow-pulse {
+  animation: kcLogoGlowPulse 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kc-logo-3d-float,
+  .kc-logo-shadow-breathe,
+  .kc-logo-sheen-sweep,
+  .kc-logo-glow-pulse {
+    animation: none;
+  }
+}

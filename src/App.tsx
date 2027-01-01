@@ -90,6 +90,7 @@ import { useLanguage } from './context/LanguageContext';
 import { ManagedIssue } from './types/issueMgmt';
 import { INITIAL_MANAGED_ISSUES } from './utils/issueMgmtSeed';
 import { IssueManagementView } from './components/IssueMgmt/IssueManagementView';
+import { KnowledgeCenterView } from './components/KnowledgeCenter/KnowledgeCenterView';
 import { SavedPresentationRecord } from './types/presentation';
 import { PresentationCenterView } from './components/Presentation/PresentationCenterView';
 import { INITIAL_CRISIS_INCIDENTS } from './utils/crisisSeed';
@@ -961,13 +962,16 @@ export default function App() {
   const prefsApplyingRef = useRef(false);
 
   useEffect(() => {
-    if (!isAuthenticated || !currentUser?.id) return;
+    if (!isAuthenticated || !currentUser?.id) {
+      prefsLoadedForUserRef.current = null;
+      return;
+    }
+    if (prefsLoadedForUserRef.current === currentUser.id) return;
     if (isRateLimitPaused()) {
       prefsLoadedForUserRef.current = currentUser.id;
       return;
     }
     let active = true;
-    prefsLoadedForUserRef.current = null;
     authFetch(`/api/user-preferences/${encodeURIComponent(currentUser.id)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -8180,7 +8184,7 @@ export default function App() {
             'google-meet': { ar: 'Google Workspace (Meet • Calendar • Gmail)', en: 'Google Workspace Hub' },
             handover: { ar: 'سجل تسليم المهام', en: 'Task Handover Log' },
             analytics: { ar: 'تقارير الأداء', en: 'Performance Analytics' },
-            'issue-mgmt': { ar: 'الأعطال التشغيلية والخدمات', en: 'Operational & Service Issues' },
+            'issue-mgmt': { ar: 'دليل الأنظمة والدعم', en: 'Support & Systems Hub' },
             presentations: { ar: 'مركز العروض التقديمية', en: 'Presentation Center' },
             admin: { ar: 'لوحة الإدارة والضبط الشامل', en: 'Admin & Control Panel' },
           };
@@ -8510,22 +8514,12 @@ export default function App() {
           </div>
         )}
 
-        {/* Dedicated Issue Management & Excel Import View */}
+        {/* Dedicated Backoffice Knowledge Center View */}
         {hasPermission(currentUser, 'page.issue_mgmt') && currentTab === 'issue-mgmt' && (
-          <IssueManagementView
-            issues={managedIssues}
-            onAddIssue={handleAddManagedIssue}
-            onUpdateIssue={handleUpdateManagedIssue}
-            onImportExcel={handleImportManagedExcel}
-            onDeleteIssue={handleDeleteManagedIssue}
-            onClearAll={handleClearAllManaged}
-            onGeneratePresentation={() => {
-              if (hasPermission(currentUser, 'page.presentations')) {
-                setOpenPresentationWizard(true);
-                setCurrentTab('presentations');
-              }
-            }}
-            currentUserName={currentUser.name}
+          <KnowledgeCenterView
+            currentUser={currentUser}
+            onNavigateHome={() => setCurrentTab('home')}
+            onNavigateIssues={() => setCurrentTab('issues')}
           />
         )}
 
