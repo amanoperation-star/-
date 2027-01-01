@@ -1176,6 +1176,7 @@ export default function App() {
   }, [epaymentJiraTickets]);
 
   const upsertSystemStoreKeyToSupabase = async (key: string, data: any) => {
+    if (data === null || data === undefined) return;
     if (!supabaseRef.current || !isSupabaseUrlReachable(supabaseConfigRef.current?.url)) return;
     try {
       const { error } = await supabaseRef.current
@@ -4753,8 +4754,17 @@ export default function App() {
       };
       const prevService = editingIssue.serviceSystem ?? findLatestMeta('تحديد الخدمة / النظام');
       const prevNext = editingIssue.nextStep ?? findLatestMeta('تحديث الخطوة القادمة');
+      const prevRcOwner =
+        editingIssue.rcOwner ??
+        (findLatestMeta('الإدارة المسؤولة (RC Owner)') ||
+          findLatestMeta('مسؤول السبب الجذري (RC Owner)'));
+      const prevRcDept = editingIssue.rcDepartment ?? findLatestMeta('القسم (Department)');
+      const prevRootCause = editingIssue.rootCause ?? findLatestMeta('السبب الجذري (Root Cause)');
       const nextService = (data.serviceSystem || '').trim();
       const nextStepVal = (data.nextStep || '').trim();
+      const nextRcOwner = (data.rcOwner || '').trim();
+      const nextRcDept = (data.rcDepartment || '').trim();
+      const nextRootCause = data.rootCause !== undefined ? data.rootCause.trim() : prevRootCause;
       const cleanLastAction = (data.lastAction || '').trim();
       const cleanActionNotes = (data.initialActionNotes || '').trim();
 
@@ -4775,6 +4785,36 @@ export default function App() {
           actor: currentUser.name,
           title: 'تحديث الخطوة القادمة',
           details: nextStepVal || 'غير محدد',
+          type: 'status',
+        });
+      }
+      if (nextRcOwner !== prevRcOwner) {
+        updatedTimeline.unshift({
+          id: `t-rco-${Date.now() + 2}`,
+          time: nowLabel,
+          actor: currentUser.name,
+          title: 'الإدارة المسؤولة (RC Owner)',
+          details: nextRcOwner || 'غير محدد',
+          type: 'assign',
+        });
+      }
+      if (nextRcDept !== prevRcDept) {
+        updatedTimeline.unshift({
+          id: `t-rcd-${Date.now() + 3}`,
+          time: nowLabel,
+          actor: currentUser.name,
+          title: 'القسم (Department)',
+          details: nextRcDept || 'غير محدد',
+          type: 'status',
+        });
+      }
+      if (nextRootCause !== prevRootCause) {
+        updatedTimeline.unshift({
+          id: `t-rc-${Date.now() + 4}`,
+          time: nowLabel,
+          actor: currentUser.name,
+          title: 'السبب الجذري (Root Cause)',
+          details: nextRootCause || 'غير محدد',
           type: 'status',
         });
       }
@@ -4804,11 +4844,21 @@ export default function App() {
       }
 
       const { initialActionNotes: _ignoredNotes, ...cleanIssueData } = data;
+      const nextStatus = cleanIssueData.status || editingIssue.status;
+      const isClosingEdit = nextStatus === 'Resolved' || nextStatus === 'Closed';
+      const nextClosedBy = isClosingEdit
+        ? (cleanIssueData.closedBy?.trim() || editingIssue.closedBy || currentUser.name)
+        : undefined;
       const updatedIssue = {
         ...editingIssue,
         ...cleanIssueData,
         serviceSystem: nextService || undefined,
         nextStep: nextStepVal || undefined,
+        rcOwner: nextRcOwner || undefined,
+        rcDepartment: nextRcDept || undefined,
+        rootCause: nextRootCause || undefined,
+        resolvedAt: isClosingEdit ? (editingIssue.resolvedAt || nowIso) : undefined,
+        closedBy: nextClosedBy,
         lastAction: cleanLastAction || editingIssue.lastAction,
         lastActionAt: cleanLastAction ? nowIso : editingIssue.lastActionAt,
         comments: updatedComments,
@@ -4856,6 +4906,7 @@ export default function App() {
       const newId = `INC-${nextNum}`;
       const initialStatus = data.status || 'Open';
       const isWorking = initialStatus === 'In Progress';
+      const isClosingNew = initialStatus === 'Resolved' || initialStatus === 'Closed';
       const newIssue: Issue = {
         id: newId,
         client: data.client || 'عميل جديد',
@@ -4872,6 +4923,8 @@ export default function App() {
         status: initialStatus,
         createdAt: nowIso,
         dueDate: calculateDueDate(nowIso, data.priority || 'Medium', slaH),
+        resolvedAt: isClosingNew ? nowIso : undefined,
+        closedBy: isClosingNew ? (data.closedBy?.trim() || currentUser.name) : undefined,
         workTime: 0,
         isWorkingNow: isWorking,
         activeWorker: isWorking ? currentUser.name : null,
@@ -4880,6 +4933,9 @@ export default function App() {
         attachment: data.attachment,
         serviceSystem: data.serviceSystem?.trim() || undefined,
         nextStep: data.nextStep?.trim() || undefined,
+        rcOwner: data.rcOwner?.trim() || undefined,
+        rcDepartment: data.rcDepartment?.trim() || undefined,
+        rootCause: data.rootCause?.trim() || undefined,
         lastAction: data.lastAction?.trim() || undefined,
         lastActionAt: data.lastAction?.trim() ? nowIso : undefined,
         comments: (() => {
@@ -4917,6 +4973,9 @@ export default function App() {
           ];
           const cleanSrv = (data.serviceSystem || '').trim();
           const cleanNxt = (data.nextStep || '').trim();
+          const cleanRcO = (data.rcOwner || '').trim();
+          const cleanRcD = (data.rcDepartment || '').trim();
+          const cleanRc = (data.rootCause || '').trim();
           const cleanAct = (data.lastAction || '').trim();
           const cleanNotes = (data.initialActionNotes || '').trim();
 
@@ -4940,9 +4999,39 @@ export default function App() {
               type: 'status',
             });
           }
+          if (cleanRcO) {
+            entries.unshift({
+              id: `t-rco-${Date.now() + 3}`,
+              time: nowLabel,
+              actor: currentUser.name,
+              title: 'الإدارة المسؤولة (RC Owner)',
+              details: cleanRcO,
+              type: 'assign',
+            });
+          }
+          if (cleanRcD) {
+            entries.unshift({
+              id: `t-rcd-${Date.now() + 4}`,
+              time: nowLabel,
+              actor: currentUser.name,
+              title: 'القسم (Department)',
+              details: cleanRcD,
+              type: 'status',
+            });
+          }
+          if (cleanRc) {
+            entries.unshift({
+              id: `t-rc-${Date.now() + 5}`,
+              time: nowLabel,
+              actor: currentUser.name,
+              title: 'السبب الجذري (Root Cause)',
+              details: cleanRc,
+              type: 'status',
+            });
+          }
           if (cleanAct || cleanNotes) {
             entries.unshift({
-              id: `t-act-${Date.now() + 3}`,
+              id: `t-act-${Date.now() + 6}`,
               time: nowLabel,
               actor: currentUser.name,
               title: cleanAct ? `آخر إجراء: ${cleanAct}` : 'تحديث وملاحظات متابعة',
@@ -5031,20 +5120,47 @@ export default function App() {
           ? nextList.findIndex((item) => item.id.toLowerCase() === cleanId.toLowerCase())
           : -1;
 
+      const hasExternal = Boolean(d.isExternalOwner || d.externalCompany || d.externalTicketId);
+      const externalDetails = hasExternal
+        ? {
+            name: d.owner || 'مسؤول خارجي',
+            company: d.externalCompany,
+            role: d.externalRole || 'مورد معتمد (Vendor)',
+            phone: d.externalPhone,
+            email: d.externalEmail,
+            externalTicketId: d.externalTicketId,
+            notes: d.externalNotes,
+          }
+        : undefined;
+
       if (existingIdx >= 0) {
         const old = nextList[existingIdx];
+        const nextImportedStatus = d.status || old.status;
+        const isClosingImported = nextImportedStatus === 'Resolved' || nextImportedStatus === 'Closed';
         const updated: Issue = {
           ...old,
           client: d.client || old.client,
           clientEmail: d.clientEmail || old.clientEmail,
           clientPhone: d.clientPhone || old.clientPhone,
           tag: d.tag || old.tag,
+          serviceSystem: d.serviceSystem || old.serviceSystem,
           type: d.type || old.type,
           desc: d.desc || old.desc,
           assigned: d.assigned || old.assigned,
           owner: d.owner || old.owner,
+          rcOwner: d.rcOwner || old.rcOwner,
+          rcDepartment: d.rcDepartment || old.rcDepartment,
           priority: d.priority || old.priority,
-          status: d.status || old.status,
+          status: nextImportedStatus,
+          resolvedAt: isClosingImported ? (old.resolvedAt || nowIso) : undefined,
+          closedBy: isClosingImported
+            ? (d.closedBy?.trim() || old.closedBy || currentUser.name)
+            : undefined,
+          nextStep: d.nextStep || old.nextStep,
+          lastAction: d.lastAction || old.lastAction,
+          lastActionAt: d.lastAction ? nowIso : old.lastActionAt,
+          isExternalOwner: hasExternal ? true : old.isExternalOwner,
+          externalOwnerDetails: externalDetails || old.externalOwnerDetails,
           timeline: [
             {
               id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -5075,18 +5191,94 @@ export default function App() {
           if (!isNaN(parsed.getTime())) createdIso = parsed.toISOString();
         }
 
+        const nowLabel = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        const timelineEntries: Issue['timeline'] = [
+          {
+            id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            time: 'الآن',
+            actor: currentUser.name,
+            title: 'استيراد التذكرة من شيت Excel 📊',
+            details: d.notes || `تم استيراد المشكلة ضمن دفعة (${drafts.length}) بواسطة ${currentUser.name}`,
+            type: 'create',
+          },
+        ];
+        if (d.serviceSystem) {
+          timelineEntries.unshift({
+            id: `t-imp-srv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            time: nowLabel,
+            actor: currentUser.name,
+            title: 'تحديد الخدمة / النظام',
+            details: d.serviceSystem,
+            type: 'status',
+          });
+        }
+        if (d.nextStep) {
+          timelineEntries.unshift({
+            id: `t-imp-nxt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            time: nowLabel,
+            actor: currentUser.name,
+            title: 'تحديث الخطوة القادمة',
+            details: d.nextStep,
+            type: 'status',
+          });
+        }
+        if (d.rcOwner) {
+          timelineEntries.unshift({
+            id: `t-imp-rco-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            time: nowLabel,
+            actor: currentUser.name,
+            title: 'الإدارة المسؤولة (RC Owner)',
+            details: d.rcOwner,
+            type: 'assign',
+          });
+        }
+        if (d.rcDepartment) {
+          timelineEntries.unshift({
+            id: `t-imp-rcd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            time: nowLabel,
+            actor: currentUser.name,
+            title: 'القسم (Department)',
+            details: d.rcDepartment,
+            type: 'status',
+          });
+        }
+        if (d.lastAction) {
+          timelineEntries.unshift({
+            id: `t-imp-act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            time: nowLabel,
+            actor: currentUser.name,
+            title: `آخر إجراء: ${d.lastAction}`,
+            details: d.notes || d.lastAction,
+            type: 'comment',
+          });
+        }
+
+        const newImportedStatus = d.status || 'Open';
+        const isClosingNewImport = newImportedStatus === 'Resolved' || newImportedStatus === 'Closed';
         const createdIssue: Issue = {
           id: finalId,
           client: d.client || 'عميل مستورد',
           clientEmail: d.clientEmail,
           clientPhone: d.clientPhone,
           tag: d.tag || tags[0] || 'VIP Client',
+          serviceSystem: d.serviceSystem,
           type: d.type || categories[0]?.name || 'تقني / Technical',
           desc: d.desc || '',
           assigned: d.assigned || matchedCat?.assignedTeam || 'فريق الدعم',
           owner: d.owner || currentUser.name,
+          rcOwner: d.rcOwner,
+          rcDepartment: d.rcDepartment,
           priority: d.priority || 'Medium',
-          status: d.status || 'Open',
+          status: newImportedStatus,
+          resolvedAt: isClosingNewImport ? nowIso : undefined,
+          closedBy: isClosingNewImport
+            ? (d.closedBy?.trim() || currentUser.name)
+            : (d.closedBy?.trim() || undefined),
+          nextStep: d.nextStep,
+          lastAction: d.lastAction,
+          lastActionAt: d.lastAction ? nowIso : undefined,
+          isExternalOwner: hasExternal,
+          externalOwnerDetails: externalDetails,
           createdAt: createdIso,
           dueDate: calculateDueDate(createdIso, d.priority || 'Medium', slaH),
           workTime: 0,
@@ -5094,16 +5286,7 @@ export default function App() {
           activeWorker: null,
           csat: 5,
           comments: [],
-          timeline: [
-            {
-              id: `t-imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              time: 'الآن',
-              actor: currentUser.name,
-              title: 'استيراد التذكرة من شيت Excel 📊',
-              details: d.notes || `تم استيراد المشكلة ضمن دفعة (${drafts.length}) بواسطة ${currentUser.name}`,
-              type: 'create',
-            },
-          ],
+          timeline: timelineEntries,
         };
         nextList.unshift(createdIssue);
         upsertedList.push(createdIssue);
@@ -5137,6 +5320,8 @@ export default function App() {
           due_date: item.dueDate,
           comments: item.comments || [],
           timeline: item.timeline || [],
+          is_external_owner: item.isExternalOwner || false,
+          external_owner_details: item.externalOwnerDetails || null,
         }));
         const { error } = await supabaseRef.current.from('issues').upsert(payloads);
         if (error) handleSupabaseFailure(error);
@@ -5375,7 +5560,8 @@ export default function App() {
           isWorkingNow: isClosing ? false : i.isWorkingNow,
           timerStartedAt: isClosing ? null : i.timerStartedAt,
           activeWorker: isClosing ? null : i.activeWorker,
-          resolvedAt: isClosing ? new Date().toISOString() : i.resolvedAt,
+          resolvedAt: isClosing ? new Date().toISOString() : undefined,
+          closedBy: isClosing ? (i.closedBy || currentUser.name) : undefined,
           timeline: updatedTimeline,
         };
         updatedIssueToBroadcast = updated;
@@ -5436,7 +5622,8 @@ export default function App() {
           isWorkingNow: isClosing ? false : item.isWorkingNow,
           timerStartedAt: isClosing ? null : item.timerStartedAt,
           activeWorker: isClosing ? null : item.activeWorker,
-          resolvedAt: isClosing ? new Date().toISOString() : item.resolvedAt,
+          resolvedAt: isClosing ? new Date().toISOString() : undefined,
+          closedBy: isClosing ? (item.closedBy || currentUser.name) : undefined,
           timeline: updatedTimeline,
         };
         updatedIssuesToPersist.push(updated);
@@ -5542,8 +5729,11 @@ export default function App() {
   };
 
   // Resolve Ticket with Reason
-  const handleConfirmResolve = (issueId: string, reason: string) => {
+  const handleConfirmResolve = (issueId: string, reason: string, rootCause?: string, closedBy?: string) => {
     const nowIso = new Date().toISOString();
+    const nowLabel = new Date().toLocaleString('ar-EG');
+    const cleanRootCause = (rootCause || '').trim();
+    const closerName = (closedBy || '').trim() || currentUser.name;
     let resolvedIssueToBroadcast: Issue | null = null;
 
     const nextIssues = issuesRef.current.map((item) => {
@@ -5552,17 +5742,32 @@ export default function App() {
         updatedTimeline.unshift({
           id: `t-${Date.now()}`,
           time: 'الآن',
-          actor: currentUser.name,
+          actor: closerName,
           title: 'حل وإغلاق البلاغ 🟢',
-          details: `تم حل المشكلة واعتماد الإجراء: ${reason}`,
+          details: cleanRootCause
+            ? `تم حل المشكلة واعتماد الإجراء: ${reason} • السبب الجذري: ${cleanRootCause} • أُغلقت بواسطة: ${closerName}`
+            : `تم حل المشكلة واعتماد الإجراء: ${reason} • أُغلقت بواسطة: ${closerName}`,
           type: 'resolve',
         });
+
+        if (cleanRootCause && cleanRootCause !== (item.rootCause || '').trim()) {
+          updatedTimeline.unshift({
+            id: `t-rc-${Date.now() + 1}`,
+            time: nowLabel,
+            actor: closerName,
+            title: 'السبب الجذري (Root Cause)',
+            details: cleanRootCause,
+            type: 'resolve',
+          });
+        }
 
         const updatedComments = [...(item.comments || [])];
         updatedComments.push({
           id: `c-${Date.now()}`,
-          user: currentUser.name,
-          text: `🔒 تم حل وإغلاق التذكرة. الإجراء المعتمد: ${reason}`,
+          user: closerName,
+          text: cleanRootCause
+            ? `🔒 تم حل وإغلاق التذكرة بواسطة (${closerName}). الإجراء المعتمد: ${reason}\n📌 السبب الجذري (Root Cause): ${cleanRootCause}`
+            : `🔒 تم حل وإغلاق التذكرة بواسطة (${closerName}). الإجراء المعتمد: ${reason}`,
           time: 'الآن',
         });
 
@@ -5570,7 +5775,9 @@ export default function App() {
           ...item,
           status: 'Resolved' as IssueStatus,
           resolutionReason: reason,
+          rootCause: cleanRootCause || item.rootCause,
           resolvedAt: nowIso,
+          closedBy: closerName,
           isWorkingNow: false,
           activeWorker: null,
           comments: updatedComments,
@@ -6711,7 +6918,7 @@ export default function App() {
         { key: 'google_meet_rooms', data: liveMeetRooms, updated_at: nowIso },
         { key: 'managed_issues', data: liveManagedIssues, updated_at: nowIso },
         { key: 'saved_presentations', data: livePresentations, updated_at: nowIso },
-      ];
+      ].filter((row) => row.data !== null && row.data !== undefined);
 
       const { error: storeError } = await client.from('system_cloud_store').upsert(systemStorePayload, { onConflict: 'key' });
       if (storeError) {
@@ -7713,6 +7920,7 @@ export default function App() {
           mergedIntoTicketId: primaryTicketId,
           resolutionReason: `تم الدمج مع التذكرة الرئيسية ${primaryTicketId}`,
           resolvedAt: nowIso,
+          closedBy: currentUser.name,
           isWorkingNow: false,
           timeline: secTimeline,
         };
@@ -8699,6 +8907,7 @@ export default function App() {
         issue={resolvingIssue}
         cannedResponses={cannedResponses}
         issues={issues}
+        currentUserName={currentUser.name}
         onConfirmResolve={handleConfirmResolve}
       />
 

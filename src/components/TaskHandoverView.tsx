@@ -62,6 +62,7 @@ import {
 import { authFetch } from '../utils/authSession';
 import { useLanguage } from '../context/LanguageContext';
 import { ShiftDigestCard } from './ShiftDigestCard';
+import { ConfirmActionModal } from './ConfirmActionModal';
 
 const LOCAL_ROSTER_KEY = 'AMAN_TOOL_SHIFT_ROSTER_V1';
 const LOCAL_LOGS_KEY = 'AMAN_TOOL_HANDOVER_LOGS_V1';
@@ -168,6 +169,8 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
   const [newMemberGroup, setNewMemberGroup] = useState<ShiftTeamGroup>('sky');
   const [newMemberPhone, setNewMemberPhone] = useState('');
   const [showAddMember, setShowAddMember] = useState(false);
+  const [confirmDeleteWeekOpen, setConfirmDeleteWeekOpen] = useState(false);
+  const [deletingRoster, setDeletingRoster] = useState(false);
 
   const showToast = useCallback((type: 'success' | 'error' | 'info', text: string) => {
     setToast({ type, text });
@@ -906,6 +909,72 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
       showToast('info', `تم الحفظ محلياً (تعذر الحفظ بالخادم: ${err?.message || 'غير متصل'}).`);
     } finally {
       setSavingRoster(false);
+    }
+  };
+
+  const handleDeleteActiveWeek = async () => {
+    const sourceStore: ShiftRosterStore =
+      isEditingRoster && draftRoster
+        ? JSON.parse(JSON.stringify(draftRoster))
+        : JSON.parse(JSON.stringify(rosterStore));
+
+    const targetId = activeWeek.id;
+    const remainingWeeks = sourceStore.weeks.filter((w) => w.id !== targetId);
+
+    const nextStore: ShiftRosterStore =
+      remainingWeeks.length > 0
+        ? {
+            activeWeekId: remainingWeeks[0].id,
+            weeks: remainingWeeks,
+          }
+        : {
+            activeWeekId: targetId,
+            weeks: [
+              {
+                ...activeWeek,
+                members: [],
+                updatedAt: new Date().toISOString(),
+                updatedBy: currentUser?.name || currentUser?.username,
+              },
+            ],
+          };
+
+    setDeletingRoster(true);
+    try {
+      const resp = await authFetch('/api/handover/roster', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shiftRoster: nextStore }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.status !== 'ok') {
+        throw new Error(data.error || 'تعذر حذف الجدول الأسبوعي.');
+      }
+      const saved = normalizeRosterStore(data.shiftRoster || nextStore);
+      setRosterStore(saved);
+      try {
+        localStorage.setItem(LOCAL_ROSTER_KEY, JSON.stringify(saved));
+      } catch {}
+      setDraftRoster(null);
+      setIsEditingRoster(false);
+      setShowAddMember(false);
+      showToast(
+        'success',
+        remainingWeeks.length > 0
+          ? `تم حذف جدول الأسبوع (${activeWeek.label}) بنجاح.`
+          : `تم حذف بيانات جدول الأسبوع (${activeWeek.label}) بنجاح.`
+      );
+    } catch (err: any) {
+      try {
+        localStorage.setItem(LOCAL_ROSTER_KEY, JSON.stringify(nextStore));
+      } catch {}
+      setRosterStore(nextStore);
+      setDraftRoster(null);
+      setIsEditingRoster(false);
+      setShowAddMember(false);
+      showToast('info', `تم الحذف محلياً (تعذر المزامنة مع الخادم: ${err?.message || 'غير متصل'}).`);
+    } finally {
+      setDeletingRoster(false);
     }
   };
 
@@ -1902,11 +1971,20 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
                 <>
                   <button
                     type="button"
+                    onClick={() => setConfirmDeleteWeekOpen(true)}
+                    disabled={deletingRoster}
+                    className="px-3.5 py-2 rounded-xl border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Delete Schedule' : 'حذف الجدول'}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleCreateNextWeek}
                     className="px-3.5 py-2 rounded-xl border border-sky-300 dark:border-cyan-500/40 text-sky-800 dark:text-cyan-200 hover:bg-sky-50 dark:hover:bg-[#0E5A88] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>إضافة الأسبوع التالي</span>
+                    <span>{isEn ? 'Add Next Week' : 'إضافة الأسبوع التالي'}</span>
                   </button>
                   <button
                     type="button"
@@ -1914,7 +1992,7 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
                     className="px-4 py-2 rounded-xl bg-[#0077B6] hover:bg-[#006399] text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
-                    <span>تعديل الجدول</span>
+                    <span>{isEn ? 'Edit Schedule' : 'تعديل الجدول'}</span>
                   </button>
                 </>
               ) : (
@@ -2053,7 +2131,20 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {activeWeek.members.map((member) => {
+                  {activeWeek.members.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={isEditingRoster ? 9 : 8}
+                        className="border border-slate-500/40 px-4 py-8 text-center text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-[#041E30]"
+                        dir="auto"
+                      >
+                        {isEn
+                          ? 'No members in this schedule yet. Click "Edit Schedule" then "Add Member".'
+                          : 'لا يوجد موظفون في هذا الجدول حالياً — اضغط «تعديل الجدول» ثم «إضافة موظف» أو «استعادة الافتراضي».'}
+                      </td>
+                    </tr>
+                  ) : (
+                    activeWeek.members.map((member) => {
                     const groupStyle = TEAM_GROUP_STYLES[member.group] || TEAM_GROUP_STYLES.sky;
                     return (
                       <tr key={member.id}>
@@ -2146,7 +2237,8 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
                         )}
                       </tr>
                     );
-                  })}
+                  })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -2185,6 +2277,24 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
           </div>
         </div>
       )}
+
+      <ConfirmActionModal
+        isOpen={confirmDeleteWeekOpen}
+        title={isEn ? 'Delete Weekly Schedule' : 'حذف الجدول الأسبوعي'}
+        message={
+          allWeeks.length > 1
+            ? isEn
+              ? `Are you sure you want to delete the schedule "${activeWeek.label}"? It will be permanently removed for the entire team.`
+              : `هل أنت متأكد من حذف جدول الأسبوع «${activeWeek.label}»؟ سيتم حذفه نهائياً لجميع أعضاء الفريق.`
+            : isEn
+            ? `This is the only schedule week ("${activeWeek.label}"). Confirming will clear all rows from this table so you can start fresh.`
+            : `هذا هو الجدول الوحيد المعروض حالياً («${activeWeek.label}»). عند التأكيد سيتم إفراغ جميع الصفوف من الجدول لتتمكن من إعداده من جديد.`
+        }
+        confirmLabel={isEn ? 'Delete Schedule' : 'حذف الجدول'}
+        cancelLabel={isEn ? 'Cancel' : 'إلغاء'}
+        onConfirm={handleDeleteActiveWeek}
+        onCancel={() => setConfirmDeleteWeekOpen(false)}
+      />
     </div>
   );
 };

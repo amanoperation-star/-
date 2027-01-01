@@ -8,7 +8,7 @@ export function exportTicketsToCSV(issues: Issue[], filename?: string) {
   }
 
   let csvContent = '\uFEFF'; // UTF-8 BOM for Excel Arabic support
-  csvContent += 'كود المشكلة,اسم العميل,البريد الإلكتروني,الوسم,نوع المشكلة,الوصف,الفريق المستلم,المسؤول الحالي,نوع المسؤول,الجهة الخارجية,رقم بلاغ المورد,هاتف المسؤول الخارجي,الأولوية,الحالة,وقت العمل (دقائق),تقييم CSAT,تاريخ الإنشاء,موعد SLA\n';
+  csvContent += 'كود المشكلة,اسم العميل,البريد الإلكتروني,الوسم,نوع المشكلة,الوصف,الخدمة / النظام,الخطوة القادمة,الإدارة المسؤولة (RC Owner),القسم (Department),السبب الجذري (Root Cause),أُغلقت بواسطة (Closed By),الفريق المستلم,المسؤول الحالي,نوع المسؤول,الجهة الخارجية,رقم بلاغ المورد,هاتف المسؤول الخارجي,الأولوية,الحالة,وقت العمل (دقائق),تقييم CSAT,تاريخ الإنشاء,موعد SLA\n';
 
   issues.forEach((item) => {
     const workMin = Math.round((item.workTime || 0) / 60);
@@ -24,6 +24,12 @@ export function exportTicketsToCSV(issues: Issue[], filename?: string) {
       `"${(item.tag || '').replace(/"/g, '""')}"`,
       `"${(item.type || '').replace(/"/g, '""')}"`,
       `"${(item.desc || '').replace(/"/g, '""')}"`,
+      `"${(item.serviceSystem || '').replace(/"/g, '""')}"`,
+      `"${(item.nextStep || '').replace(/"/g, '""')}"`,
+      `"${(item.rcOwner || '').replace(/"/g, '""')}"`,
+      `"${(item.rcDepartment || '').replace(/"/g, '""')}"`,
+      `"${(item.rootCause || '').replace(/"/g, '""')}"`,
+      `"${(item.closedBy || '').replace(/"/g, '""')}"`,
       `"${(item.assigned || '').replace(/"/g, '""')}"`,
       `"${(item.owner || '').replace(/"/g, '""')}"`,
       `"${ownerType}"`,

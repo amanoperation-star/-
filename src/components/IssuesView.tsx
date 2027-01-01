@@ -22,8 +22,11 @@ import {
   List,
   Upload,
   Plus,
-  Headset,
-  Server
+  Server,
+  BarChart3,
+  ChevronUp,
+  ChevronDown,
+  Layers
 } from 'lucide-react';
 import { Issue, AppUser, Priority, IssueStatus, CategoryRule } from '../types';
 import { isTicketSlaBreached, getRemainingTimeFormatted, formatSecondsToHMS, calculateEffectiveWorkTime } from '../utils/sla';
@@ -40,6 +43,8 @@ import { StaleTicketsBanner } from './StaleTicketsBanner';
 import { getStaleTickets, formatIdleDaysAr } from '../utils/staleTickets';
 import { IssuesAnalyticsPanel } from './IssuesAnalyticsPanel';
 import { LivePlaybookPanel } from './LivePlaybookPanel';
+import { AmanToolLogo } from './AmanToolLogo';
+import { ToolLogoMark } from './ToolLogoMark';
 
 interface IssuesViewProps {
   issues: Issue[];
@@ -122,6 +127,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [showGuide, setShowGuide] = useState(true);
   const [whatsAppIssue, setWhatsAppIssue] = useState<Issue | null>(null);
   const [draggedOverCol, setDraggedOverCol] = useState<string | null>(null);
   const [isSheetImportOpen, setIsSheetImportOpen] = useState(false);
@@ -224,6 +230,10 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
         item.owner.toLowerCase().includes(q) ||
         item.type.toLowerCase().includes(q) ||
         (item.serviceSystem && item.serviceSystem.toLowerCase().includes(q)) ||
+        (item.rcOwner && item.rcOwner.toLowerCase().includes(q)) ||
+        (item.rcDepartment && item.rcDepartment.toLowerCase().includes(q)) ||
+        (item.rootCause && item.rootCause.toLowerCase().includes(q)) ||
+        (item.closedBy && item.closedBy.toLowerCase().includes(q)) ||
         (item.externalOwnerDetails?.company && item.externalOwnerDetails.company.toLowerCase().includes(q)) ||
         (item.externalOwnerDetails?.name && item.externalOwnerDetails.name.toLowerCase().includes(q)) ||
         (item.externalOwnerDetails?.externalTicketId && item.externalOwnerDetails.externalTicketId.toLowerCase().includes(q));
@@ -263,64 +273,172 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Unified Section Header & Quick Guide — Direct Tickets & Technical Issues Log */}
-      <div className="rounded-2xl bg-gradient-to-l from-sky-600 to-blue-700 dark:from-sky-900/90 dark:to-blue-950/90 border border-sky-400/35 px-4 py-3.5 text-white shadow-sm space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-              <Headset className="w-5 h-5 text-white" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm sm:text-base font-black text-white">
-                  {isEn ? 'Direct Client Tickets & Technical Issues' : 'بلاغات العملاء المباشرة'}
-                </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/20 text-white border border-white/25">
-                  {isEn ? 'Unified Log' : 'سجل موحّد لكل البلاغات والمشاكل'}
-                </span>
-              </div>
-              <p className="text-[11px] text-sky-100/90 mt-0.5">
-                {isEn
-                  ? 'Central hub to log and track all client requests, technical issues, and affected systems with full SLA & history.'
-                  : 'المركز الرئيسي لتسجيل ومتابعة بلاغات العملاء والمشاكل الفنية والأنظمة مع عداد SLA وسجل الإجراءات الكامل.'}
-              </p>
-            </div>
-          </div>
-        </div>
+      {/* Unified Section Header & Quick Guide — Branded أمان | TOOL Identity */}
+      <section className="relative rounded-2xl bg-white dark:bg-gradient-to-br dark:from-[#03233B] dark:via-[#02192D] dark:to-[#011322] border border-[#00518A]/18 dark:border-[#00B5C5]/30 shadow-[0_8px_28px_-12px_rgba(0,81,138,0.16)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.65)] overflow-hidden">
+        {/* Top AMAN Orange -> TOOL Turquoise -> Electric Blue Brand Bar */}
+        <div className="h-[3px] w-full bg-gradient-to-r from-[#F36B32] via-[#00B5C5] to-[#0866FF]" />
+        {/* Ambient corner glow matching AMAN | TOOL surface depth */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 -end-16 w-52 h-52 rounded-full bg-[#00B5C5]/10 dark:bg-[#00D5E5]/10 blur-3xl"
+        />
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
-          <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2">
-            <div className="font-black text-white mb-0.5">
-              {isEn ? 'What gets logged here' : 'إيه اللي بيتسجل هنا؟'}
+        <div className="relative px-4 sm:px-5 py-4 space-y-4">
+          {/* Header Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              {/* Branded TOOL 3D Medallion */}
+              <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-[#02213A] via-[#003E6B] to-[#00518A] border border-[#00D5E5]/40 shadow-[0_8px_20px_-6px_rgba(0,181,197,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] flex items-center justify-center shrink-0">
+                <ToolLogoMark className="w-7 h-6 drop-shadow-[0_2px_6px_rgba(0,213,229,0.45)]" />
+                <svg
+                  viewBox="0 0 12 12"
+                  className="absolute top-1.5 end-1.5 w-2 h-2"
+                  aria-hidden="true"
+                >
+                  <polygon points="0,6 12,0 12,12" fill="#F36B32" />
+                </svg>
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm sm:text-base font-extrabold text-[#003B66] dark:text-white tracking-tight">
+                    {isEn ? 'Direct Client Tickets & Technical Issues' : 'بلاغات العملاء المباشرة'}
+                  </h2>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-[#00B5C5]/45 text-xs">
+                    ·
+                  </span>
+                  <span className="text-[11px] font-bold text-[#0082B8] dark:text-[#69E8F0]">
+                    {isEn ? 'Unified AMAN Operations Log' : 'سجل أمان الموحّد'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-sky-100/75 mt-0.5 leading-relaxed">
+                  {isEn
+                    ? 'Central hub to log and track all client requests, technical issues, and affected systems with full SLA & history.'
+                    : 'المركز الرئيسي لتسجيل ومتابعة بلاغات العملاء والمشاكل الفنية والأنظمة مع عداد SLA وسجل الإجراءات الكامل.'}
+                </p>
+              </div>
             </div>
-            <p className="text-sky-100/90 leading-snug">
-              {isEn
-                ? 'Everything in one place: client complaints & requests, technical incidents, affected systems/services, and vendor cases.'
-                : 'كل التذاكر في مكان واحد: شكاوى وطلبات العملاء، المشاكل الفنية، وأعطال الأنظمة والخدمات أو الجهات الخارجية.'}
-            </p>
-          </div>
-          <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2">
-            <div className="font-black text-white mb-0.5">
-              {isEn ? 'Tracked details' : 'البيانات المتابعة هنا'}
+
+            <div className="flex items-center gap-3 shrink-0">
+              {/* Official أمان | TOOL Lockup (adaptive light/dark) */}
+              <div className="hidden sm:flex items-center pe-2 border-e border-slate-200 dark:border-[#00B5C5]/20">
+                <AmanToolLogo variant="light" size="sm" systemName="TOOL" className="dark:hidden" />
+                <AmanToolLogo variant="dark" size="sm" systemName="TOOL" className="hidden dark:inline-flex" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowGuide((v) => !v)}
+                className="px-3.5 py-1.5 rounded-lg border border-[#00518A]/20 dark:border-[#00B5C5]/30 bg-slate-50 dark:bg-[#04243D]/85 hover:bg-[#00B5C5]/10 dark:hover:bg-[#00B5C5]/18 text-[11px] font-bold text-[#00518A] dark:text-[#69E8F0] flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>{showGuide ? (isEn ? 'Hide Guide' : 'إخفاء الدليل') : isEn ? 'Quick Guide' : 'دليل السجل'}</span>
+                {showGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
             </div>
-            <p className="text-sky-100/90 leading-snug">
-              {isEn
-                ? 'Service/System, next step, last action & history timeline, ticket opener, live SLA & work timer, and 2-day alert.'
-                : 'الخدمة / النظام + الخطوة القادمة + آخر إجراء وسجل التحديثات + فاتح التذكرة + SLA وعداد العمل + تنبيه اليومين.'}
-            </p>
           </div>
-          <div className="rounded-xl bg-sky-950/35 border border-white/15 px-3 py-2">
-            <div className="font-black text-cyan-200 mb-0.5">
-              {isEn ? 'Live analytics & table' : 'التحليلات والمتابعة الفورية'}
+
+          {/* 3 Brand-Aligned أمان | TOOL Feature Cards */}
+          {showGuide && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+              {/* Card 1: أمان Navy + Signature #F36B32 Orange Triangle */}
+              <div className="group relative rounded-xl bg-gradient-to-b from-slate-50/95 to-white dark:from-[#042540]/95 dark:to-[#021729]/95 border border-[#00518A]/18 dark:border-[#F36B32]/30 hover:border-[#F36B32]/55 dark:hover:border-[#F36B32]/60 shadow-xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden transition-transform duration-200 hover:-translate-y-0.5">
+                <div className="h-[2.5px] w-full bg-gradient-to-r from-[#F36B32] via-[#F36B32]/80 to-[#00518A]" />
+                <div className="p-3.5 flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#00518A] to-[#0078BD] border border-[#F36B32]/45 text-white shadow-[0_6px_14px_-5px_rgba(243,107,50,0.45)] flex items-center justify-center shrink-0">
+                    <Layers className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#F36B32] tabular-nums">
+                      <svg viewBox="0 0 10 10" className="w-2 h-2 shrink-0" aria-hidden="true">
+                        <polygon points="0,5 10,0 10,10" fill="#F36B32" />
+                      </svg>
+                      <span>{isEn ? '01 · AMAN Scope' : '01 · نطاق أمان'}</span>
+                    </div>
+                    <h3 className="font-extrabold text-[#003B66] dark:text-white text-xs sm:text-[13px] leading-snug">
+                      {isEn ? 'What gets logged here' : 'إيه اللي بيتسجل هنا؟'}
+                    </h3>
+                    <p className="text-slate-600 dark:text-sky-100/75 leading-relaxed">
+                      {isEn
+                        ? 'Client complaints & requests, technical incidents, affected services/systems, and external vendor cases.'
+                        : 'شكاوى وطلبات العملاء، المشاكل الفنية، وأعطال الأنظمة والخدمات أو الجهات الخارجية في مكان واحد.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 2: TOOL Signature Turquoise Gradient (#0082B8 -> #00B5C5 -> #00D5E5) */}
+              <div className="group relative rounded-xl bg-gradient-to-b from-cyan-50/50 to-white dark:from-[#042842]/95 dark:to-[#02192B]/95 border border-[#00B5C5]/28 dark:border-[#00D5E5]/32 hover:border-[#00B5C5]/65 dark:hover:border-[#00D5E5]/65 shadow-xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden transition-transform duration-200 hover:-translate-y-0.5">
+                <div className="h-[2.5px] w-full bg-gradient-to-r from-[#0082B8] via-[#00B5C5] to-[#00D5E5]" />
+                <div className="p-3.5 flex items-start gap-3">
+                  <div
+                    className="w-9 h-9 rounded-xl border border-[#69E8F0]/45 text-white shadow-[0_6px_14px_-5px_rgba(0,213,229,0.5)] flex items-center justify-center shrink-0"
+                    style={{ background: 'linear-gradient(135deg, #0082B8 0%, #00B5C5 58%, #00D5E5 100%)' }}
+                  >
+                    <Clock className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#0082B8] dark:text-[#00D5E5] tabular-nums">
+                      <span>{isEn ? '02 · TOOL Tracking' : '02 · متابعة TOOL'}</span>
+                    </div>
+                    <h3 className="font-extrabold text-[#003B66] dark:text-white text-xs sm:text-[13px] leading-snug">
+                      {isEn ? 'Tracked details' : 'البيانات المتابعة هنا'}
+                    </h3>
+                    <div className="grid grid-cols-2 gap-x-2.5 gap-y-1 text-[10.5px] text-slate-600 dark:text-sky-100/85">
+                      {[
+                        isEn ? 'Service / System' : 'الخدمة / النظام',
+                        isEn ? 'Next Step' : 'الخطوة القادمة',
+                        isEn ? 'Last Action & Log' : 'آخر إجراء والتحديثات',
+                        isEn ? 'Opened By' : 'فاتح التذكرة',
+                        isEn ? 'SLA & Work Timer' : 'SLA وعداد العمل',
+                        isEn ? '2-Day Idle Alert' : 'تنبيه اليومين',
+                      ].map((item) => (
+                        <span key={item} className="inline-flex items-center gap-1.5 truncate">
+                          <span aria-hidden="true" className="w-1.5 h-1.5 rotate-45 bg-[#00B5C5] dark:bg-[#00D5E5] shrink-0" />
+                          <span className="truncate">{item}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 3: TOOL Emblem Spectrum (#00B4C7 -> #0866FF -> #8B24FF) */}
+              <div className="group relative rounded-xl bg-gradient-to-b from-sky-50/60 to-white dark:from-[#052947]/95 dark:to-[#03182E]/95 border border-[#0866FF]/22 dark:border-[#38BDF8]/32 hover:border-[#0866FF]/55 dark:hover:border-[#60A5FA]/65 shadow-xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden transition-transform duration-200 hover:-translate-y-0.5">
+                <div className="h-[2.5px] w-full bg-gradient-to-r from-[#00B4C7] via-[#0866FF] to-[#8B24FF]" />
+                <div className="p-3.5 flex items-start gap-3">
+                  <div
+                    className="w-9 h-9 rounded-xl border border-white/25 text-white shadow-[0_6px_14px_-5px_rgba(8,102,255,0.48)] flex items-center justify-center shrink-0"
+                    style={{ background: 'linear-gradient(135deg, #00B4C7 0%, #0866FF 55%, #8B24FF 100%)' }}
+                  >
+                    <BarChart3 className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#0866FF] dark:text-[#69E8F0] tabular-nums">
+                      <span>{isEn ? '03 · أمان | TOOL Insights' : '03 · تحليلات أمان | TOOL'}</span>
+                    </div>
+                    <h3 className="font-extrabold text-[#003B66] dark:text-white text-xs sm:text-[13px] leading-snug">
+                      {isEn ? 'Live analytics & table' : 'التحليلات والمتابعة الفورية'}
+                    </h3>
+                    <p className="text-slate-600 dark:text-sky-100/75 leading-relaxed">
+                      {isEn ? (
+                        <>
+                          Top affected systems and status distribution with click-to-filter synced directly to the{' '}
+                          <span className="font-bold text-[#0082B8] dark:text-[#69E8F0]">Technical Issues Log Table</span>.
+                        </>
+                      ) : (
+                        <>
+                          عرض فوري لأبرز الأنظمة تأثراً وتوزيع الحالات مع تصفية مباشرة داخل{' '}
+                          <span className="font-bold text-[#0082B8] dark:text-[#69E8F0]">«جدول سجل المشاكل الفنية»</span>.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
-            <p className="text-sky-100/90 leading-snug">
-              {isEn
-                ? 'Top affected systems and status distribution with click-to-filter synced directly to the Technical Issues Log Table.'
-                : 'عرض فوري لأبرز الأنظمة تأثراً وتوزيع الحالات مع تصفية مباشرة داخل «جدول سجل المشاكل الفنية».'}
-            </p>
-          </div>
+          )}
         </div>
-      </div>
+      </section>
 
       {/* Professional Stale Tickets Radar (2+ days open without any comment) */}
       <StaleTicketsBanner
@@ -866,6 +984,30 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                         >
                           {isEn ? 'Service / System' : 'الخدمة / النظام'}
                         </th>
+                        <th
+                          className="py-2.5 px-2.5 min-w-[145px] whitespace-nowrap"
+                          title="الإدارة المسؤولة (RC Owner)"
+                        >
+                          {isEn ? 'Responsible Dept (RC Owner)' : 'الإدارة المسؤولة (RC Owner)'}
+                        </th>
+                        <th
+                          className="py-2.5 px-2.5 min-w-[125px] whitespace-nowrap"
+                          title="Department"
+                        >
+                          Department
+                        </th>
+                        <th
+                          className="py-2.5 px-2.5 min-w-[175px] whitespace-nowrap"
+                          title="Root Cause"
+                        >
+                          Root Cause
+                        </th>
+                        <th
+                          className="py-2.5 px-2.5 min-w-[135px] whitespace-nowrap"
+                          title="أُغلقت بواسطة (Closed By)"
+                        >
+                          {isEn ? 'Closed By' : 'أُغلقت بواسطة'}
+                        </th>
                         <th className="py-2.5 px-2.5 w-36">{isEn ? 'Assignee' : 'المُسنَد إليه'}</th>
                         <th className="py-2.5 px-2.5 w-28 whitespace-nowrap">{isEn ? 'Work Timer' : 'عداد العمل'}</th>
                         <th className="py-2.5 px-2.5 w-20 text-center whitespace-nowrap">{isEn ? 'Priority' : 'الأولوية'}</th>
@@ -877,7 +1019,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     <tbody className="divide-y divide-slate-150 dark:divide-slate-800/70 text-xs">
                       {filteredIssues.length === 0 ? (
                         <tr>
-                          <td colSpan={11} className="text-center py-10 text-slate-500 dark:text-slate-400">
+                          <td colSpan={15} className="text-center py-10 text-slate-500 dark:text-slate-400">
                             <div className="max-w-md mx-auto space-y-2.5">
                               <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
                                 {filterStatus === 'Open'
@@ -1095,6 +1237,101 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                       className="inline-block text-[11px] font-semibold text-sky-700 dark:text-sky-300 max-w-[170px] truncate align-middle"
                                     >
                                       {srv}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400 dark:text-slate-600">—</span>
+                                  );
+                                })()}
+                              </td>
+
+                              {/* Standalone Column: RC Owner */}
+                              <td className="py-2 px-2.5">
+                                {(() => {
+                                  let rcOwn = (item.rcOwner || '').trim();
+                                  if (!rcOwn && Array.isArray(item.timeline)) {
+                                    for (let idx = 0; idx < item.timeline.length; idx += 1) {
+                                      const ev = item.timeline[idx];
+                                      if (
+                                        (ev?.title === 'الإدارة المسؤولة (RC Owner)' ||
+                                          ev?.title === 'مسؤول السبب الجذري (RC Owner)') &&
+                                        ev.details &&
+                                        ev.details !== 'غير محدد'
+                                      ) {
+                                        rcOwn = ev.details.trim();
+                                        break;
+                                      }
+                                    }
+                                  }
+                                  return rcOwn ? (
+                                    <span dir="auto" title={rcOwn} className="inline-block text-[11px] font-bold text-[#00518A] dark:text-[#69E8F0] max-w-[130px] truncate align-middle">
+                                      {rcOwn}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400 dark:text-slate-600">—</span>
+                                  );
+                                })()}
+                              </td>
+
+                              {/* Standalone Column: Department */}
+                              <td className="py-2 px-2.5">
+                                {(() => {
+                                  let rcDept = (item.rcDepartment || '').trim();
+                                  if (!rcDept && Array.isArray(item.timeline)) {
+                                    for (let idx = 0; idx < item.timeline.length; idx += 1) {
+                                      const ev = item.timeline[idx];
+                                      if (ev?.title === 'القسم (Department)' && ev.details && ev.details !== 'غير محدد') {
+                                        rcDept = ev.details.trim();
+                                        break;
+                                      }
+                                    }
+                                  }
+                                  return rcDept ? (
+                                    <span dir="auto" title={rcDept} className="inline-block text-[11px] font-semibold text-[#F36B32] max-w-[130px] truncate align-middle">
+                                      {rcDept}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400 dark:text-slate-600">—</span>
+                                  );
+                                })()}
+                              </td>
+
+                              {/* Standalone Column: Root Cause */}
+                              <td className="py-2 px-2.5">
+                                {(() => {
+                                  let rcTxt = (item.rootCause || '').trim();
+                                  if (!rcTxt && Array.isArray(item.timeline)) {
+                                    for (let idx = 0; idx < item.timeline.length; idx += 1) {
+                                      const ev = item.timeline[idx];
+                                      if (ev?.title === 'السبب الجذري (Root Cause)' && ev.details && ev.details !== 'غير محدد') {
+                                        rcTxt = ev.details.trim();
+                                        break;
+                                      }
+                                    }
+                                  }
+                                  return rcTxt ? (
+                                    <span dir="auto" title={rcTxt} className="inline-block text-[11px] text-slate-600 dark:text-slate-300 max-w-[180px] truncate align-middle">
+                                      {rcTxt}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400 dark:text-slate-600">—</span>
+                                  );
+                                })()}
+                              </td>
+
+                              {/* Standalone Column: Closed By */}
+                              <td className="py-2 px-2.5">
+                                {(() => {
+                                  const isClosedState = item.status === 'Resolved' || item.status === 'Closed';
+                                  let closer = (item.closedBy || '').trim();
+                                  if (!closer && isClosedState && Array.isArray(item.timeline)) {
+                                    const ev = item.timeline.find(
+                                      (t) => t?.type === 'resolve' || (t?.title || '').includes('حل وإغلاق')
+                                    );
+                                    if (ev?.actor) closer = ev.actor.trim();
+                                  }
+                                  return closer ? (
+                                    <span dir="auto" title={closer} className="inline-block text-[11px] font-bold text-emerald-700 dark:text-emerald-400 max-w-[130px] truncate align-middle">
+                                      {closer}
                                     </span>
                                   ) : (
                                     <span className="text-[11px] text-slate-400 dark:text-slate-600">—</span>

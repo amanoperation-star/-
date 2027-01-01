@@ -135,6 +135,8 @@ export const IssueModal: React.FC<IssueModalProps> = ({
   const [attachment, setAttachment] = useState<{ name: string; url: string; size?: string } | undefined>(undefined);
   const [serviceSystem, setServiceSystem] = useState('');
   const [nextStep, setNextStep] = useState('');
+  const [rcOwner, setRcOwner] = useState('');
+  const [rcDepartment, setRcDepartment] = useState('');
   const [lastAction, setLastAction] = useState('');
   const [actionNotes, setActionNotes] = useState('');
   const [showActionUpdate, setShowActionUpdate] = useState(false);
@@ -250,6 +252,13 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       };
       setServiceSystem(initialData.serviceSystem || findLatestMeta('تحديد الخدمة / النظام') || '');
       setNextStep(initialData.nextStep || findLatestMeta('تحديث الخطوة القادمة') || '');
+      setRcOwner(
+        initialData.rcOwner ||
+          findLatestMeta('الإدارة المسؤولة (RC Owner)') ||
+          findLatestMeta('مسؤول السبب الجذري (RC Owner)') ||
+          ''
+      );
+      setRcDepartment(initialData.rcDepartment || findLatestMeta('القسم (Department)') || '');
       setLastAction('');
       setActionNotes('');
       setShowActionUpdate(false);
@@ -282,6 +291,8 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       setAttachment(undefined);
       setServiceSystem('');
       setNextStep('');
+      setRcOwner('');
+      setRcDepartment('');
       setLastAction('');
       setActionNotes('');
       setShowActionUpdate(false);
@@ -416,6 +427,8 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       attachment,
       serviceSystem: serviceSystem.trim() || undefined,
       nextStep: nextStep.trim() || undefined,
+      rcOwner: rcOwner.trim() || undefined,
+      rcDepartment: rcDepartment.trim() || undefined,
       lastAction: lastAction.trim() || undefined,
       lastActionAt: lastAction.trim() ? new Date().toISOString() : undefined,
       initialActionNotes: actionNotes.trim() || undefined,
@@ -966,6 +979,74 @@ export const IssueModal: React.FC<IssueModalProps> = ({
             dir="auto"
             className="w-full bg-white dark:bg-slate-950/70 border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-medium text-xs placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
           />
+        </div>
+
+        {/* Standalone Field: الإدارة المسؤولة (RC Owner) */}
+        <div>
+          <label className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200 text-[11px] mb-1">
+            <Building2 className="w-3 h-3 text-[#F36B32] shrink-0" />
+            <span>الإدارة المسؤولة (RC Owner)</span>
+          </label>
+          <input
+            type="text"
+            list="issue-rc-owner-suggestions"
+            value={rcOwner}
+            onChange={(e) => setRcOwner(e.target.value)}
+            placeholder="مثال: الإدارة الهندسية / البنية التحتية / المزود الخارجي"
+            dir="auto"
+            className="w-full bg-white dark:bg-slate-950/70 border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-medium text-xs placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#F36B32]/60"
+          />
+          <datalist id="issue-rc-owner-suggestions">
+            {Array.from(
+              new Set([
+                ...categories.map((c) => c.assignedTeam).filter(Boolean),
+                ...issues.map((i) => (i.rcOwner || '').trim()).filter(Boolean),
+                'الإدارة الفنية والتكامل',
+                'إدارة الشبكات والبنية التحتية',
+                'إدارة التشغيل والعمليات',
+                'إدارة قواعد البيانات',
+                'إدارة أمن المعلومات',
+                'الجهة / المزود الخارجي',
+              ])
+            ).map((name) => (
+              <option key={`rco-${name}`} value={name} />
+            ))}
+          </datalist>
+        </div>
+
+        {/* Standalone Field: Department */}
+        <div>
+          <label className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200 text-[11px] mb-1">
+            <Building2 className="w-3 h-3 text-[#00B5C5] shrink-0" />
+            <span>Department</span>
+          </label>
+          <input
+            type="text"
+            list="issue-rc-dept-suggestions"
+            value={rcDepartment}
+            onChange={(e) => setRcDepartment(e.target.value)}
+            placeholder="مثال: Backend / Network / Biller / Operations"
+            dir="auto"
+            className="w-full bg-white dark:bg-slate-950/70 border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-medium text-xs placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#00B5C5]/60"
+          />
+          <datalist id="issue-rc-dept-suggestions">
+            {Array.from(
+              new Set([
+                ...categories.map((c) => c.assignedTeam).filter(Boolean),
+                ...issues.map((i) => (i.rcDepartment || '').trim()).filter(Boolean),
+                'IT Support',
+                'Backend / Engineering',
+                'Network & Infrastructure',
+                'Database',
+                'DevOps / Cloud',
+                'External Vendor / Biller',
+                'Operations',
+                'Security',
+              ])
+            ).map((dept) => (
+              <option key={`rcd-${dept}`} value={dept} />
+            ))}
+          </datalist>
         </div>
       </div>
 

@@ -64,6 +64,8 @@ import {
   Camera,
 } from 'lucide-react';
 import { UserAvatar, compressAvatarToDataUrl, isAvatarImageUrl } from './UserAvatar';
+import { ToolLogoMark } from './ToolLogoMark';
+import { AmanToolLogo } from './AmanToolLogo';
 import { uploadAttachmentToSupabaseStorage } from '../utils/cloudSyncLog';
 import { AppUser, CategoryRule, SoundSettings, SupabaseConfig, AuditLog, Issue, Priority, GeneralSettings, SystemBackupData, ExternalVendor, CabBusinessActivity, CrisisIncident, PersonalTask, SlaSettings } from '../types';
 import { SyncConnectionStatus, ActiveUserPresence } from '../utils/realtimeSync';
@@ -938,201 +940,234 @@ export const AdminView: React.FC<AdminViewProps> = ({
   return (
     <div className="space-y-6">
       {/* ======================================================== */}
-      {/* Modern Executive Top Banner with Live KPI Health Badges  */}
+      {/* Clean Structured Executive Header — أمان | TOOL Identity */}
       {/* ======================================================== */}
-      <div className="relative bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white p-5 sm:p-6 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-full bg-gradient-to-l from-indigo-500/15 via-purple-500/10 to-transparent pointer-events-none" />
-        <div className="absolute -bottom-8 left-16 w-48 h-24 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+      <section className="relative rounded-2xl bg-white dark:bg-gradient-to-br dark:from-[#03233B] dark:via-[#02192D] dark:to-[#011322] border border-[#00518A]/18 dark:border-[#00B5C5]/30 shadow-[0_8px_28px_-12px_rgba(0,81,138,0.16)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.65)] overflow-hidden">
+        {/* Top AMAN Orange -> TOOL Turquoise -> Electric Blue Brand Bar */}
+        <div className="h-[3px] w-full bg-gradient-to-r from-[#F36B32] via-[#00B5C5] to-[#0866FF]" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-20 -end-16 w-60 h-60 rounded-full bg-[#00B5C5]/10 dark:bg-[#00D5E5]/10 blur-3xl"
+        />
 
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          {/* Title & Description */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-3 py-1 rounded-full text-xs font-extrabold tracking-wider inline-flex items-center gap-1.5 shadow-xs">
-                <ShieldCheck className="w-4 h-4 text-indigo-400" />
-                <span>مركز الإدارة والحوكمة الشاملة (Admin Enterprise Hub)</span>
-              </span>
-              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold">
-                v8.5 Pro
-              </span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              إدارة المنظومة، المستخدمين، اتفاقيات SLA، والتكامل السحابي
-            </h2>
-            <p className="text-xs text-slate-300/80 max-w-2xl leading-relaxed">
-              تحكم كامل في قواعد التوجيه الآلي، فرق العمل، الصلاحيات المخصصة، التنبيهات الصوتية، والنسخ الاحتياطي والمزامنة السحابية.
-            </p>
-
-            {/* Quick Live KPI Badges Bar */}
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-              <div className="bg-slate-900/80 border border-slate-700/80 px-3 py-1 rounded-xl flex items-center gap-1.5 text-slate-300">
-                <Users className="w-3.5 h-3.5 text-indigo-400" />
-                <span>المستخدمين: <strong className="text-white font-mono">{users.length}</strong></span>
-              </div>
-              <div className="bg-slate-900/80 border border-slate-700/80 px-3 py-1 rounded-xl flex items-center gap-1.5 text-slate-300">
-                <FolderTree className="w-3.5 h-3.5 text-cyan-400" />
-                <span>الأقسام: <strong className="text-white font-mono">{categories.length}</strong></span>
-              </div>
-              <div className="bg-slate-900/80 border border-slate-700/80 px-3 py-1 rounded-xl flex items-center gap-1.5 text-slate-300">
-                <Cloud className={`w-3.5 h-3.5 ${supabaseConfig.connected ? 'text-emerald-400' : 'text-amber-400'}`} />
-                <span>
-                  السحابة:{' '}
-                  <strong className={`${supabaseConfig.connected ? 'text-emerald-400' : 'text-amber-300'} font-bold`}>
-                    {supabaseConfig.connected ? 'متصلة وتلقائية' : 'وضع محلي'}
-                  </strong>
-                </span>
-              </div>
-              <div className="bg-slate-900/80 border border-slate-700/80 px-3 py-1 rounded-xl flex items-center gap-1.5 text-slate-300">
-                <Star className="w-3.5 h-3.5 text-amber-400" />
-                <span>مؤشر CSAT: <strong className="text-amber-300 font-mono">{avgCsat}</strong></span>
-              </div>
-            </div>
-
-            {/* System-style Last Cloud Sync Status Bar */}
-            <div
-              className={`mt-2 inline-flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-full border backdrop-blur-xs text-xs transition-colors ${
-                supabaseConfig.connected
-                  ? 'bg-emerald-950/60 border-emerald-500/35 text-emerald-200'
-                  : 'bg-rose-950/50 border-rose-500/35 text-rose-200'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5 font-bold">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    supabaseConfig.connected
-                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
-                      : 'bg-rose-400'
-                  }`}
-                />
-                <span>{supabaseConfig.connected ? 'السحابة متصلة' : 'غير متصل بالسحابة'}</span>
-              </span>
-              <span className="w-px h-3.5 bg-white/15" aria-hidden="true" />
-              <span className="inline-flex items-center gap-1.5 font-semibold text-white/90">
-                <Clock className={`w-3.5 h-3.5 ${supabaseConfig.connected ? 'text-emerald-300' : 'text-rose-300'}`} />
-                <span className="text-slate-300">آخر مزامنة:</span>
-                <strong className="font-mono text-white tracking-tight">
-                  {supabaseConfig.lastSync || 'لم تتم بعد'}
-                </strong>
-              </span>
-              <button
-                type="button"
-                disabled={isTestingSb}
-                onClick={async () => {
-                  setIsTestingSb(true);
-                  try {
-                    await Promise.resolve(onSyncSupabaseNow());
-                  } finally {
-                    setIsTestingSb(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] transition disabled:opacity-60 cursor-pointer"
-                title="مزامنة الآن"
+        {/* Primary Header Row: Brand & Title + Single-Line Toolbar */}
+        <div className="relative z-10 px-5 sm:px-6 py-4 sm:py-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          {/* Title Zone */}
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            {/* Branded TOOL 3D Medallion */}
+            <div className="relative w-12 h-12 rounded-xl bg-gradient-to-br from-[#02213A] via-[#003E6B] to-[#00518A] border border-[#00D5E5]/40 shadow-[0_8px_20px_-6px_rgba(0,181,197,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] flex items-center justify-center shrink-0">
+              <ToolLogoMark className="w-7 h-6 drop-shadow-[0_2px_6px_rgba(0,213,229,0.45)]" />
+              <svg
+                viewBox="0 0 12 12"
+                className="absolute top-1.5 end-1.5 w-2 h-2"
+                aria-hidden="true"
               >
-                <RefreshCw className={`w-3 h-3 ${isTestingSb ? 'animate-spin' : ''}`} />
-                <span>{isTestingSb ? 'جارٍ...' : 'مزامنة الآن'}</span>
-              </button>
+                <polygon points="0,6 12,0 12,12" fill="#F36B32" />
+              </svg>
             </div>
 
-            {/* Currently Online Team Members Strip */}
-            <div className="mt-3 flex flex-col xl:flex-row xl:items-center gap-3 pt-3 border-t border-white/10">
-              {/* Online Team Members Strip */}
-              <div className="flex flex-wrap items-center gap-2 bg-slate-900/70 border border-slate-700/70 px-3.5 py-2 rounded-2xl flex-1 min-w-0">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-300 shrink-0">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-                  <span>الفريق المتصل الآن ({uniqueOnlineUsers.length}):</span>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <AmanToolLogo variant="light" size="sm" systemName="TOOL" className="dark:hidden" />
+                <AmanToolLogo variant="dark" size="sm" systemName="TOOL" className="hidden dark:inline-flex" />
+                <span aria-hidden="true" className="text-slate-300 dark:text-[#00B5C5]/40 text-xs">
+                  ·
                 </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {uniqueOnlineUsers.slice(0, 8).map((u, idx) => {
-                    const isSelf = currentUser && u.name === currentUser.name;
-                    return (
-                      <button
-                        key={`${u.name}-${idx}`}
-                        type="button"
-                        onClick={() => setAdminTab('supabase')}
-                        title={`${u.name} — ${u.department || u.role}${u.location ? ` • ${u.location}` : ''}`}
-                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-0.5 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-slate-600/70 text-[11px] font-bold text-white transition cursor-pointer"
-                      >
-                        <span className="relative w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[10px] font-black">
-                          {u.name.charAt(0)}
-                          <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-slate-900" />
-                        </span>
-                        <span className="max-w-[110px] truncate">
-                          {u.name}
-                          {isSelf ? ' (أنت)' : ''}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {uniqueOnlineUsers.length > 8 && (
-                    <button
-                      type="button"
-                      onClick={() => setAdminTab('supabase')}
-                      className="px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-[10px] font-bold text-indigo-200 hover:bg-indigo-500/30 cursor-pointer"
-                    >
-                      +{uniqueOnlineUsers.length - 8} آخرين
-                    </button>
-                  )}
-                </div>
+                <span className="text-[11px] font-bold text-[#0082B8] dark:text-[#69E8F0]">
+                  مركز الإدارة والحوكمة
+                </span>
               </div>
+
+              <h2 className="text-lg sm:text-xl font-black text-[#003B66] dark:text-white tracking-tight text-balance leading-snug">
+                إدارة المنظومة، المستخدمين، واتفاقيات SLA
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-sky-100/75 leading-relaxed max-w-2xl">
+                إعدادات التوجيه الآلي، الصلاحيات، النسخ الاحتياطي، والمزامنة السحابية في مساحة واحدة منظمة.
+              </p>
             </div>
           </div>
 
-          {/* Action Toolbar & Layout Toggle */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            {/* View Mode Switcher */}
-            <div className="flex items-center bg-slate-900/90 p-1 rounded-xl border border-slate-700/80 shadow-inner">
+          {/* Single-Line Action Controls */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {/* Segmented Layout Switcher */}
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#021728]/90 border border-slate-200 dark:border-[#00B5C5]/25 shrink-0">
               <button
                 type="button"
                 onClick={() => handleSelectNavLayout('sidebar')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   navLayout === 'sidebar'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'text-slate-400 hover:text-white'
- }`}
+                    ? 'bg-[#00518A] dark:bg-[#0082B8] text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#00518A] dark:hover:text-white'
+                }`}
                 title="عرض القائمة الجانبية المصنفة"
               >
-                <PanelRightOpen className="w-3.5 h-3.5" />
+                <PanelRightOpen className="w-3.5 h-3.5 shrink-0" />
                 <span>قائمة جانبية</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectNavLayout('ribbon')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   navLayout === 'ribbon'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'text-slate-400 hover:text-white'
- }`}
+                    ? 'bg-[#00518A] dark:bg-[#0082B8] text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#00518A] dark:hover:text-white'
+                }`}
                 title="عرض الشريط العلوي المجمع"
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
                 <span>شريط علوي</span>
               </button>
             </div>
 
-            {/* Export Buttons */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => exportTicketsToJSON(issues)}
-                className="flex-1 sm:flex-initial px-3.5 py-2 bg-indigo-600/90 hover:bg-indigo-600 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center justify-center gap-1.5"
-                title="تصدير نسخة احتياطية بصيغة JSON"
+            <div className="hidden sm:block w-px h-6 bg-slate-200 dark:bg-[#00B5C5]/20" aria-hidden="true" />
+
+            {/* Cloud Sync Trigger */}
+            <button
+              type="button"
+              disabled={isTestingSb}
+              onClick={async () => {
+                setIsTestingSb(true);
+                try {
+                  await Promise.resolve(onSyncSupabaseNow());
+                } finally {
+                  setIsTestingSb(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#00518A]/20 dark:border-[#00B5C5]/30 bg-slate-50 dark:bg-[#04243D]/85 hover:bg-[#00B5C5]/10 dark:hover:bg-[#00B5C5]/18 text-xs font-bold text-[#00518A] dark:text-[#69E8F0] transition-colors disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+              title="مزامنة الآن"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isTestingSb ? 'animate-spin' : ''}`} />
+              <span>{isTestingSb ? 'جارٍ المزامنة...' : 'مزامنة الآن'}</span>
+            </button>
+
+            {/* Export JSON */}
+            <button
+              type="button"
+              onClick={() => exportTicketsToJSON(issues)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00518A] hover:bg-[#003F6B] dark:bg-[#0082B8] dark:hover:bg-[#009AD6] text-white text-xs font-bold transition-colors shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
+              title="تصدير نسخة احتياطية بصيغة JSON"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>نسخة JSON</span>
+            </button>
+
+            {/* Export CSV */}
+            <button
+              type="button"
+              onClick={() => exportTicketsToCSV(issues)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
+              title="تصدير التقرير الشامل بصيغة CSV"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+              <span>تقرير CSV</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom Utility Strip: Unboxed Telemetry + Online Team Presence */}
+        <div className="relative z-10 border-t border-slate-200/80 dark:border-[#00B5C5]/20 bg-slate-50/75 dark:bg-[#011322]/70 px-5 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+          {/* Unboxed Typographic Metadata & Sync Details */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-slate-600 dark:text-sky-100/75">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span>المستخدمون</span>
+              <strong className="font-mono tabular-nums font-bold text-[#003B66] dark:text-white">
+                {users.length}
+              </strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-[#00B5C5]/35">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span>الأقسام</span>
+              <strong className="font-mono tabular-nums font-bold text-[#003B66] dark:text-white">
+                {categories.length}
+              </strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-[#00B5C5]/35">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span>مؤشر CSAT</span>
+              <strong className="font-mono tabular-nums font-bold text-amber-600 dark:text-amber-300">
+                {avgCsat}
+              </strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-[#00B5C5]/35">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              {supabaseConfig.connected ? (
+                <Cloud className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              )}
+              <span>السحابة:</span>
+              <strong
+                className={`font-bold ${
+                  supabaseConfig.connected
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-300'
+                }`}
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>نسخة JSON</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => exportTicketsToCSV(issues)}
-                className="flex-1 sm:flex-initial px-3.5 py-2 bg-emerald-600/90 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center justify-center gap-1.5"
-                title="تصدير التقرير الشامل بصيغة CSV"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>تقرير CSV</span>
-              </button>
+                {supabaseConfig.connected ? 'متصلة وتلقائية' : 'وضع محلي'}
+              </strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-[#00B5C5]/35">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-[#69E8F0]/70 shrink-0" />
+              <span>آخر مزامنة:</span>
+              <strong className="font-mono tabular-nums font-semibold text-slate-800 dark:text-sky-100">
+                {supabaseConfig.lastSync || 'لم تتم بعد'}
+              </strong>
+            </span>
+          </div>
+
+          {/* Inline Online Team Members */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-sky-100/80 whitespace-nowrap">
+              <Wifi className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>الفريق المتصل</span>
+              <span className="font-mono tabular-nums text-[#00518A] dark:text-[#69E8F0]">
+                ({uniqueOnlineUsers.length})
+              </span>
+            </span>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {uniqueOnlineUsers.slice(0, 6).map((u, idx) => {
+                const isSelf = currentUser && u.name === currentUser.name;
+                return (
+                  <button
+                    key={`${u.name}-${idx}`}
+                    type="button"
+                    onClick={() => setAdminTab('supabase')}
+                    title={`${u.name} — ${u.department || u.role}${u.location ? ` • ${u.location}` : ''}`}
+                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-0.5 rounded-lg bg-white dark:bg-[#04243D] hover:bg-slate-100 dark:hover:bg-[#073152] border border-slate-200 dark:border-[#00B5C5]/25 text-[11px] font-semibold text-slate-800 dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span className="w-5 h-5 rounded-md bg-gradient-to-br from-[#00518A] to-[#00B5C5] text-white flex items-center justify-center text-[10px] font-black shrink-0">
+                      {u.name.charAt(0)}
+                    </span>
+                    <span className="max-w-[110px] truncate">
+                      {u.name}
+                      {isSelf ? ' (أنت)' : ''}
+                    </span>
+                  </button>
+                );
+              })}
+              {uniqueOnlineUsers.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => setAdminTab('supabase')}
+                  className="px-2 py-0.5 rounded-lg bg-[#00518A]/10 dark:bg-[#00B5C5]/15 border border-[#00518A]/20 dark:border-[#00B5C5]/30 text-[11px] font-bold text-[#00518A] dark:text-[#69E8F0] hover:bg-[#00518A]/15 dark:hover:bg-[#00B5C5]/25 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  +{uniqueOnlineUsers.length - 6} آخرين
+                </button>
+              )}
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* ======================================================== */}
       {/* Navigation & Tab Content Layout (Sidebar vs Ribbon)     */}

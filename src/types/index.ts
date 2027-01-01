@@ -68,6 +68,7 @@ export interface Issue {
   csat: number; // 1-5
   resolutionReason?: string;
   resolvedAt?: string;
+  closedBy?: string; // الموظف الذي أغلق التذكرة (Closed By)
   attachment?: {
     name: string;
     url: string;
@@ -88,6 +89,9 @@ export interface Issue {
   nextStep?: string; // الخطوة القادمة (Next Step)
   lastAction?: string; // آخر إجراء تم تنفيذه (Last Action Update)
   lastActionAt?: string; // توقيت آخر إجراء
+  rcOwner?: string; // مسؤول السبب الجذري (RC Owner)
+  rcDepartment?: string; // القسم المسبب / المعني (Department)
+  rootCause?: string; // السبب الجذري (Root Cause)
 }
 
 export interface AppUser {

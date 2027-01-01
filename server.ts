@@ -1239,6 +1239,7 @@ async function pushPersonalTasksToSupabase(tasks: any[]) {
 }
 
 async function pushSystemStoreToSupabase(keyName: string, data: any) {
+  if (data === null || data === undefined) return;
   const creds = getSupabaseCredentials();
   if (!creds) return;
 
@@ -5077,23 +5078,23 @@ async function performFullSupabasePush(trigger: 'auto' | 'manual' = 'manual'): P
       { key: 'categories', data: state.categories || [], updated_at: nowIso },
       { key: 'tags', data: state.tags || [], updated_at: nowIso },
       { key: 'canned_responses', data: state.cannedResponses || [], updated_at: nowIso },
-      { key: 'general_settings', data: state.generalSettings || null, updated_at: nowIso },
-      { key: 'sound_settings', data: state.soundSettings || null, updated_at: nowIso },
+      { key: 'general_settings', data: state.generalSettings ?? null, updated_at: nowIso },
+      { key: 'sound_settings', data: state.soundSettings ?? null, updated_at: nowIso },
       { key: 'audit_logs', data: activeAudit, updated_at: nowIso },
       { key: 'external_vendors', data: state.externalVendors || [], updated_at: nowIso },
-      { key: 'sla_settings', data: state.slaSettings || null, updated_at: nowIso },
+      { key: 'sla_settings', data: state.slaSettings ?? null, updated_at: nowIso },
       { key: 'epayment_jira_tickets', data: activeJira, updated_at: nowIso },
       { key: 'google_meet_rooms', data: state.meetRooms || [], updated_at: nowIso },
       { key: 'managed_issues', data: activeManaged, updated_at: nowIso },
       { key: 'saved_presentations', data: activePres, updated_at: nowIso },
       { key: 'scheduled_reports', data: state.scheduledReports || [], updated_at: nowIso },
-      { key: 'shift_roster', data: state.shiftRoster || null, updated_at: nowIso },
+      { key: 'shift_roster', data: state.shiftRoster ?? null, updated_at: nowIso },
       { key: 'handover_logs', data: state.handoverLogs || [], updated_at: nowIso },
-      { key: 'handover_whatsapp_config', data: state.handoverWhatsAppConfig || null, updated_at: nowIso },
-      { key: 'knowledge_center', data: state.knowledgeCenter || null, updated_at: nowIso },
+      { key: 'handover_whatsapp_config', data: state.handoverWhatsAppConfig ?? null, updated_at: nowIso },
+      { key: 'knowledge_center', data: state.knowledgeCenter ?? null, updated_at: nowIso },
       { key: 'deleted_issue_ids', data: state.deletedIssueIds || [], updated_at: nowIso },
       { key: 'deleted_user_ids', data: state.deletedUserIds || [], updated_at: nowIso },
-    ];
+    ].filter((row) => row.data !== null && row.data !== undefined);
     results.system_cloud_store = await supabaseProxyUpsertRows(
       url,
       serviceKey,

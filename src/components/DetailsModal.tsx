@@ -28,7 +28,8 @@ import {
   Server,
   Plus,
   Save,
-  Compass
+  Compass,
+  ShieldAlert
 } from 'lucide-react';
 import { Issue, AppUser } from '../types';
 import { formatSecondsToHMS, isTicketSlaBreached, getRemainingTimeFormatted, generateExternalTicketRef, calculateEffectiveWorkTime } from '../utils/sla';
@@ -91,9 +92,12 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
   const [showVendorNoteInput, setShowVendorNoteInput] = useState(false);
   const [vendorNoteText, setVendorNoteText] = useState('');
 
-  // Structured Operational Tracking fields (Service/System, Next Step, Last Action Update + Notes)
+  // Structured Operational Tracking fields (Service/System, Next Step, RC Owner, Department, Root Cause, Last Action)
   const [serviceSystemInput, setServiceSystemInput] = useState('');
   const [nextStepInput, setNextStepInput] = useState('');
+  const [rcOwnerInput, setRcOwnerInput] = useState('');
+  const [rcDepartmentInput, setRcDepartmentInput] = useState('');
+  const [rootCauseInput, setRootCauseInput] = useState('');
   const [lastActionInput, setLastActionInput] = useState('');
   const [actionNotesInput, setActionNotesInput] = useState('');
   const [showActionUpdateBox, setShowActionUpdateBox] = useState(true);
@@ -114,9 +118,17 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     };
     setServiceSystemInput(issue.serviceSystem || findLatestMeta('تحديد الخدمة / النظام') || '');
     setNextStepInput(issue.nextStep || findLatestMeta('تحديث الخطوة القادمة') || '');
+    setRcOwnerInput(
+      issue.rcOwner ||
+        findLatestMeta('الإدارة المسؤولة (RC Owner)') ||
+        findLatestMeta('مسؤول السبب الجذري (RC Owner)') ||
+        ''
+    );
+    setRcDepartmentInput(issue.rcDepartment || findLatestMeta('القسم (Department)') || '');
+    setRootCauseInput(issue.rootCause || findLatestMeta('السبب الجذري (Root Cause)') || '');
     setLastActionInput('');
     setActionNotesInput('');
-  }, [isOpen, issue?.id, issue?.serviceSystem, issue?.nextStep]);
+  }, [isOpen, issue?.id, issue?.serviceSystem, issue?.nextStep, issue?.rcOwner, issue?.rcDepartment, issue?.rootCause]);
 
   // Collision detection hook
   const { otherViewers, hasCollision } = useTicketCollision(issue?.id, currentUser);
@@ -194,6 +206,9 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     if (!onUpdateIssue) return;
     const cleanService = serviceSystemInput.trim();
     const cleanNext = nextStepInput.trim();
+    const cleanRcOwner = rcOwnerInput.trim();
+    const cleanRcDept = rcDepartmentInput.trim();
+    const cleanRootCause = rootCauseInput.trim();
     const nowLabel = new Date().toLocaleString('ar-EG');
     const prevTimeline = Array.isArray(issue.timeline) ? issue.timeline : [];
     const newEvents: any[] = [];
@@ -209,6 +224,12 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     };
     const prevService = issue.serviceSystem ?? findLatestMeta('تحديد الخدمة / النظام');
     const prevNext = issue.nextStep ?? findLatestMeta('تحديث الخطوة القادمة');
+    const prevRcOwner =
+      issue.rcOwner ??
+      (findLatestMeta('الإدارة المسؤولة (RC Owner)') ||
+        findLatestMeta('مسؤول السبب الجذري (RC Owner)'));
+    const prevRcDept = issue.rcDepartment ?? findLatestMeta('القسم (Department)');
+    const prevRootCause = issue.rootCause ?? findLatestMeta('السبب الجذري (Root Cause)');
 
     if (cleanService !== prevService) {
       newEvents.push({
@@ -230,15 +251,48 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
         type: 'status',
       });
     }
+    if (cleanRcOwner !== prevRcOwner) {
+      newEvents.push({
+        id: `ev-rco-${Date.now() + 2}`,
+        time: nowLabel,
+        actor: currentUser.name,
+        title: 'الإدارة المسؤولة (RC Owner)',
+        details: cleanRcOwner || 'غير محدد',
+        type: 'assign',
+      });
+    }
+    if (cleanRcDept !== prevRcDept) {
+      newEvents.push({
+        id: `ev-rcd-${Date.now() + 3}`,
+        time: nowLabel,
+        actor: currentUser.name,
+        title: 'القسم (Department)',
+        details: cleanRcDept || 'غير محدد',
+        type: 'status',
+      });
+    }
+    if (cleanRootCause !== prevRootCause) {
+      newEvents.push({
+        id: `ev-rc-${Date.now() + 4}`,
+        time: nowLabel,
+        actor: currentUser.name,
+        title: 'السبب الجذري (Root Cause)',
+        details: cleanRootCause || 'غير محدد',
+        type: 'status',
+      });
+    }
 
     setSavingMeta(true);
     onUpdateIssue(issue.id, {
       serviceSystem: cleanService || undefined,
       nextStep: cleanNext || undefined,
+      rcOwner: cleanRcOwner || undefined,
+      rcDepartment: cleanRcDept || undefined,
+      rootCause: cleanRootCause || undefined,
       timeline: newEvents.length > 0 ? [...newEvents, ...prevTimeline] : prevTimeline,
     });
     setTimeout(() => setSavingMeta(false), 300);
-    showToast('تم حفظ الخدمة والخطوة القادمة وتوثيقها في السجل.', 'success');
+    showToast('تم حفظ بيانات الخدمة والخطوة والسبب الجذري وتوثيقها في السجل.', 'success');
   };
 
   const handleSaveActionUpdate = (e: React.FormEvent) => {
@@ -279,6 +333,9 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
       onUpdateIssue(issue.id, {
         serviceSystem: serviceSystemInput.trim() || undefined,
         nextStep: nextStepInput.trim() || undefined,
+        rcOwner: rcOwnerInput.trim() || undefined,
+        rcDepartment: rcDepartmentInput.trim() || undefined,
+        rootCause: rootCauseInput.trim() || undefined,
         lastAction: cleanAction || issue.lastAction,
         lastActionAt: nowIso,
         comments: [...prevComments, newComment],
@@ -848,14 +905,68 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
             )}
           </div>
 
-          {/* Resolution Reason (if resolved) */}
-          {issue.resolutionReason && (
-            <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-3.5 rounded-2xl space-y-1">
-              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>سبب الحل والإجراء المعتمد:</span>
-              </span>
-              <p className="text-slate-800 dark:text-slate-200 font-semibold">{issue.resolutionReason}</p>
+          {/* Resolution Reason & Root Cause (when ticket is resolved / closed) */}
+          {(issue.resolutionReason || rootCauseInput || issue.status === 'Resolved' || issue.status === 'Closed') && (
+            <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-3.5 rounded-2xl space-y-2.5">
+              {issue.resolutionReason && (
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>سبب الحل والإجراء المعتمد:</span>
+                  </span>
+                  <p className="text-slate-800 dark:text-slate-200 font-semibold">{issue.resolutionReason}</p>
+                </div>
+              )}
+
+              {(() => {
+                const resolvedActor =
+                  (issue.closedBy || '').trim() ||
+                  (issue.timeline || []).find(
+                    (ev) => ev?.type === 'resolve' || (ev?.title || '').includes('حل وإغلاق')
+                  )?.actor ||
+                  '';
+                if (!resolvedActor && issue.status !== 'Resolved' && issue.status !== 'Closed') return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-emerald-800 dark:text-emerald-300">
+                    <span className="font-bold">أُغلقت بواسطة (Closed By):</span>
+                    <span className="font-black text-slate-900 dark:text-white">{resolvedActor || '—'}</span>
+                    {issue.resolvedAt && (
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                        ({new Date(issue.resolvedAt).toLocaleString('ar-EG')})
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
+
+              <div className="pt-2 border-t border-emerald-200/70 dark:border-emerald-800/40 space-y-1.5">
+                <label className="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-[#F36B32]" />
+                  <span>السبب الجذري (Root Cause)</span>
+                </label>
+                {onUpdateIssue ? (
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={rootCauseInput}
+                      onChange={(e) => setRootCauseInput(e.target.value)}
+                      placeholder="السبب الجذري عند إغلاق التذكرة..."
+                      dir="auto"
+                      className="flex-1 bg-white dark:bg-[#031728] border border-amber-300/80 dark:border-[#F36B32]/35 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#F36B32]/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveTrackingFields}
+                      disabled={savingMeta}
+                      className="px-3 py-1.5 rounded-xl bg-[#F36B32] hover:bg-[#e05b24] text-white text-[11px] font-bold transition cursor-pointer shrink-0"
+                    >
+                      حفظ السبب الجذري
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-slate-800 dark:text-slate-200 font-semibold">{rootCauseInput || '—'}</p>
+                )}
+              </div>
             </div>
           )}
 
@@ -889,12 +1000,42 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                   className="w-full bg-white dark:bg-[#041d2f] border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
                 />
               </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-black text-slate-700 dark:text-sky-100 flex items-center gap-1.5">
+                  <Building className="w-3.5 h-3.5 text-[#F36B32]" />
+                  <span>الإدارة المسؤولة (RC Owner)</span>
+                </label>
+                <input
+                  type="text"
+                  value={rcOwnerInput}
+                  onChange={(e) => setRcOwnerInput(e.target.value)}
+                  placeholder="مثال: الإدارة الهندسية / البنية التحتية / المزود الخارجي"
+                  dir="auto"
+                  className="w-full bg-white dark:bg-[#041d2f] border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#F36B32]/40"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-black text-slate-700 dark:text-sky-100 flex items-center gap-1.5">
+                  <Building className="w-3.5 h-3.5 text-[#00B5C5]" />
+                  <span>Department</span>
+                </label>
+                <input
+                  type="text"
+                  value={rcDepartmentInput}
+                  onChange={(e) => setRcDepartmentInput(e.target.value)}
+                  placeholder="مثال: Backend / Network / Biller"
+                  dir="auto"
+                  className="w-full bg-white dark:bg-[#041d2f] border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00B5C5]/40"
+                />
+              </div>
             </div>
 
             {onUpdateIssue && (
               <div className="flex items-center justify-between gap-2 pt-1">
                 <span className="text-[10px] text-slate-500 dark:text-sky-200/70">
-                  {issue.lastAction ? `آخر إجراء مسجل: ${issue.lastAction}` : 'حدّث الخدمة والخطوة القادمة لتوضيح مسار التذكرة للفريق'}
+                  {issue.lastAction ? `آخر إجراء مسجل: ${issue.lastAction}` : 'حدّث بيانات التتبع، الإدارة المسؤولة (RC Owner)، والقسم لتوضيح مسار التذكرة للفريق'}
                 </span>
                 <button
                   type="button"
@@ -903,7 +1044,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                   className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 shrink-0"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>حفظ الخدمة والخطوة</span>
+                  <span>حفظ بيانات التتبع</span>
                 </button>
               </div>
             )}

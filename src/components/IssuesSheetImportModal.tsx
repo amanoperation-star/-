@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   X,
   Upload,
@@ -7,9 +7,16 @@ import {
   AlertCircle,
   Download,
   Trash2,
+  Layers,
+  Filter,
+  SlidersHorizontal,
+  Search,
+  CheckSquare,
+  Square,
+  Sparkles,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { Issue, IssueStatus, Priority, CategoryRule } from '../types';
+import { IssueStatus, Priority, CategoryRule } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 
 export interface ImportedTicketDraft {
@@ -18,14 +25,489 @@ export interface ImportedTicketDraft {
   clientEmail?: string;
   clientPhone?: string;
   tag: string;
+  serviceSystem?: string;
   type: string;
   desc: string;
   assigned: string;
   owner: string;
+  rcOwner?: string;
+  rcDepartment?: string;
   priority: Priority;
   status: IssueStatus;
+  closedBy?: string;
+  nextStep?: string;
+  lastAction?: string;
   createdAt?: string;
   notes?: string;
+  isExternalOwner?: boolean;
+  externalCompany?: string;
+  externalRole?: string;
+  externalPhone?: string;
+  externalEmail?: string;
+  externalTicketId?: string;
+  externalNotes?: string;
+}
+
+interface InternalDraft extends ImportedTicketDraft {
+  _key: string;
+  _sheetName: string;
+}
+
+interface ParsedSheetEntry {
+  name: string;
+  headers: string[];
+  rows: Record<string, any>[];
+}
+
+interface ColumnOverrides {
+  id: string;
+  client: string;
+  clientEmail: string;
+  clientPhone: string;
+  tag: string;
+  serviceSystem: string;
+  type: string;
+  desc: string;
+  assigned: string;
+  owner: string;
+  rcOwner: string;
+  rcDepartment: string;
+  priority: string;
+  status: string;
+  closedBy: string;
+  nextStep: string;
+  lastAction: string;
+  notes: string;
+}
+
+type MappableFieldKey = keyof ColumnOverrides;
+
+const EMPTY_OVERRIDES: ColumnOverrides = {
+  id: '',
+  client: '',
+  clientEmail: '',
+  clientPhone: '',
+  tag: '',
+  serviceSystem: '',
+  type: '',
+  desc: '',
+  assigned: '',
+  owner: '',
+  rcOwner: '',
+  rcDepartment: '',
+  priority: '',
+  status: '',
+  closedBy: '',
+  nextStep: '',
+  lastAction: '',
+  notes: '',
+};
+
+function normalizeHeaderText(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[_\-/:()[\]#.,]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const FIELD_SYNONYMS: Array<{ key: MappableFieldKey | 'createdAt'; candidates: string[] }> = [
+  {
+    key: 'id',
+    candidates: [
+      'كود المشكلة (اختياري)',
+      'كود المشكلة',
+      'رقم التذكرة',
+      'الكود',
+      'ticket id',
+      'incident id',
+      'issue id',
+      'case id',
+      'ticket no',
+      'ticket number',
+      'ticket #',
+      'case #',
+      'reference',
+      'ref',
+      'code',
+      'id',
+    ],
+  },
+  {
+    key: 'owner',
+    candidates: [
+      'المسؤول الحالي',
+      'المسؤول',
+      'اسم المسؤول',
+      'فاتح التذكرة',
+      'منشئ التذكرة',
+      'ticket created by',
+      'created by',
+      'opened by',
+      'reported by',
+      'raised by',
+      'submitted by',
+      'logged by',
+      'owner',
+      'current owner',
+      'assignee',
+      'agent',
+      'requester',
+      'last handler',
+      'handler',
+      'staff',
+      'creator',
+      'author',
+    ],
+  },
+  {
+    key: 'rcOwner',
+    candidates: [
+      'الإدارة المسؤولة (RC Owner)',
+      'الإدارة المسؤولة',
+      'الاداره المسؤوله',
+      'الجهة المسؤولة',
+      'مسؤول السبب الجذري (RC Owner)',
+      'مسؤول السبب الجذري',
+      'rc owner',
+      'root cause owner',
+      'responsible department',
+      'responsible dept',
+      'responsible management',
+      'owner department',
+      'owning team',
+      'accountable team',
+    ],
+  },
+  {
+    key: 'rcDepartment',
+    candidates: [
+      'القسم (Department)',
+      'القسم المعني',
+      'القسم',
+      'department',
+      'dept',
+      'rc department',
+      'division',
+      'section',
+      'business unit',
+    ],
+  },
+  {
+    key: 'client',
+    candidates: [
+      'اسم العميل',
+      'العميل',
+      'اسم التاجر',
+      'التاجر',
+      'اسم الشركة',
+      'client name',
+      'client',
+      'customer name',
+      'customer',
+      'merchant name',
+      'merchant',
+      'partner',
+      'account name',
+      'account',
+      'company',
+      'entity',
+      'biller',
+      'bank',
+    ],
+  },
+  {
+    key: 'serviceSystem',
+    candidates: [
+      'الخدمة / النظام',
+      'الخدمة النظام',
+      'الخدمة',
+      'النظام',
+      'السيستم',
+      'service / system',
+      'service system',
+      'issue service / system',
+      'issue service system',
+      'affected system',
+      'impacted system',
+      'service name',
+      'system name',
+      'service',
+      'system',
+      'platform',
+      'application',
+      'app',
+      'module',
+      'channel',
+      'product',
+    ],
+  },
+  {
+    key: 'desc',
+    candidates: [
+      'وصف المشكلة',
+      'الوصف',
+      'تفاصيل المشكلة',
+      'ملخص المشكلة',
+      'التفاصيل',
+      'المشكلة',
+      'issue description',
+      'ticket description',
+      'incident description',
+      'description',
+      'desc',
+      'details',
+      'case details',
+      'problem',
+      'issue',
+      'incident',
+      'summary',
+      'subject',
+      'title',
+    ],
+  },
+  {
+    key: 'type',
+    candidates: [
+      'نوع المشكلة',
+      'الفئة',
+      'التصنيف',
+      'النوع',
+      'issue type',
+      'ticket type',
+      'incident type',
+      'issue category',
+      'category',
+      'type',
+      'classification',
+      'sub category',
+    ],
+  },
+  {
+    key: 'assigned',
+    candidates: [
+      'الفريق المستلم',
+      'الفريق المختص',
+      'الفريق',
+      'assigned team',
+      'support team',
+      'handling team',
+      'assigned group',
+      'escalated to',
+      'assigned',
+      'team',
+      'group',
+    ],
+  },
+  {
+    key: 'priority',
+    candidates: [
+      'الأولوية',
+      'مستوى الأهمية',
+      'الخطورة',
+      'ticket priority',
+      'priority',
+      'prio',
+      'severity',
+      'urgency',
+      'impact',
+    ],
+  },
+  {
+    key: 'status',
+    candidates: [
+      'الحالة',
+      'حالة التذكرة',
+      'الوضع الحالي',
+      'ticket status',
+      'current status',
+      'status / next step',
+      'status',
+      'state',
+      'stage',
+    ],
+  },
+  {
+    key: 'closedBy',
+    candidates: [
+      'أُغلقت بواسطة (Closed By)',
+      'أُغلقت بواسطة',
+      'اغلقت بواسطه',
+      'أغلق التذكرة',
+      'من أغلق التذكرة',
+      'مغلق التذكرة',
+      'closed by',
+      'resolved by',
+      'ticket closed by',
+      'closer',
+    ],
+  },
+  {
+    key: 'nextStep',
+    candidates: [
+      'الخطوة القادمة',
+      'الإجراء القادم',
+      'المطلوب',
+      'next step',
+      'next action',
+      'action plan',
+      'pending action',
+      'required action',
+      'follow up',
+    ],
+  },
+  {
+    key: 'lastAction',
+    candidates: [
+      'آخر إجراء',
+      'الإجراء المتخذ',
+      'آخر تحديث',
+      'last action',
+      'latest action',
+      'action taken',
+      'last update',
+      'latest update',
+      'update',
+    ],
+  },
+  {
+    key: 'notes',
+    candidates: [
+      'ملاحظات المتابعة',
+      'ملاحظات',
+      'تعليق',
+      'notes',
+      'initial notes',
+      'follow up notes',
+      'comments',
+      'comment',
+      'remarks',
+    ],
+  },
+  {
+    key: 'clientEmail',
+    candidates: [
+      'البريد الإلكتروني للعميل',
+      'البريد الإلكتروني',
+      'إيميل العميل',
+      'client email',
+      'customer email',
+      'email',
+      'e-mail',
+      'mail',
+    ],
+  },
+  {
+    key: 'clientPhone',
+    candidates: [
+      'رقم هاتف العميل',
+      'هاتف العميل',
+      'رقم الهاتف',
+      'الهاتف',
+      'الموبايل',
+      'الجوال',
+      'client phone',
+      'customer phone',
+      'phone',
+      'mobile',
+      'tel',
+      'telephone',
+      'contact number',
+    ],
+  },
+  {
+    key: 'tag',
+    candidates: ['الوسم', 'العلامة', 'tag', 'tags', 'label'],
+  },
+  {
+    key: 'createdAt',
+    candidates: [
+      'تاريخ الإنشاء',
+      'تاريخ الفتح',
+      'التاريخ',
+      'الوقت',
+      'created at',
+      'created date',
+      'ticket created at',
+      'open date',
+      'opened at',
+      'last time update',
+      'incident date',
+      'report date',
+      'timestamp',
+      'date',
+    ],
+  },
+];
+
+function autoDetectColumnMap(headers: string[]): Record<MappableFieldKey | 'createdAt', string> {
+  const result = {
+    id: '',
+    client: '',
+    clientEmail: '',
+    clientPhone: '',
+    tag: '',
+    serviceSystem: '',
+    type: '',
+    desc: '',
+    assigned: '',
+    owner: '',
+    rcOwner: '',
+    rcDepartment: '',
+    priority: '',
+    status: '',
+    closedBy: '',
+    nextStep: '',
+    lastAction: '',
+    notes: '',
+    createdAt: '',
+  } as Record<MappableFieldKey | 'createdAt', string>;
+
+  const normalizedHeaders = headers.map((h) => ({
+    raw: h,
+    norm: normalizeHeaderText(h),
+  }));
+  const claimedRaw = new Set<string>();
+
+  // Pass 1: Exact normalized match
+  for (const field of FIELD_SYNONYMS) {
+    for (const cand of field.candidates) {
+      const normCand = normalizeHeaderText(cand);
+      const found = normalizedHeaders.find(
+        (h) => !claimedRaw.has(h.raw) && h.norm === normCand
+      );
+      if (found) {
+        result[field.key] = found.raw;
+        claimedRaw.add(found.raw);
+        break;
+      }
+    }
+  }
+
+  // Pass 2: Partial / phrase match on remaining unclaimed headers
+  for (const field of FIELD_SYNONYMS) {
+    if (result[field.key]) continue;
+    for (const cand of field.candidates) {
+      const normCand = normalizeHeaderText(cand);
+      if (normCand.length < 3) continue;
+      const found = normalizedHeaders.find(
+        (h) =>
+          !claimedRaw.has(h.raw) &&
+          h.norm.length >= 3 &&
+          (h.norm.includes(normCand) || normCand.includes(h.norm))
+      );
+      if (found) {
+        result[field.key] = found.raw;
+        claimedRaw.add(found.raw);
+        break;
+      }
+    }
+  }
+
+  return result;
 }
 
 interface IssuesSheetImportModalProps {
@@ -39,9 +521,9 @@ interface IssuesSheetImportModalProps {
 
 function normalizePriority(raw: unknown): Priority {
   const s = String(raw || '').toLowerCase().trim();
-  if (s.includes('crit') || s.includes('حرج') || s.includes('عاجل') || s.includes('طوارئ')) return 'Critical';
-  if (s.includes('high') || s.includes('عالي') || s.includes('مرتفع')) return 'High';
-  if (s.includes('low') || s.includes('منخفض')) return 'Low';
+  if (s.includes('crit') || s.includes('حرج') || s.includes('عاجل') || s.includes('طوارئ') || s === 'p1') return 'Critical';
+  if (s.includes('high') || s.includes('عالي') || s.includes('مرتفع') || s === 'p2') return 'High';
+  if (s.includes('low') || s.includes('منخفض') || s === 'p4') return 'Low';
   return 'Medium';
 }
 
@@ -50,18 +532,44 @@ function normalizeStatus(raw: unknown): IssueStatus {
   if (s.includes('progress') || s.includes('قيد') || s.includes('تنفيذ') || s.includes('جاري')) return 'In Progress';
   if (s.includes('pend') || s.includes('معلق') || s.includes('انتظار') || s.includes('waiting') || s.includes('external')) return 'Pending';
   if (s.includes('resolv') || s.includes('محلول') || s.includes('تم الحل')) return 'Resolved';
-  if (s.includes('clos') || s.includes('مغلق')) return 'Closed';
+  if (s.includes('clos') || s.includes('مغلق') || s.includes('done')) return 'Closed';
   return 'Open';
 }
 
-function pickCol(row: Record<string, any>, candidates: string[]): string {
+function normalizeBoolean(raw: unknown): boolean {
+  const s = String(raw || '').toLowerCase().trim();
+  return (
+    s === 'yes' ||
+    s === 'true' ||
+    s === '1' ||
+    s === 'نعم' ||
+    s === 'خارجي' ||
+    s === 'جهة خارجية'
+  );
+}
+
+function pickColSmart(
+  row: Record<string, any>,
+  candidates: string[],
+  overrideCol?: string,
+  autoDetectedCol?: string
+): string {
+  if (overrideCol && row[overrideCol] !== undefined && row[overrideCol] !== null) {
+    const val = String(row[overrideCol]).trim();
+    if (val !== '') return val;
+  }
+  if (autoDetectedCol && row[autoDetectedCol] !== undefined && row[autoDetectedCol] !== null) {
+    const val = String(row[autoDetectedCol]).trim();
+    if (val !== '') return val;
+  }
   const keys = Object.keys(row);
   for (const cand of candidates) {
     const exact = row[cand];
     if (exact !== undefined && exact !== null && String(exact).trim() !== '') {
       return String(exact).trim();
     }
-    const foundKey = keys.find((k) => k.trim().toLowerCase() === cand.toLowerCase());
+    const normCand = normalizeHeaderText(cand);
+    const foundKey = keys.find((k) => normalizeHeaderText(k) === normCand);
     if (foundKey && row[foundKey] !== undefined && row[foundKey] !== null && String(row[foundKey]).trim() !== '') {
       return String(row[foundKey]).trim();
     }
@@ -81,15 +589,266 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
   const isEn = language === 'en';
 
   const [fileName, setFileName] = useState('');
-  const [drafts, setDrafts] = useState<ImportedTicketDraft[]>([]);
+  const [parsedSheets, setParsedSheets] = useState<ParsedSheetEntry[]>([]);
+  const [sheetMode, setSheetMode] = useState<'all_tabs' | 'specific_tabs'>('specific_tabs');
+  const [selectedTabs, setSelectedTabs] = useState<string[]>([]);
+  const [selectionFocus, setSelectionFocus] = useState<'tabs' | 'custom'>('tabs');
+  const [columnOverrides, setColumnOverrides] = useState<ColumnOverrides>(EMPTY_OVERRIDES);
+  const [showColumnMapper, setShowColumnMapper] = useState(false);
+  const [rowSearch, setRowSearch] = useState('');
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [removedKeys, setRemovedKeys] = useState<Set<string>>(new Set());
   const [updateExistingById, setUpdateExistingById] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const activeSheets = useMemo(() => {
+    if (parsedSheets.length === 0) return [];
+    if (sheetMode === 'all_tabs') {
+      return parsedSheets.filter((s) => s.rows.length > 0);
+    }
+    return parsedSheets.filter((s) => selectedTabs.includes(s.name));
+  }, [parsedSheets, sheetMode, selectedTabs]);
+
+  const availableHeaders = useMemo(() => {
+    const headerSet = new Set<string>();
+    activeSheets.forEach((s) => s.headers.forEach((h) => headerSet.add(h)));
+    return Array.from(headerSet);
+  }, [activeSheets]);
+
+  const detectedColumns = useMemo(
+    () => autoDetectColumnMap(availableHeaders),
+    [availableHeaders]
+  );
+
+  const detectedCount = useMemo(
+    () => Object.values(detectedColumns).filter(Boolean).length,
+    [detectedColumns]
+  );
+
+  const allDrafts = useMemo<InternalDraft[]>(() => {
+    const synMap = new Map(FIELD_SYNONYMS.map((s) => [s.key, s.candidates]));
+    const list: InternalDraft[] = [];
+
+    activeSheets.forEach((sheet) => {
+      const sheetAutoMap = autoDetectColumnMap(sheet.headers);
+      sheet.rows.forEach((row, idx) => {
+        const key = `${sheet.name}::${idx}`;
+        if (removedKeys.has(key)) return;
+
+        const rawId = pickColSmart(
+          row,
+          synMap.get('id') || [],
+          columnOverrides.id,
+          sheetAutoMap.id
+        );
+        const client =
+          pickColSmart(
+            row,
+            synMap.get('client') || [],
+            columnOverrides.client,
+            sheetAutoMap.client
+          ) || `عميل مستورد ${list.length + 1}`;
+
+        const clientEmail = pickColSmart(
+          row,
+          synMap.get('clientEmail') || [],
+          columnOverrides.clientEmail,
+          sheetAutoMap.clientEmail
+        );
+        const clientPhone = pickColSmart(
+          row,
+          synMap.get('clientPhone') || [],
+          columnOverrides.clientPhone,
+          sheetAutoMap.clientPhone
+        );
+        const tag =
+          pickColSmart(row, synMap.get('tag') || [], columnOverrides.tag, sheetAutoMap.tag) ||
+          defaultTags[0] ||
+          'VIP Client';
+        const serviceSystem = pickColSmart(
+          row,
+          synMap.get('serviceSystem') || [],
+          columnOverrides.serviceSystem,
+          sheetAutoMap.serviceSystem
+        );
+        const type =
+          pickColSmart(row, synMap.get('type') || [], columnOverrides.type, sheetAutoMap.type) ||
+          categories[0]?.name ||
+          'تقني / Technical';
+        const desc =
+          pickColSmart(row, synMap.get('desc') || [], columnOverrides.desc, sheetAutoMap.desc) ||
+          serviceSystem ||
+          client;
+
+        const assigned =
+          pickColSmart(
+            row,
+            synMap.get('assigned') || [],
+            columnOverrides.assigned,
+            sheetAutoMap.assigned
+          ) ||
+          categories.find((c) => c.name === type)?.assignedTeam ||
+          categories[0]?.assignedTeam ||
+          'فريق الدعم';
+
+        const owner =
+          pickColSmart(
+            row,
+            synMap.get('owner') || [],
+            columnOverrides.owner,
+            sheetAutoMap.owner
+          ) || defaultOwnerName;
+
+        const rcOwner = pickColSmart(
+          row,
+          synMap.get('rcOwner') || [],
+          columnOverrides.rcOwner,
+          sheetAutoMap.rcOwner
+        );
+        const rcDepartment = pickColSmart(
+          row,
+          synMap.get('rcDepartment') || [],
+          columnOverrides.rcDepartment,
+          sheetAutoMap.rcDepartment
+        );
+
+        const priority = normalizePriority(
+          pickColSmart(
+            row,
+            synMap.get('priority') || [],
+            columnOverrides.priority,
+            sheetAutoMap.priority
+          )
+        );
+        const status = normalizeStatus(
+          pickColSmart(row, synMap.get('status') || [], columnOverrides.status, sheetAutoMap.status)
+        );
+        const closedBy = pickColSmart(
+          row,
+          synMap.get('closedBy') || [],
+          columnOverrides.closedBy,
+          sheetAutoMap.closedBy
+        );
+        const nextStep = pickColSmart(
+          row,
+          synMap.get('nextStep') || [],
+          columnOverrides.nextStep,
+          sheetAutoMap.nextStep
+        );
+        const lastAction = pickColSmart(
+          row,
+          synMap.get('lastAction') || [],
+          columnOverrides.lastAction,
+          sheetAutoMap.lastAction
+        );
+        const notes = pickColSmart(
+          row,
+          synMap.get('notes') || [],
+          columnOverrides.notes,
+          sheetAutoMap.notes
+        );
+        const createdAt = pickColSmart(
+          row,
+          synMap.get('createdAt') || [],
+          undefined,
+          sheetAutoMap.createdAt
+        );
+
+        const isExternalOwner = normalizeBoolean(
+          pickColSmart(row, ['جهة خارجية؟ (نعم/لا)', 'جهة خارجية', 'external owner', 'is external'])
+        );
+        const externalCompany = pickColSmart(row, [
+          'اسم الشركة / الجهة الخارجية',
+          'الشركة / الجهة الخارجية',
+          'external company',
+        ]);
+        const externalRole = pickColSmart(row, ['صفة الجهة الخارجية', 'external role']);
+        const externalPhone = pickColSmart(row, [
+          'هاتف الجهة الخارجية',
+          'هاتف المسؤول الخارجي',
+          'external phone',
+        ]);
+        const externalEmail = pickColSmart(row, ['بريد الجهة الخارجية', 'external email']);
+        const externalTicketId = pickColSmart(row, [
+          'رقم التذكرة الخارجي',
+          'external ticket id',
+          'external ref',
+        ]);
+        const externalNotes = pickColSmart(row, ['ملاحظات الجهة الخارجية', 'external notes']);
+
+        if (!client && !desc) return;
+
+        list.push({
+          _key: key,
+          _sheetName: sheet.name,
+          id: rawId || undefined,
+          client,
+          clientEmail: clientEmail || undefined,
+          clientPhone: clientPhone || undefined,
+          tag,
+          serviceSystem: serviceSystem || undefined,
+          type,
+          desc,
+          assigned,
+          owner,
+          rcOwner: rcOwner || undefined,
+          rcDepartment: rcDepartment || undefined,
+          priority,
+          status,
+          closedBy: closedBy || undefined,
+          nextStep: nextStep || undefined,
+          lastAction: lastAction || undefined,
+          createdAt: createdAt || undefined,
+          notes: notes || undefined,
+          isExternalOwner: isExternalOwner || undefined,
+          externalCompany: externalCompany || undefined,
+          externalRole: externalRole || undefined,
+          externalPhone: externalPhone || undefined,
+          externalEmail: externalEmail || undefined,
+          externalTicketId: externalTicketId || undefined,
+          externalNotes: externalNotes || undefined,
+        });
+      });
+    });
+    return list;
+  }, [activeSheets, removedKeys, columnOverrides, defaultTags, categories, defaultOwnerName]);
+
+  const filteredDrafts = useMemo(() => {
+    const q = rowSearch.trim().toLowerCase();
+    if (!q) return allDrafts;
+    return allDrafts.filter(
+      (d) =>
+        d.client.toLowerCase().includes(q) ||
+        d.desc.toLowerCase().includes(q) ||
+        d.owner.toLowerCase().includes(q) ||
+        (d.closedBy || '').toLowerCase().includes(q) ||
+        d.type.toLowerCase().includes(q) ||
+        (d.serviceSystem || '').toLowerCase().includes(q) ||
+        (d.rcOwner || '').toLowerCase().includes(q) ||
+        (d.rcDepartment || '').toLowerCase().includes(q) ||
+        (d.id || '').toLowerCase().includes(q) ||
+        d._sheetName.toLowerCase().includes(q)
+    );
+  }, [allDrafts, rowSearch]);
+
+  const checkedDrafts = useMemo(
+    () => allDrafts.filter((d) => selectedKeys.has(d._key)),
+    [allDrafts, selectedKeys]
+  );
 
   if (!isOpen) return null;
 
   const resetState = () => {
     setFileName('');
-    setDrafts([]);
+    setParsedSheets([]);
+    setSheetMode('specific_tabs');
+    setSelectedTabs([]);
+    setSelectionFocus('tabs');
+    setColumnOverrides(EMPTY_OVERRIDES);
+    setShowColumnMapper(false);
+    setRowSearch('');
+    setSelectedKeys(new Set());
+    setRemovedKeys(new Set());
     setErrorMsg('');
   };
 
@@ -101,30 +860,60 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
   const handleDownloadSampleTemplate = () => {
     const sampleRows = [
       {
+        'كود المشكلة (اختياري)': '',
         'اسم العميل': 'شركة أمان للمدفوعات',
-        'البريد الإلكتروني': 'support@client.com',
-        'رقم الهاتف': '01000000000',
+        'البريد الإلكتروني للعميل': 'support@client.com',
+        'رقم هاتف العميل': '01000000000',
         'الوسم': defaultTags[0] || 'VIP Client',
+        'الخدمة / النظام': 'بوابة الدفع الإلكتروني (Aman Pay)',
         'نوع المشكلة': categories[0]?.name || 'تقني / Technical',
-        'الوصف': 'بطء في استجابة بوابة الدفع الإلكتروني عند الذروة',
-        'الفريق المستلم': categories[0]?.assignedTeam || 'فريق الدعم الفني',
+        'وصف المشكلة': 'بطء في استجابة بوابة الدفع الإلكتروني عند الذروة',
+        'الفريق المستلم': categories[0]?.assignedTeam || 'فريق الدعم البرمجي',
         'المسؤول الحالي': defaultOwnerName,
+        'الإدارة المسؤولة (RC Owner)': 'إدارة التكامل والربط',
+        'Department': 'Integration / Backoffice',
         'الأولوية': 'High',
         'الحالة': 'Open',
+        'أُغلقت بواسطة (Closed By)': '',
+        'الخطوة القادمة': 'مراجعة السجلات مع فريق التكامل وإفادة العميل',
+        'آخر إجراء': 'تم فتح التذكرة ومراجعة الطلب المبدئي',
+        'ملاحظات المتابعة': 'متابعة دورية كل ساعة مع العميل',
+        'جهة خارجية؟ (نعم/لا)': 'لا',
+        'اسم الشركة / الجهة الخارجية': '',
+        'صفة الجهة الخارجية': '',
+        'هاتف الجهة الخارجية': '',
+        'بريد الجهة الخارجية': '',
+        'رقم التذكرة الخارجي': '',
+        'ملاحظات الجهة الخارجية': '',
       },
     ];
     const ws = XLSX.utils.json_to_sheet(sampleRows);
+    ws['!cols'] = Object.keys(sampleRows[0]).map((header) => ({
+      wch: Math.max(header.length + 6, 22),
+    }));
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Issues');
+    XLSX.utils.book_append_sheet(wb, ws, 'Tickets');
     XLSX.writeFile(wb, 'Tickets_Import_Template.xlsx');
+  };
+
+  const selectAllFromSheets = (sheets: ParsedSheetEntry[]) => {
+    const next = new Set<string>();
+    sheets.forEach((s) => {
+      s.rows.forEach((_, idx) => next.add(`${s.name}::${idx}`));
+    });
+    setSelectedKeys(next);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setFileName(file.name);
     setErrorMsg('');
+    setRemovedKeys(new Set());
+    setColumnOverrides(EMPTY_OVERRIDES);
+    setRowSearch('');
 
     const reader = new FileReader();
     reader.onload = (evt) => {
@@ -135,101 +924,40 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
           return;
         }
         const wb = XLSX.read(data, { type: 'array' });
-        const firstSheet = wb.SheetNames[0];
-        if (!firstSheet) {
+        if (!wb.SheetNames || wb.SheetNames.length === 0) {
           setErrorMsg(isEn ? 'No sheets found in workbook.' : 'لم يتم العثور على صفحات داخل الملف.');
           return;
         }
-        const ws = wb.Sheets[firstSheet];
-        const rows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '' });
 
-        if (!rows || rows.length === 0) {
-          setErrorMsg(isEn ? 'The uploaded sheet is empty.' : 'الشيت المرفوع فارغ ولا يحتوي على صفوف بيانات.');
+        const sheets: ParsedSheetEntry[] = wb.SheetNames.map((name) => {
+          const ws = wb.Sheets[name];
+          const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '' });
+          const nonEmptyRows = (rawRows || []).filter((row) =>
+            Object.values(row).some((val) => String(val ?? '').trim() !== '')
+          );
+          const headerSet = new Set<string>();
+          nonEmptyRows.forEach((r) => Object.keys(r).forEach((k) => headerSet.add(k)));
+          return {
+            name,
+            headers: Array.from(headerSet),
+            rows: nonEmptyRows,
+          };
+        });
+
+        const nonEmptySheets = sheets.filter((s) => s.rows.length > 0);
+        if (nonEmptySheets.length === 0) {
+          setParsedSheets([]);
+          setErrorMsg(isEn ? 'The uploaded workbook has no data rows.' : 'الملف المرفوع فارغ ولا يحتوي على صفوف بيانات.');
           return;
         }
 
-        const parsed: ImportedTicketDraft[] = rows
-          .map((row, idx) => {
-            const rawId = pickCol(row, ['كود المشكلة', 'ID', 'Ticket ID', 'Code', 'الكود']);
-            const client =
-              pickCol(row, [
-                'اسم العميل',
-                'العميل',
-                'Client',
-                'Customer',
-                'Client Name',
-                'Issue Service / System',
-                'Service',
-                'System',
-                'الخدمة / النظام',
-                'الخدمة',
-              ]) || `عميل مستورد ${idx + 1}`;
-
-            const clientEmail = pickCol(row, ['البريد الإلكتروني', 'Email', 'Client Email']);
-            const clientPhone = pickCol(row, ['رقم الهاتف', 'الهاتف', 'Phone', 'Mobile', 'هاتف المسؤول الخارجي']);
-            const tag = pickCol(row, ['الوسم', 'Tag', 'التصنيف']) || defaultTags[0] || 'VIP Client';
-            const type =
-              pickCol(row, ['نوع المشكلة', 'الفئة', 'Type', 'Category']) ||
-              categories[0]?.name ||
-              'تقني / Technical';
-            const desc =
-              pickCol(row, [
-                'الوصف',
-                'وصف المشكلة',
-                'تفاصيل المشكلة',
-                'Description',
-                'Desc',
-                'Issue Description',
-                'Details',
-              ]) || client;
-
-            const assigned =
-              pickCol(row, ['الفريق المستلم', 'الفريق', 'Assigned', 'Team']) ||
-              categories.find((c) => c.name === type)?.assignedTeam ||
-              categories[0]?.assignedTeam ||
-              'فريق الدعم';
-
-            const owner =
-              pickCol(row, [
-                'المسؤول الحالي',
-                'المسؤول',
-                'Owner',
-                'Assignee',
-                'Last Handler',
-                'Handler',
-              ]) || defaultOwnerName;
-
-            const priority = normalizePriority(pickCol(row, ['الأولوية', 'Priority']));
-            const status = normalizeStatus(
-              pickCol(row, ['الحالة', 'Status', 'Status / Next Step'])
-            );
-            const createdAt = pickCol(row, ['تاريخ الإنشاء', 'Created At', 'Date', 'Last Time Update']);
-            const notes = pickCol(row, ['آخر إجراء', 'Last Action', 'Notes', 'ملاحظات']);
-
-            return {
-              id: rawId || undefined,
-              client,
-              clientEmail: clientEmail || undefined,
-              clientPhone: clientPhone || undefined,
-              tag,
-              type,
-              desc,
-              assigned,
-              owner,
-              priority,
-              status,
-              createdAt: createdAt || undefined,
-              notes: notes || undefined,
-            };
-          })
-          .filter((d) => d.client || d.desc);
-
-        if (parsed.length === 0) {
-          setErrorMsg(isEn ? 'No valid rows detected.' : 'لم يتم العثور على صفوف صالحة للاستيراد.');
-          return;
-        }
-
-        setDrafts(parsed);
+        setParsedSheets(sheets);
+        const initialTab = nonEmptySheets[0].name;
+        setSheetMode('specific_tabs');
+        setSelectedTabs([initialTab]);
+        setSelectionFocus('tabs');
+        setShowColumnMapper(false);
+        selectAllFromSheets([nonEmptySheets[0]]);
       } catch (err: any) {
         setErrorMsg(
           isEn
@@ -241,34 +969,97 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
     reader.readAsArrayBuffer(file);
   };
 
-  const handleRemoveDraft = (idx: number) => {
-    setDrafts((prev) => prev.filter((_, i) => i !== idx));
+  const handleSwitchSheetMode = (mode: 'all_tabs' | 'specific_tabs') => {
+    setSheetMode(mode);
+    setSelectionFocus('tabs');
+    if (mode === 'all_tabs') {
+      const nonEmpty = parsedSheets.filter((s) => s.rows.length > 0);
+      selectAllFromSheets(nonEmpty);
+    } else {
+      const nextTabs =
+        selectedTabs.length > 0
+          ? selectedTabs
+          : parsedSheets.filter((s) => s.rows.length > 0).slice(0, 1).map((s) => s.name);
+      setSelectedTabs(nextTabs);
+      selectAllFromSheets(parsedSheets.filter((s) => nextTabs.includes(s.name)));
+    }
+  };
+
+  const handleToggleTab = (tabName: string) => {
+    setSheetMode('specific_tabs');
+    setSelectedTabs((prev) => {
+      const exists = prev.includes(tabName);
+      const next = exists ? prev.filter((t) => t !== tabName) : [...prev, tabName];
+      const nextSheets = parsedSheets.filter((s) => next.includes(s.name));
+      selectAllFromSheets(nextSheets);
+      return next;
+    });
+  };
+
+  const handleToggleRow = (key: string) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const allFilteredSelected =
+    filteredDrafts.length > 0 && filteredDrafts.every((d) => selectedKeys.has(d._key));
+
+  const handleToggleAllFiltered = () => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        filteredDrafts.forEach((d) => next.delete(d._key));
+      } else {
+        filteredDrafts.forEach((d) => next.add(d._key));
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveDraft = (key: string) => {
+    setRemovedKeys((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
   };
 
   const handleImportSubmit = () => {
-    if (drafts.length === 0) return;
-    onConfirmImport(drafts, updateExistingById);
+    if (checkedDrafts.length === 0) return;
+    const payload: ImportedTicketDraft[] = checkedDrafts.map(({ _key, _sheetName, ...rest }) => rest);
+    onConfirmImport(payload, updateExistingById);
     resetState();
     onClose();
   };
 
+  const nonEmptySheetsCount = parsedSheets.filter((s) => s.rows.length > 0).length;
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-5xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="bg-white dark:bg-[#02192D] border border-slate-200 dark:border-[#00B5C5]/25 rounded-3xl w-full max-w-6xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950/60">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-[#00B5C5]/20 flex items-center justify-between bg-slate-50 dark:bg-[#011322]/90">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-600/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-base font-black text-slate-900 dark:text-white">
                 {isEn ? 'Bulk Import Tickets from Excel / CSV' : 'رفع واستيراد شيت المشاكل دفعة واحدة (Excel / CSV)'}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500 dark:text-sky-100/70">
                 {isEn
-                  ? 'Upload .xlsx, .xls, or .csv to preview and add all tickets at once.'
-                  : 'ارفع ملف Excel أو CSV لمعاينة جميع المشاكل وإضافتها لسجل المشاكل مرة واحدة'}
+                  ? 'Smart auto-matching for Arabic & English columns (e.g. Ticket Created By → Owner), plus bottom tab & row picking.'
+                  : 'يتعرف تلقائياً على أعمدة الشيت بالعربية والإنجليزية (مثل Ticket Created By ← المسؤول الحالي) مع اختيار التابات والصفوف'}
               </p>
             </div>
           </div>
@@ -282,23 +1073,23 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1 text-xs">
           {/* Upload Dropzone & Sample Template */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950/60 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-4">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-50 dark:bg-[#011322]/70 border border-dashed border-slate-300 dark:border-[#00B5C5]/30 rounded-2xl p-4">
             <div className="flex items-center gap-3">
               <Upload className="w-6 h-6 text-emerald-500 shrink-0" />
               <div>
-                <p className="font-bold text-slate-800 dark:text-slate-200">
+                <p className="font-bold text-slate-800 dark:text-white">
                   {fileName
                     ? `${isEn ? 'Selected File:' : 'الملف المختار:'} ${fileName}`
                     : isEn
                     ? 'Choose an Excel (.xlsx / .xls) or CSV file'
                     : 'اختر ملف Excel (.xlsx / .xls) أو ملف CSV'}
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-sky-100/65">
                   {isEn
-                    ? 'Supports Arabic & English headers (Client, Description, Owner, Priority, Status, Type)'
-                    : 'يدعم الأعمدة بالعربية والإنجليزية (اسم العميل، الوصف، نوع المشكلة، المسؤول، الأولوية، الحالة)'}
+                    ? 'Template includes all New Ticket fields: Client, Service/System, Responsible Dept (RC Owner), Department, Next Step & more'
+                    : 'النموذج يحتوي على جميع حقول فتح التذكرة: العميل، الخدمة/النظام، الإدارة المسؤولة (RC Owner)، القسم، الخطوة القادمة، والجهة الخارجية'}
                 </p>
               </div>
             </div>
@@ -307,13 +1098,13 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadSampleTemplate}
-                className="px-3.5 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 bg-white dark:bg-[#04243D] hover:bg-slate-100 dark:hover:bg-[#073152] text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-[#00B5C5]/30 rounded-xl font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-indigo-500" />
-                <span>{isEn ? 'Sample Template' : 'تحميل نموذج جاهز'}</span>
+                <Download className="w-3.5 h-3.5 text-[#0082B8] dark:text-[#69E8F0]" />
+                <span>{isEn ? 'Download Full Ticket Template' : 'تحميل نموذج فتح التذكرة'}</span>
               </button>
 
-              <label className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-md shadow-emerald-600/20">
+              <label className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-md shadow-emerald-600/20 whitespace-nowrap shrink-0">
                 <Upload className="w-3.5 h-3.5" />
                 <span>{isEn ? 'Select Sheet File' : 'اختيار ملف الشيت'}</span>
                 <input
@@ -333,15 +1124,250 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
             </div>
           )}
 
-          {drafts.length > 0 && (
+          {/* Interactive Workbook Scope & Custom Selection Prompt */}
+          {parsedSheets.length > 0 && (
+            <div className="rounded-2xl border border-[#00518A]/20 dark:border-[#00B5C5]/30 bg-slate-50/90 dark:bg-[#03233B]/80 p-4 space-y-3.5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 font-black text-[#003B66] dark:text-white text-xs sm:text-sm">
+                    <Layers className="w-4 h-4 text-[#00B5C5] shrink-0" />
+                    <span>
+                      {isEn
+                        ? `Found ${parsedSheets.length} sheet tab(s) — choose how to import`
+                        : `تم العثور على (${parsedSheets.length}) تاب في الملف — تحب تستورد إزاي؟`}
+                    </span>
+                    {detectedCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        <Sparkles className="w-3 h-3 shrink-0" />
+                        <span>
+                          {isEn
+                            ? `Auto-matched ${detectedCount} columns`
+                            : `تم التعرف تلقائياً على ${detectedCount} عمود`}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-sky-100/70">
+                    {isEn
+                      ? 'Pick all bottom tabs, select specific tab(s), or pick specific rows and columns.'
+                      : 'اختر من التابات الموجودة تحت في الإكسل أو حدد صفوف وأعمدة معينة من داخل الشيت.'}
+                  </p>
+                </div>
+
+                {/* Primary Choice Switch: Bottom Tabs vs Specific Pick */}
+                <div className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-white dark:bg-[#011322] border border-slate-200 dark:border-[#00B5C5]/25 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchSheetMode('all_tabs')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      sheetMode === 'all_tabs' && selectionFocus === 'tabs'
+                        ? 'bg-[#00518A] dark:bg-[#0082B8] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {isEn ? `All Tabs (${nonEmptySheetsCount})` : `كل التابات (${nonEmptySheetsCount})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchSheetMode('specific_tabs')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      sheetMode === 'specific_tabs' && selectionFocus === 'tabs'
+                        ? 'bg-[#00518A] dark:bg-[#0082B8] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {isEn ? 'Choose Bottom Tabs' : 'اختيار من التابات السفلية'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectionFocus('custom');
+                      setShowColumnMapper(true);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      selectionFocus === 'custom'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isEn ? 'Pick Specific Rows / Columns' : 'اختيار حاجة معينة من الشيت'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Bottom Excel Tabs Strip */}
+              <div className="pt-2 border-t border-slate-200/80 dark:border-[#00B5C5]/20 flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-sky-100/70 whitespace-nowrap">
+                  {isEn ? 'Workbook Tabs:' : 'التابات الموجودة أسفل الشيت:'}
+                </span>
+                {parsedSheets.map((sheet) => {
+                  const isActive =
+                    sheetMode === 'all_tabs'
+                      ? sheet.rows.length > 0
+                      : selectedTabs.includes(sheet.name);
+                  const isEmpty = sheet.rows.length === 0;
+                  return (
+                    <button
+                      key={sheet.name}
+                      type="button"
+                      disabled={isEmpty}
+                      onClick={() => handleToggleTab(sheet.name)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+                        isEmpty
+                          ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 text-slate-400'
+                          : isActive
+                          ? 'bg-[#00518A]/12 dark:bg-[#00B5C5]/20 border-[#00518A]/40 dark:border-[#00B5C5]/60 text-[#003B66] dark:text-[#69E8F0] cursor-pointer'
+                          : 'bg-white dark:bg-[#011322] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#00B5C5]/50 cursor-pointer'
+                      }`}
+                    >
+                      {isActive && !isEmpty ? (
+                        <CheckSquare className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      )}
+                      <span>{sheet.name}</span>
+                      <span className="font-mono tabular-nums text-[10px] opacity-80">
+                        ({sheet.rows.length})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Custom Selection Controls: Filter Rows + Optional Column Picker */}
+              <div className="pt-2 border-t border-slate-200/80 dark:border-[#00B5C5]/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="relative flex-1 max-w-sm">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={rowSearch}
+                    onChange={(e) => setRowSearch(e.target.value)}
+                    placeholder={
+                      isEn
+                        ? 'Search rows inside selected sheet(s)...'
+                        : 'ابحث داخل الصفوف لاختيار مشاكل معينة...'
+                    }
+                    className="w-full ps-8 pe-3 py-1.5 rounded-xl bg-white dark:bg-[#011322] border border-slate-200 dark:border-[#00B5C5]/25 text-xs text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00B5C5]/40"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleAllFiltered}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#011322] border border-slate-200 dark:border-[#00B5C5]/25 text-[11px] font-bold text-slate-700 dark:text-sky-100 hover:bg-slate-100 dark:hover:bg-[#04243D] whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Filter className="w-3.5 h-3.5 text-[#00B5C5]" />
+                    <span>
+                      {allFilteredSelected
+                        ? isEn
+                          ? 'Uncheck Shown Rows'
+                          : 'إلغاء تحديد الظاهر'
+                        : isEn
+                        ? 'Check All Shown Rows'
+                        : 'تحديد كل الصفوف الظاهرة'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowColumnMapper((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      showColumnMapper
+                        ? 'bg-[#00518A] text-white border-[#00518A]'
+                        : 'bg-white dark:bg-[#011322] border-slate-200 dark:border-[#00B5C5]/25 text-slate-700 dark:text-sky-100 hover:bg-slate-100 dark:hover:bg-[#04243D]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Choose / Review Columns' : 'مراجعة وتعديل ربط الأعمدة'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Optional Column Mapper showing auto-detected header per field */}
+              {showColumnMapper && availableHeaders.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 pt-2 border-t border-slate-200/80 dark:border-[#00B5C5]/20">
+                  {(
+                    [
+                      { key: 'client', label: isEn ? 'Client Name' : 'اسم العميل' },
+                      { key: 'clientPhone', label: isEn ? 'Client Phone' : 'هاتف العميل' },
+                      { key: 'clientEmail', label: isEn ? 'Client Email' : 'بريد العميل' },
+                      { key: 'tag', label: isEn ? 'Tag' : 'الوسم' },
+                      { key: 'serviceSystem', label: isEn ? 'Service / System' : 'الخدمة / النظام' },
+                      { key: 'type', label: isEn ? 'Issue Type' : 'نوع المشكلة' },
+                      { key: 'desc', label: isEn ? 'Description' : 'وصف المشكلة' },
+                      { key: 'assigned', label: isEn ? 'Assigned Team' : 'الفريق المستلم' },
+                      { key: 'owner', label: isEn ? 'Current Owner' : 'المسؤول الحالي' },
+                      {
+                        key: 'rcOwner',
+                        label: isEn ? 'Responsible Dept (RC Owner)' : 'الإدارة المسؤولة (RC Owner)',
+                      },
+                      { key: 'rcDepartment', label: 'Department' },
+                      { key: 'priority', label: isEn ? 'Priority' : 'الأولوية' },
+                      { key: 'status', label: isEn ? 'Status' : 'الحالة' },
+                      { key: 'closedBy', label: isEn ? 'Closed By' : 'أُغلقت بواسطة' },
+                      { key: 'nextStep', label: isEn ? 'Next Step' : 'الخطوة القادمة' },
+                      { key: 'lastAction', label: isEn ? 'Last Action' : 'آخر إجراء' },
+                      { key: 'notes', label: isEn ? 'Notes' : 'ملاحظات المتابعة' },
+                      { key: 'id', label: isEn ? 'Ticket ID' : 'كود المشكلة' },
+                    ] as const
+                  ).map((field) => {
+                    const autoMatched = detectedColumns[field.key];
+                    return (
+                      <label key={field.key} className="space-y-1">
+                        <span className="block text-[10px] font-bold text-slate-500 dark:text-sky-100/75 truncate" title={field.label}>
+                          {field.label}
+                        </span>
+                        <select
+                          value={columnOverrides[field.key]}
+                          onChange={(e) =>
+                            setColumnOverrides((prev) => ({ ...prev, [field.key]: e.target.value }))
+                          }
+                          className={`w-full px-2 py-1.5 rounded-lg bg-white dark:bg-[#011322] border text-[11px] font-semibold text-slate-800 dark:text-white focus:outline-none ${
+                            autoMatched || columnOverrides[field.key]
+                              ? 'border-emerald-500/45 dark:border-emerald-400/45'
+                              : 'border-slate-200 dark:border-[#00B5C5]/30'
+                          }`}
+                        >
+                          <option value="">
+                            {autoMatched
+                              ? `${isEn ? 'Auto' : 'تلقائي'} ← ${autoMatched}`
+                              : isEn
+                              ? 'Auto (Not Found)'
+                              : 'تلقائي (غير موجود)'}
+                          </option>
+                          {availableHeaders.map((h) => (
+                            <option key={h} value={h}>
+                              {h}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {parsedSheets.length > 0 && activeSheets.length === 0 && (
+            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 font-bold text-center">
+              {isEn
+                ? 'Select at least one non-empty tab above to preview and import tickets.'
+                : 'اختر تاباً واحداً على الأقل من التابات الموجودة بالأعلى لمعاينة المشاكل واستيرادها.'}
+            </div>
+          )}
+
+          {allDrafts.length > 0 && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span className="tabular-nums">
                     {isEn
-                      ? `${drafts.length} tickets ready to import`
-                      : `تمت قراءة ${drafts.length} مشكلة جاهزة للاستيراد في سجل المشاكل`}
+                      ? `Selected ${checkedDrafts.length} of ${allDrafts.length} rows ready to import`
+                      : `تم تحديد ${checkedDrafts.length} من أصل ${allDrafts.length} مشكلة جاهزة للاستيراد`}
                   </span>
                 </div>
 
@@ -360,44 +1386,157 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
                 </label>
               </div>
 
-              <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                <div className="max-h-72 overflow-auto">
-                  <table className="w-full text-xs text-start">
-                    <thead className="bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-400 font-bold sticky top-0 border-b border-slate-200 dark:border-slate-800">
-                      <tr>
-                        <th className="p-2.5 text-start">#</th>
-                        <th className="p-2.5 text-start">{isEn ? 'ID' : 'الكود'}</th>
-                        <th className="p-2.5 text-start">{isEn ? 'Client / Service' : 'العميل / الخدمة'}</th>
-                        <th className="p-2.5 text-start">{isEn ? 'Description' : 'الوصف'}</th>
-                        <th className="p-2.5 text-start">{isEn ? 'Type' : 'النوع'}</th>
-                        <th className="p-2.5 text-start">{isEn ? 'Owner' : 'المسؤول'}</th>
-                        <th className="p-2.5 text-start">{isEn ? 'Priority' : 'الأولوية'}</th>
-                        <th className="p-2.5 text-start">{isEn ? 'Status' : 'الحالة'}</th>
-                        <th className="p-2.5 text-center">{isEn ? 'Remove' : 'إزالة'}</th>
+              <div className="border border-slate-200 dark:border-[#00B5C5]/25 rounded-2xl overflow-hidden bg-white dark:bg-[#02192D]">
+                <div className="max-h-80 overflow-auto">
+                  <table className="w-full min-w-full text-xs text-start border-collapse">
+                    <thead className="bg-slate-100/95 dark:bg-[#011322] text-slate-600 dark:text-sky-100/80 font-bold sticky top-0 z-10 border-b border-slate-200 dark:border-[#00B5C5]/25">
+                      <tr className="divide-x rtl:divide-x-reverse divide-slate-200/80 dark:divide-[#00B5C5]/15">
+                        <th className="px-3 py-2.5 text-center w-10 whitespace-nowrap">
+                          <input
+                            type="checkbox"
+                            checked={allFilteredSelected}
+                            onChange={handleToggleAllFiltered}
+                            className="accent-emerald-600 cursor-pointer"
+                            title={isEn ? 'Select / Deselect All Shown' : 'تحديد / إلغاء تحديد الكل'}
+                          />
+                        </th>
+                        <th className="px-3 py-2.5 text-start whitespace-nowrap"># / الكود</th>
+                        {activeSheets.length > 1 && (
+                          <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                            {isEn ? 'Tab' : 'التاب'}
+                          </th>
+                        )}
+                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                          {isEn ? 'Client & Service' : 'العميل والخدمة'}
+                        </th>
+                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                          {isEn ? 'Description & Next Step' : 'الوصف والخطوة القادمة'}
+                        </th>
+                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                          {isEn ? 'Type & Team' : 'التصنيف والفريق'}
+                        </th>
+                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                          {isEn ? 'Opened By / Owner' : 'فاتح التذكرة / المسؤول'}
+                        </th>
+                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                          {isEn ? 'Closed By' : 'أُغلقت بواسطة'}
+                        </th>
+                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                          {isEn ? 'Resp. Dept & Department' : 'الإدارة المسؤولة / Department'}
+                        </th>
+                        <th className="px-3 py-2.5 text-start whitespace-nowrap">
+                          {isEn ? 'Priority & Status' : 'الأولوية والحالة'}
+                        </th>
+                        <th className="px-3 py-2.5 text-center w-14 whitespace-nowrap">
+                          {isEn ? 'Remove' : 'إزالة'}
+                        </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
-                      {drafts.map((d, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="p-2.5 font-mono text-slate-400">{idx + 1}</td>
-                          <td className="p-2.5 font-mono text-indigo-500">{d.id || 'Auto'}</td>
-                          <td className="p-2.5 font-bold">{d.client}</td>
-                          <td className="p-2.5 max-w-xs truncate" title={d.desc}>{d.desc}</td>
-                          <td className="p-2.5">{d.type}</td>
-                          <td className="p-2.5">{d.owner}</td>
-                          <td className="p-2.5 font-semibold">{d.priority}</td>
-                          <td className="p-2.5 font-semibold">{d.status}</td>
-                          <td className="p-2.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveDraft(idx)}
-                              className="p-1 text-rose-500 hover:bg-rose-500/10 rounded cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                    <tbody className="divide-y divide-slate-200 dark:divide-[#00B5C5]/15 text-slate-700 dark:text-slate-200">
+                      {filteredDrafts.map((d, idx) => {
+                        const isChecked = selectedKeys.has(d._key);
+                        return (
+                          <tr
+                            key={d._key}
+                            onClick={() => handleToggleRow(d._key)}
+                            className={`divide-x rtl:divide-x-reverse divide-slate-200/60 dark:divide-[#00B5C5]/10 cursor-pointer transition-colors align-top ${
+                              isChecked
+                                ? 'bg-emerald-500/[0.04] hover:bg-emerald-500/[0.08]'
+                                : 'opacity-55 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => handleToggleRow(d._key)}
+                                className="accent-emerald-600 cursor-pointer"
+                              />
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="font-mono tabular-nums text-[11px] text-slate-400">
+                                #{idx + 1}
+                              </div>
+                              <div className="font-mono font-bold text-[#0082B8] dark:text-[#69E8F0]">
+                                {d.id || 'Auto'}
+                              </div>
+                            </td>
+                            {activeSheets.length > 1 && (
+                              <td className="px-3 py-2.5 font-semibold text-[#0082B8] dark:text-[#69E8F0] whitespace-nowrap">
+                                {d._sheetName}
+                              </td>
+                            )}
+                            <td className="px-3 py-2.5 min-w-[140px] max-w-[200px]">
+                              <div className="font-bold text-slate-900 dark:text-white truncate" title={d.client}>
+                                {d.client}
+                              </div>
+                              <div
+                                className="text-[11px] text-slate-500 dark:text-sky-100/70 truncate mt-0.5"
+                                title={d.serviceSystem || ''}
+                              >
+                                {d.serviceSystem || '—'}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 min-w-[180px] max-w-[260px]">
+                              <div className="truncate font-medium" title={d.desc}>
+                                {d.desc}
+                              </div>
+                              {d.nextStep && (
+                                <div
+                                  className="text-[11px] text-[#0082B8] dark:text-[#69E8F0]/90 truncate mt-0.5"
+                                  title={d.nextStep}
+                                >
+                                  {isEn ? 'Next:' : 'القادمة:'} {d.nextStep}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="font-medium">{d.type}</div>
+                              <div className="text-[11px] text-slate-500 dark:text-sky-100/65 mt-0.5">
+                                {d.assigned}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <span className="font-semibold text-slate-800 dark:text-white">
+                                {d.owner}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              {d.closedBy ? (
+                                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                  {d.closedBy}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 dark:text-slate-600">—</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="font-medium text-slate-700 dark:text-slate-200">
+                                {d.rcOwner || '—'}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-sky-100/65 mt-0.5">
+                                {d.rcDepartment || '—'}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="font-bold">{d.priority}</div>
+                              <div className="text-[11px] font-semibold text-slate-500 dark:text-sky-100/75 mt-0.5">
+                                {d.status}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveDraft(d._key)}
+                                className="p-1.5 text-rose-500 hover:bg-rose-500/10 rounded-lg cursor-pointer"
+                                title={isEn ? 'Remove row' : 'إزالة الصف'}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -407,25 +1546,25 @@ export const IssuesSheetImportModal: React.FC<IssuesSheetImportModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3 bg-slate-50 dark:bg-slate-950/60">
+        <div className="px-6 py-4 border-t border-slate-200 dark:border-[#00B5C5]/20 flex items-center justify-end gap-3 bg-slate-50 dark:bg-[#011322]/90">
           <button
             type="button"
             onClick={handleClose}
-            className="px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
+            className="px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isEn ? 'Cancel' : 'إلغاء'}
           </button>
           <button
             type="button"
-            disabled={drafts.length === 0}
+            disabled={checkedDrafts.length === 0}
             onClick={handleImportSubmit}
-            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-xl text-xs font-black transition shadow-lg shadow-emerald-600/25 flex items-center gap-2 cursor-pointer"
+            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-xl text-xs font-black transition shadow-lg shadow-emerald-600/25 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>
+            <span className="tabular-nums">
               {isEn
-                ? `Import ${drafts.length} Tickets Now`
-                : `تأكيد واستيراد (${drafts.length}) مشكلة دفعة واحدة`}
+                ? `Import ${checkedDrafts.length} Selected Tickets`
+                : `تأكيد واستيراد (${checkedDrafts.length}) مشكلة محددة`}
             </span>
           </button>
         </div>

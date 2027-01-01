@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, CheckCircle2, Zap } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, CheckCircle2, Zap, ShieldAlert, UserCheck } from 'lucide-react';
 import { Issue } from '../types';
 import { showToast } from '../utils/toast';
 import { SmartKbSuggestionsPanel } from './SmartKbSuggestionsPanel';
@@ -10,7 +10,8 @@ interface ResolveModalProps {
   issue: Issue | null;
   cannedResponses: string[];
   issues?: Issue[];
-  onConfirmResolve: (issueId: string, reason: string) => void;
+  currentUserName?: string;
+  onConfirmResolve: (issueId: string, reason: string, rootCause?: string, closedBy?: string) => void;
 }
 
 export const ResolveModal: React.FC<ResolveModalProps> = ({
@@ -19,9 +20,18 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
   issue,
   cannedResponses,
   issues = [],
+  currentUserName = '',
   onConfirmResolve,
 }) => {
   const [reason, setReason] = useState('');
+  const [rootCause, setRootCause] = useState('');
+  const [closedBy, setClosedBy] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || !issue) return;
+    setRootCause(issue.rootCause || '');
+    setClosedBy(issue.closedBy || currentUserName || '');
+  }, [isOpen, issue?.id, issue?.rootCause, issue?.closedBy, currentUserName]);
 
   if (!isOpen || !issue) return null;
 
@@ -31,8 +41,15 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
       showToast('يرجى تحديد وكتابة سبب الحل والإجراء المتخذ لإغلاق التذكرة!', 'warning');
       return;
     }
-    onConfirmResolve(issue.id, reason.trim());
+    onConfirmResolve(
+      issue.id,
+      reason.trim(),
+      rootCause.trim() || undefined,
+      closedBy.trim() || currentUserName || undefined
+    );
     setReason('');
+    setRootCause('');
+    setClosedBy('');
     onClose();
   };
 
@@ -99,6 +116,38 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
               placeholder="اكتب الإجراء الهندسي والتقني المعتمد الذي تم به حل البلاغ..."
               className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl p-3 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 leading-relaxed"
             ></textarea>
+          </div>
+
+          {/* Standalone Root Cause field upon closing ticket */}
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1.5 flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 text-[#F36B32]" />
+              <span>السبب الجذري (Root Cause)</span>
+            </label>
+            <textarea
+              rows={2}
+              value={rootCause}
+              onChange={(e) => setRootCause(e.target.value)}
+              placeholder="اكتب السبب الجذري للمشكلة عند إغلاق التذكرة (مثال: انتهاء مهلة بوابة الدفع / خلل في الإعدادات)..."
+              dir="auto"
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-amber-300/80 dark:border-[#F36B32]/40 text-slate-900 dark:text-white rounded-xl p-3 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#F36B32]/60 leading-relaxed"
+            />
+          </div>
+
+          {/* Who Closed the Ticket */}
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1.5 flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <span>أُغلقت بواسطة (Closed By)</span>
+            </label>
+            <input
+              type="text"
+              value={closedBy}
+              onChange={(e) => setClosedBy(e.target.value)}
+              placeholder="اسم المسؤول الذي أغلق التذكرة..."
+              dir="auto"
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
           </div>
 
           <div className="bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/50 p-2.5 rounded-xl text-[11px] text-emerald-800 dark:text-emerald-300">
