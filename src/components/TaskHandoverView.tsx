@@ -61,6 +61,7 @@ import {
 } from '../utils/handoverSeed';
 import { authFetch } from '../utils/authSession';
 import { useLanguage } from '../context/LanguageContext';
+import { ShiftDigestCard } from './ShiftDigestCard';
 
 const LOCAL_ROSTER_KEY = 'AMAN_TOOL_SHIFT_ROSTER_V1';
 const LOCAL_LOGS_KEY = 'AMAN_TOOL_HANDOVER_LOGS_V1';
@@ -1051,6 +1052,30 @@ export const TaskHandoverView: React.FC<TaskHandoverViewProps> = ({
       {/* TAB 1: NEW HANDOVER & LOG */}
       {activeTab === 'log' && (
         <div className="space-y-6">
+          {/* One-Click Shift Handover Digest */}
+          <ShiftDigestCard
+            currentUser={currentUser}
+            selectedShift={selectedShift}
+            fromName={fromName}
+            toName={toName}
+            issues={issues}
+            crisisIncidents={crisisIncidents}
+            cabActivities={cabActivities}
+            epaymentJiraTickets={epaymentJiraTickets}
+            personalTasks={personalTasks}
+            whatsappConnected={whatsappConnected}
+            whatsappConfigured={whatsappConfigured}
+            selectedRecipientIds={selectedRecipientIds}
+            selectedGroupJids={selectedGroupJids}
+            extraPhones={extraPhones}
+            onApplyToForm={(draftNotes, draftActions) => {
+              setNotes(draftNotes);
+              setActionItems(draftActions);
+              setShowPreview(true);
+            }}
+            onNotify={showToast}
+          />
+
           {/* Live Operational Snapshot */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[

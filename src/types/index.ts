@@ -84,6 +84,10 @@ export interface Issue {
   slaExtendedHours?: number; // ساعات التمديد الإضافية المعتمدة
   slaExtensionReason?: string; // سبب التمديد الاستثنائي
   submittedByClient?: boolean; // هل تم فتح التذكرة بواسطة العميل مباشرة من بوابة العملاء
+  serviceSystem?: string; // الخدمة / النظام المتأثر (Issue Service / System)
+  nextStep?: string; // الخطوة القادمة (Next Step)
+  lastAction?: string; // آخر إجراء تم تنفيذه (Last Action Update)
+  lastActionAt?: string; // توقيت آخر إجراء
 }
 
 export interface AppUser {
@@ -148,6 +152,7 @@ export interface SupabaseConfig {
   key: string;
   connected: boolean;
   lastSync?: string;
+  autoSyncEnabled?: boolean;
 }
 
 export type BadgeStyleType = 'clean-arabic' | 'bilingual' | 'modern-pill';

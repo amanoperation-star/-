@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { UserAvatar } from './UserAvatar';
 import { 
   Headset, 
@@ -68,6 +68,7 @@ import { ToolLogoMark } from './ToolLogoMark';
 import { AmanToolLogo } from './AmanToolLogo';
 import { verifyPassword } from '../utils/password';
 import { authFetch } from '../utils/authSession';
+import { getStaleTickets, formatIdleDaysAr } from '../utils/staleTickets';
 
 interface HeaderProps {
   currentTab: 'home' | 'my-tasks' | 'handover' | 'dashboard' | 'issues' | 'sla' | 'customer' | 'admin' | 'cab' | 'crisis' | 'epayment-jira' | 'google-meet' | 'analytics' | 'issue-mgmt' | 'presentations';
@@ -284,6 +285,8 @@ export const Header: React.FC<HeaderProps> = ({
   const [showSectionsHub, setShowSectionsHub] = useState(false);
 
   const activeTicketsCount = issues?.filter((i) => i.status !== 'Resolved' && i.status !== 'Closed').length ?? 0;
+  const staleTickets = useMemo(() => getStaleTickets(issues || [], 2), [issues]);
+  const totalBellCount = notifications.length + staleTickets.length;
 
   // Switch User Password Modal state
   const [showSwitchModal, setShowSwitchModal] = useState(false);
@@ -676,18 +679,23 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowNotifications((prev) => !prev)}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-700 hover:text-sky-800 hover:bg-sky-100/80 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
-                  title={language === 'en' ? 'Live Notifications' : 'الإشعارات المباشرة'}
+                  className="relative flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-700 hover:text-sky-800 hover:bg-sky-100/80 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-800 transition cursor-pointer whitespace-nowrap"
+                  title={language === 'en' ? 'Live Notifications' : 'الإشعارات المباشرة والتذاكر الصامتة'}
                 >
-                  <Bell className={`w-3.5 h-3.5 shrink-0 ${notifications.length > 0 ? 'text-sky-600 dark:text-cyan-300' : 'text-slate-500 dark:text-slate-400'}`} />
+                  <Bell className={`w-3.5 h-3.5 shrink-0 ${totalBellCount > 0 ? 'text-sky-600 dark:text-cyan-300' : 'text-slate-500 dark:text-slate-400'}`} />
+                  {staleTickets.length > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-[#0A4A72] animate-pulse shrink-0" />
+                  )}
                   <span
                     className={`text-[10px] font-mono tabular-nums font-black px-1.5 py-0.2 rounded-full leading-tight ${
-                      notifications.length > 0
-                        ? 'bg-gradient-to-r from-sky-500 to-sky-600 dark:from-cyan-500 dark:to-indigo-600 text-white shadow-2xs'
+                      totalBellCount > 0
+                        ? staleTickets.length > 0
+                          ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-2xs'
+                          : 'bg-gradient-to-r from-sky-500 to-sky-600 dark:from-cyan-500 dark:to-indigo-600 text-white shadow-2xs'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    {notifications.length > 99 ? '99+' : notifications.length}
+                    {totalBellCount > 99 ? '99+' : totalBellCount}
                   </span>
                 </button>
               </div>
@@ -725,8 +733,56 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                   </div>
 
+                  {staleTickets.length > 0 && (
+                    <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-500/35 p-2 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-black text-amber-800 dark:text-amber-300">
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          <span>
+                            {language === 'en'
+                              ? `No comment for 2+ days (${staleTickets.length})`
+                              : `تذاكر بدون تعليق +يومين (${staleTickets.length})`}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="space-y-1 max-h-32 overflow-y-auto custom-scrollbar">
+                        {staleTickets.slice(0, 5).map(({ issue, idleDays, severity }) => (
+                          <button
+                            key={issue.id}
+                            type="button"
+                            onClick={() => {
+                              if (onSelectTicket) {
+                                onSelectTicket(issue.id);
+                                setShowNotifications(false);
+                              }
+                            }}
+                            className="w-full text-right px-2 py-1.5 rounded-lg bg-white/85 dark:bg-slate-900/70 hover:bg-amber-100/70 dark:hover:bg-slate-800 border border-amber-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2 transition cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-[11px] text-slate-900 dark:text-white truncate">
+                                #{issue.id} — {issue.client}
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                {issue.owner || 'غير مسندة'}
+                              </div>
+                            </div>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${
+                                severity === 'danger'
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                              }`}
+                            >
+                              {formatIdleDaysAr(idleDays)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="max-h-72 overflow-y-auto space-y-2 pr-0.5 custom-scrollbar">
-                    {notifications.length === 0 ? (
+                    {notifications.length === 0 && staleTickets.length === 0 ? (
                       <div className="py-7 px-3 text-center space-y-2">
                         <div className="w-11 h-11 mx-auto rounded-2xl bg-sky-100 dark:bg-slate-800/60 border border-sky-200 dark:border-transparent flex items-center justify-center text-sky-600 dark:text-slate-400">
                           <BellOff className="w-5 h-5" />

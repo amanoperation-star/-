@@ -38,6 +38,15 @@ interface ProxyStatusResponse {
   url: string;
   hasServiceRoleKey: boolean;
   usingServerProxy: boolean;
+  autoSyncEnabled?: boolean;
+  lastAutoPush?: {
+    pushedAt: string;
+    status: 'ok' | 'partial' | 'error';
+    okCount: number;
+    totalCount: number;
+    error?: string;
+    trigger: 'auto' | 'manual';
+  } | null;
   staticHostFallback?: boolean;
   tables: TableProbe[];
   message?: string;
@@ -48,6 +57,8 @@ interface SupabaseSecurityPanelProps {
   onProxyModeChange?: (active: boolean) => void;
   supabaseUrl?: string;
   supabaseKey?: string;
+  lastSyncLabel?: string;
+  autoSyncEnabledProp?: boolean;
 }
 
 const TABLE_PK_MAP: Record<string, string> = {
@@ -92,16 +103,58 @@ export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
   onProxyModeChange,
   supabaseUrl,
   supabaseKey,
+  lastSyncLabel,
+  autoSyncEnabledProp,
 }) => {
   const [proxyStatus, setProxyStatus] = useState<ProxyStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [pushing, setPushing] = useState(false);
+  const [togglingAutoSync, setTogglingAutoSync] = useState(false);
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(autoSyncEnabledProp !== false);
   const [error, setError] = useState<string | null>(null);
   const [pushNotice, setPushNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showRlsSql, setShowRlsSql] = useState(false);
   const retryTimerRef = useRef<number | null>(null);
   const autoRetriedRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof autoSyncEnabledProp === 'boolean') {
+      setAutoSyncEnabled(autoSyncEnabledProp);
+    }
+  }, [autoSyncEnabledProp]);
+
+  const handleToggleAutoSync = async () => {
+    const nextVal = !autoSyncEnabled;
+    setTogglingAutoSync(true);
+    try {
+      const res = await authFetch('/api/supabase-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoSyncEnabled: nextVal }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.status !== 'ok') {
+        showToast(data?.error || 'تعذر حفظ إعداد المزامنة التلقائية.', 'error', 4000);
+        return;
+      }
+      setAutoSyncEnabled(nextVal);
+      showToast(
+        nextVal
+          ? 'تم تفعيل المزامنة والرفع الشامل التلقائي بعد كل إجراء.'
+          : 'تم إيقاف الرفع الشامل التلقائي مؤقتاً.',
+        nextVal ? 'success' : 'warning',
+        3500
+      );
+      if (nextVal) {
+        await loadStatus(false);
+      }
+    } catch {
+      showToast('تعذر الاتصال بالخادم لتحديث الإعداد.', 'error', 4000);
+    } finally {
+      setTogglingAutoSync(false);
+    }
+  };
 
   const clearScheduledRetry = useCallback(() => {
     if (retryTimerRef.current !== null) {
@@ -269,6 +322,9 @@ export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
 
       autoRetriedRef.current = false;
       setProxyStatus(data);
+      if (typeof data.autoSyncEnabled === 'boolean') {
+        setAutoSyncEnabled(data.autoSyncEnabled);
+      }
       onProxyModeChange?.(Boolean(data.usingServerProxy));
       if (manual) {
         const list: TableProbe[] = Array.isArray(data.tables) ? data.tables : [];
@@ -597,6 +653,53 @@ export const SupabaseSecurityPanel: React.FC<SupabaseSecurityPanelProps> = ({
             </div>
           );
         })()}
+
+        {/* Automatic Cloud Sync & Full Push Toggle */}
+        <div className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/50 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-black text-slate-900 dark:text-white">
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  autoSyncEnabled && isProtectedMode ? 'text-emerald-500' : 'text-slate-400'
+                }`}
+              />
+              <span>المزامنة السحابية والرفع الشامل التلقائي</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  autoSyncEnabled
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-400/40'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-600'
+                }`}
+              >
+                {autoSyncEnabled ? 'مفعّل تلقائياً' : 'متوقف'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              يرفع تلقائياً كل الجداول والإعدادات إلى Supabase خلال ~2.5 ثانية بعد أي إجراء أو تعديل من أي مستخدم
+              {proxyStatus?.lastAutoPush?.pushedAt
+                ? ` • آخر رفع: ${new Date(proxyStatus.lastAutoPush.pushedAt).toLocaleTimeString('ar-EG')} (${proxyStatus.lastAutoPush.okCount}/${proxyStatus.lastAutoPush.totalCount})`
+                : lastSyncLabel
+                ? ` • آخر مزامنة: ${lastSyncLabel}`
+                : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleAutoSync}
+            disabled={togglingAutoSync}
+            aria-pressed={autoSyncEnabled}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 disabled:opacity-60 ${
+              autoSyncEnabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+            }`}
+            title={autoSyncEnabled ? 'إيقاف الرفع الشامل التلقائي' : 'تفعيل الرفع الشامل التلقائي'}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                autoSyncEnabled ? '-translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
 
         {!isProtectedMode && rlsLockedCount > 0 && (
           <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 text-sky-900 dark:text-sky-100 text-xs font-semibold flex items-start gap-2">

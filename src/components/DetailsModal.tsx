@@ -24,7 +24,11 @@ import {
   Mail,
   Sparkles,
   Link2,
-  Video
+  Video,
+  Server,
+  Plus,
+  Save,
+  Compass
 } from 'lucide-react';
 import { Issue, AppUser } from '../types';
 import { formatSecondsToHMS, isTicketSlaBreached, getRemainingTimeFormatted, generateExternalTicketRef, calculateEffectiveWorkTime } from '../utils/sla';
@@ -86,6 +90,33 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
   const [copiedRef, setCopiedRef] = useState(false);
   const [showVendorNoteInput, setShowVendorNoteInput] = useState(false);
   const [vendorNoteText, setVendorNoteText] = useState('');
+
+  // Structured Operational Tracking fields (Service/System, Next Step, Last Action Update + Notes)
+  const [serviceSystemInput, setServiceSystemInput] = useState('');
+  const [nextStepInput, setNextStepInput] = useState('');
+  const [lastActionInput, setLastActionInput] = useState('');
+  const [actionNotesInput, setActionNotesInput] = useState('');
+  const [showActionUpdateBox, setShowActionUpdateBox] = useState(true);
+  const [savingMeta, setSavingMeta] = useState(false);
+
+  // Hydrate structured fields from direct props OR latest matching timeline entries (so they persist across Supabase sync with zero SQL migrations)
+  useEffect(() => {
+    if (!isOpen || !issue) return;
+    const tl = Array.isArray(issue.timeline) ? issue.timeline : [];
+    const findLatestMeta = (prefix: string) => {
+      for (let idx = 0; idx < tl.length; idx += 1) {
+        const ev = tl[idx];
+        if (ev?.title === prefix && ev.details) {
+          return ev.details === 'غير محدد' ? '' : ev.details;
+        }
+      }
+      return '';
+    };
+    setServiceSystemInput(issue.serviceSystem || findLatestMeta('تحديد الخدمة / النظام') || '');
+    setNextStepInput(issue.nextStep || findLatestMeta('تحديث الخطوة القادمة') || '');
+    setLastActionInput('');
+    setActionNotesInput('');
+  }, [isOpen, issue?.id, issue?.serviceSystem, issue?.nextStep]);
 
   // Collision detection hook
   const { otherViewers, hasCollision } = useTicketCollision(issue?.id, currentUser);
@@ -158,6 +189,109 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     setCommentInput('');
     setTempCommentAttachment(undefined);
  };
+
+  const handleSaveTrackingFields = () => {
+    if (!onUpdateIssue) return;
+    const cleanService = serviceSystemInput.trim();
+    const cleanNext = nextStepInput.trim();
+    const nowLabel = new Date().toLocaleString('ar-EG');
+    const prevTimeline = Array.isArray(issue.timeline) ? issue.timeline : [];
+    const newEvents: any[] = [];
+
+    const findLatestMeta = (prefix: string) => {
+      for (let idx = 0; idx < prevTimeline.length; idx += 1) {
+        const ev = prevTimeline[idx];
+        if (ev?.title === prefix && ev.details) {
+          return ev.details === 'غير محدد' ? '' : ev.details;
+        }
+      }
+      return '';
+    };
+    const prevService = issue.serviceSystem ?? findLatestMeta('تحديد الخدمة / النظام');
+    const prevNext = issue.nextStep ?? findLatestMeta('تحديث الخطوة القادمة');
+
+    if (cleanService !== prevService) {
+      newEvents.push({
+        id: `ev-srv-${Date.now()}`,
+        time: nowLabel,
+        actor: currentUser.name,
+        title: 'تحديد الخدمة / النظام',
+        details: cleanService || 'غير محدد',
+        type: 'status',
+      });
+    }
+    if (cleanNext !== prevNext) {
+      newEvents.push({
+        id: `ev-nxt-${Date.now() + 1}`,
+        time: nowLabel,
+        actor: currentUser.name,
+        title: 'تحديث الخطوة القادمة',
+        details: cleanNext || 'غير محدد',
+        type: 'status',
+      });
+    }
+
+    setSavingMeta(true);
+    onUpdateIssue(issue.id, {
+      serviceSystem: cleanService || undefined,
+      nextStep: cleanNext || undefined,
+      timeline: newEvents.length > 0 ? [...newEvents, ...prevTimeline] : prevTimeline,
+    });
+    setTimeout(() => setSavingMeta(false), 300);
+    showToast('تم حفظ الخدمة والخطوة القادمة وتوثيقها في السجل.', 'success');
+  };
+
+  const handleSaveActionUpdate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanAction = lastActionInput.trim();
+    const cleanNotes = actionNotesInput.trim();
+    if (!cleanAction && !cleanNotes) {
+      showToast('اكتب آخر إجراء تم تنفيذه أو ملاحظات المتابعة أولاً.', 'info');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const nowLabel = new Date().toLocaleString('ar-EG');
+    const prevTimeline = Array.isArray(issue.timeline) ? issue.timeline : [];
+    const prevComments = Array.isArray(issue.comments) ? issue.comments : [];
+
+    const commentText = cleanAction && cleanNotes
+      ? `📌 آخر إجراء: ${cleanAction}\n📝 ملاحظات: ${cleanNotes}`
+      : cleanAction
+      ? `📌 آخر إجراء: ${cleanAction}`
+      : cleanNotes;
+
+    if (onUpdateIssue) {
+      const actionEvent = {
+        id: `ev-act-${Date.now()}`,
+        time: nowLabel,
+        actor: currentUser.name,
+        title: cleanAction ? `آخر إجراء: ${cleanAction}` : 'تحديث وملاحظات متابعة',
+        details: cleanNotes || cleanAction,
+        type: 'comment' as const,
+      };
+      const newComment = {
+        id: `c-${Date.now()}`,
+        user: currentUser.name,
+        text: commentText,
+        time: nowIso,
+      };
+      onUpdateIssue(issue.id, {
+        serviceSystem: serviceSystemInput.trim() || undefined,
+        nextStep: nextStepInput.trim() || undefined,
+        lastAction: cleanAction || issue.lastAction,
+        lastActionAt: nowIso,
+        comments: [...prevComments, newComment],
+        timeline: [actionEvent, ...prevTimeline],
+      });
+    } else {
+      onAddComment(issue.id, commentText);
+    }
+
+    setLastActionInput('');
+    setActionNotesInput('');
+    showToast('تم توثيق الإجراء والملاحظات في سجل التذكرة بنجاح.', 'success');
+  };
 
   const handleCopyTicketLink = () => {
     try {
@@ -259,6 +393,25 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                     <span dir="ltr">{issue.clientPhone}</span>
                   </span>
                 )}
+                {(() => {
+                  const tl = Array.isArray(issue.timeline) ? issue.timeline : [];
+                  const createEv = tl.find((ev) => ev?.type === 'create' && ev?.actor?.trim());
+                  const oldestActor = tl.length > 0 ? tl[tl.length - 1]?.actor?.trim() : '';
+                  const openedBy =
+                    createEv?.actor?.trim() ||
+                    (issue.submittedByClient ? issue.client : '') ||
+                    oldestActor ||
+                    '';
+                  if (!openedBy) return null;
+                  return (
+                    <span className="text-[10px] text-sky-200 font-semibold flex items-center gap-1">
+                      <span aria-hidden="true" className="text-slate-400">·</span>
+                      <User className="w-2.5 h-2.5 text-sky-300 shrink-0" />
+                      <span>فُتحت بواسطة:</span>
+                      <strong className="text-white font-bold">{openedBy}</strong>
+                    </span>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -706,28 +859,137 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
             </div>
           )}
 
-          {/* Activity Timeline */}
-          <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/60 space-y-3">
-            <div className="flex justify-between items-center">
-              <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                <span>سجل النشاط الزمني (Activity Timeline & SLA Flow)</span>
-              </h4>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400">توثيق شفاف لكل حركة</span>
+          {/* Structured Operational Tracking: Service/System + Next Step */}
+          <div className="rounded-2xl bg-gradient-to-br from-slate-50 to-sky-50/50 dark:from-[#062b44] dark:to-[#072438] border border-sky-200/80 dark:border-sky-500/30 p-4 space-y-3 shadow-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-black text-slate-700 dark:text-sky-100 flex items-center gap-1.5">
+                  <Server className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
+                  <span>الخدمة / النظام (Issue Service / System)</span>
+                </label>
+                <input
+                  type="text"
+                  value={serviceSystemInput}
+                  onChange={(e) => setServiceSystemInput(e.target.value)}
+                  placeholder="مثال: Core Banking API Gateway"
+                  className="w-full bg-white dark:bg-[#041d2f] border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-black text-slate-700 dark:text-sky-100 flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
+                  <span>الخطوة القادمة (Next Step)</span>
+                </label>
+                <input
+                  type="text"
+                  value={nextStepInput}
+                  onChange={(e) => setNextStepInput(e.target.value)}
+                  placeholder="مثال: متابعة نسبة الأخطاء وقت الذروة والتحقق من الـ Load Balancer"
+                  className="w-full bg-white dark:bg-[#041d2f] border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                />
+              </div>
             </div>
 
-            <div className="space-y-2 border-r-2 border-indigo-500/40 pr-3.5 max-h-40 overflow-y-auto">
-              {issue.timeline?.map((ev) => (
+            {onUpdateIssue && (
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[10px] text-slate-500 dark:text-sky-200/70">
+                  {issue.lastAction ? `آخر إجراء مسجل: ${issue.lastAction}` : 'حدّث الخدمة والخطوة القادمة لتوضيح مسار التذكرة للفريق'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSaveTrackingFields}
+                  disabled={savingMeta}
+                  className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 shrink-0"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>حفظ الخدمة والخطوة</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Add New Action Update & Notes Documentation Card */}
+          <div className="rounded-2xl bg-white dark:bg-[#052338] border border-indigo-200/80 dark:border-sky-500/30 p-4 space-y-3 shadow-xs">
+            <button
+              type="button"
+              onClick={() => setShowActionUpdateBox((v) => !v)}
+              className="w-full flex items-center justify-between text-xs font-black text-indigo-700 dark:text-sky-300 cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <Plus className="w-4 h-4" />
+                <span>إضافة تحديث جديد وتوثيق الإجراء الحالي</span>
+              </span>
+              <span className="text-[10px] font-semibold text-slate-400">
+                {showActionUpdateBox ? 'إخفاء' : 'فتح'}
+              </span>
+            </button>
+
+            {showActionUpdateBox && (
+              <form onSubmit={handleSaveActionUpdate} className="space-y-3 pt-1">
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    آخر إجراء (Last Action Update):
+                  </label>
+                  <input
+                    type="text"
+                    value={lastActionInput}
+                    onChange={(e) => setLastActionInput(e.target.value)}
+                    placeholder="اكتب الإجراء الأخير الذي تم تنفيذه..."
+                    className="w-full bg-slate-50 dark:bg-[#041d2f] border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    ملاحظات إضافية (Notes / Comments):
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={actionNotesInput}
+                    onChange={(e) => setActionNotesInput(e.target.value)}
+                    placeholder="ملاحظات تفصيلية أو مراجع للمتابعة..."
+                    className="w-full bg-slate-50 dark:bg-[#041d2f] border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40 resize-y"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end">
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-gradient-to-l from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>توثيق وحفظ التحديث</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Full History Timeline */}
+          <div className="bg-slate-50 dark:bg-[#052338] p-4 rounded-2xl border border-slate-200 dark:border-sky-500/25 space-y-3">
+            <div className="flex justify-between items-center gap-2">
+              <h4 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5 text-xs sm:text-sm">
+                <History className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                <span>سجل الإجراءات الكامل (History Timeline)</span>
+              </h4>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-cyan-300 border border-sky-200 dark:border-sky-500/30 tabular-nums">
+                {(issue.timeline || []).length} إجراء
+              </span>
+            </div>
+
+            <div className="space-y-2 border-r-2 border-cyan-500/40 pr-3.5 max-h-52 overflow-y-auto">
+              {(issue.timeline || []).map((ev) => (
                 <div
                   key={ev.id}
-                  className="bg-white dark:bg-slate-900/80 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/60 space-y-0.5 shadow-2xs"
+                  className="bg-white dark:bg-[#041d2f] p-2.5 rounded-xl border border-slate-200 dark:border-sky-500/20 space-y-0.5 shadow-2xs"
                 >
                   <div className="flex justify-between items-center text-[10px]">
-                    <span className="font-bold text-indigo-600 dark:text-indigo-400">{ev.actor}</span>
+                    <span className="font-bold text-sky-700 dark:text-cyan-400">{ev.actor}</span>
                     <span className="text-slate-400 font-mono">{ev.time}</span>
                   </div>
                   <p className="font-bold text-slate-900 dark:text-white text-xs">{ev.title}</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300">{ev.details}</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{ev.details}</p>
                 </div>
               ))}
             </div>
@@ -851,6 +1113,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
               <SmartKbSuggestionsPanel
                 queryText={`${issue.desc || ''} ${issue.tag || ''}`}
                 category={issue.type}
+                serviceSystem={serviceSystemInput || issue.serviceSystem}
                 issues={issues}
                 cannedResponses={cannedResponses}
                 excludeIssueId={issue.id}

@@ -15,6 +15,7 @@ import {
   normalizeRosterStore,
   formatHandoverWhatsAppMessage,
 } from './src/utils/handoverSeed.ts';
+import { getStaleTickets, formatIdleDaysAr } from './src/utils/staleTickets.ts';
 
 // Signed session token setup (persisted in gitignored /data/.session_secret when SESSION_SECRET env var is unset)
 const resolveSessionSecret = (): string => {
@@ -519,6 +520,7 @@ const DEFAULT_SUPABASE_CONFIG = {
   url: 'https://jdwgkaxhmuywetnpdhqt.supabase.co',
   key: 'sb_publishable_5WAZhnB_h-tAZrzT56rhgQ_WeANxqJD',
   connected: true,
+  autoSyncEnabled: true,
 };
 
 let state: {
@@ -799,17 +801,61 @@ const loadDatabase = () => {
     } catch {}
   }
   if (state.supabaseConfig && state.supabaseConfig.url && state.supabaseConfig.url.includes('supabase.co')) {
-    // preserve supabase config
+    if (typeof state.supabaseConfig.autoSyncEnabled !== 'boolean') {
+      state.supabaseConfig.autoSyncEnabled = true;
+    }
   } else {
-    state.supabaseConfig = DEFAULT_SUPABASE_CONFIG;
+    state.supabaseConfig = { ...DEFAULT_SUPABASE_CONFIG };
   }
 
   console.log(`[Database] Loaded ${state.issues?.length || 0} tickets, ${state.users?.length || 0} users, ${state.externalVendors?.length || 0} external vendors, ${state.notifications?.length || 0} notifications, Supabase: ${state.supabaseConfig ? 'configured' : 'none'} from disk.`);
 };
 
+// Automatic debounced full Supabase push coordinator
+let autoSupabasePushTimer: NodeJS.Timeout | null = null;
+let isAutoSupabasePushRunning = false;
+let autoSupabasePushQueued = false;
+let lastAutoSupabasePushMeta: {
+  pushedAt: string;
+  status: 'ok' | 'partial' | 'error';
+  okCount: number;
+  totalCount: number;
+  error?: string;
+  trigger: 'auto' | 'manual';
+} | null = null;
+const AUTO_SUPABASE_PUSH_DEBOUNCE_MS = 2500;
+
+const scheduleAutoSupabaseFullPush = (_reason = 'mutation') => {
+  if (state.supabaseConfig?.autoSyncEnabled === false) return;
+  if (!hasSupabaseServiceRoleKey()) return;
+  if (autoSupabasePushTimer) {
+    clearTimeout(autoSupabasePushTimer);
+  }
+  autoSupabasePushTimer = setTimeout(() => {
+    autoSupabasePushTimer = null;
+    if (state.supabaseConfig?.autoSyncEnabled === false) return;
+    if (isAutoSupabasePushRunning) {
+      autoSupabasePushQueued = true;
+      return;
+    }
+    isAutoSupabasePushRunning = true;
+    performFullSupabasePush('auto')
+      .catch((err) => {
+        console.warn('[Supabase-AutoPush] Notice:', err?.message || err);
+      })
+      .finally(() => {
+        isAutoSupabasePushRunning = false;
+        if (autoSupabasePushQueued) {
+          autoSupabasePushQueued = false;
+          scheduleAutoSupabaseFullPush('queued');
+        }
+      });
+  }, AUTO_SUPABASE_PUSH_DEBOUNCE_MS);
+};
+
 // Immediate or debounced atomic save to disk
 let saveTimeout: NodeJS.Timeout | null = null;
-const saveDatabase = (immediate = true) => {
+const saveDatabase = (immediate = true, options?: { skipAutoPush?: boolean }) => {
   if (saveTimeout) {
     clearTimeout(saveTimeout);
     saveTimeout = null;
@@ -821,6 +867,9 @@ const saveDatabase = (immediate = true) => {
       saveTimeout = null;
       performAtomicSave();
     }, 100);
+  }
+  if (!options?.skipAutoPush) {
+    scheduleAutoSupabaseFullPush('save');
   }
 };
 
@@ -901,8 +950,18 @@ function getResolvedSupabaseUrl(): string {
     DEFAULT_SUPABASE_CONFIG.url,
   ];
   for (const c of candidates) {
-    const clean = String(c || '').trim().replace(/\/+$/, '');
-    if (clean && isSafeSupabaseUrl(clean)) return clean;
+    let clean = String(c || '').trim().replace(/\/+$/, '');
+    if (!clean) continue;
+    if (!/^https?:\/\//i.test(clean) && /^[a-z0-9.-]+\.supabase\.(co|in)(\/.*)?$/i.test(clean)) {
+      clean = `https://${clean}`;
+    }
+    if (isSafeSupabaseUrl(clean)) {
+      try {
+        return new URL(clean).origin;
+      } catch {
+        return clean;
+      }
+    }
   }
   return '';
 }
@@ -1517,7 +1576,7 @@ async function syncWithSupabase(force = false) {
 
     lastSupabaseSync = Date.now();
     if (changed) {
-      saveDatabase();
+      saveDatabase(true, { skipAutoPush: true });
       console.log(`[Supabase-Sync] Synced with Supabase: ${state.issues.length} issues, ${state.users.length} users, ${state.cabActivities.length} CAB, ${state.crisisIncidents.length} crisis`);
     }
   } catch (e) {
@@ -3002,7 +3061,16 @@ app.post('/api/sync-all', requireAuth, (req, res) => {
     state.notifications = payload.notifications.slice(0, 50);
   }
 
-  if (isAdmin && payload.supabaseConfig) state.supabaseConfig = payload.supabaseConfig;
+  if (isAdmin && payload.supabaseConfig) {
+    state.supabaseConfig = {
+      ...state.supabaseConfig,
+      ...payload.supabaseConfig,
+      autoSyncEnabled:
+        typeof payload.supabaseConfig.autoSyncEnabled === 'boolean'
+          ? payload.supabaseConfig.autoSyncEnabled
+          : state.supabaseConfig?.autoSyncEnabled !== false,
+    };
+  }
 
   saveDatabase();
 
@@ -4538,6 +4606,8 @@ app.get('/api/supabase-config', requireAuth, (_req, res) => {
     status: 'ok',
     supabaseConfig: state.supabaseConfig || null,
     serverProxyActive: hasSupabaseServiceRoleKey(),
+    autoSyncEnabled: state.supabaseConfig?.autoSyncEnabled !== false,
+    lastAutoPush: lastAutoSupabasePushMeta,
   });
 });
 
@@ -4549,26 +4619,36 @@ app.post('/api/supabase-config', requireAdmin, (req, res) => {
       res.status(400).json({ status: 'error', error: 'رابط مشروع Supabase غير صالح (يجب أن يكون https://*.supabase.co).' });
       return;
     }
+    const nextAutoSyncEnabled =
+      typeof raw.autoSyncEnabled === 'boolean'
+        ? raw.autoSyncEnabled
+        : state.supabaseConfig?.autoSyncEnabled !== false;
     // Never persist any private service role key inside app database JSON
     const safeConfig = {
       url: cleanUrl || state.supabaseConfig?.url || DEFAULT_SUPABASE_CONFIG.url,
       key: typeof raw.key === 'string' && raw.key.trim() ? raw.key.trim() : state.supabaseConfig?.key || DEFAULT_SUPABASE_CONFIG.key,
-      connected: typeof raw.connected === 'boolean' ? raw.connected : true,
+      connected: typeof raw.connected === 'boolean' ? raw.connected : state.supabaseConfig?.connected ?? true,
       lastSync: raw.lastSync || state.supabaseConfig?.lastSync,
+      autoSyncEnabled: nextAutoSyncEnabled,
     };
     state.supabaseConfig = safeConfig;
     unreachableSupabaseUrls.delete(safeConfig.url);
-    saveDatabase();
+    saveDatabase(true, { skipAutoPush: !nextAutoSyncEnabled });
     broadcast({
       type: 'supabase:config_updated',
       supabaseConfig: state.supabaseConfig,
     });
-    console.log(`[Database] Supabase configuration updated & persisted for all browsers/devices (${safeConfig.url}).`);
+    if (nextAutoSyncEnabled && hasSupabaseServiceRoleKey()) {
+      scheduleAutoSupabaseFullPush('config_enabled');
+    }
+    console.log(`[Database] Supabase configuration updated & persisted for all browsers/devices (${safeConfig.url}, autoSync=${nextAutoSyncEnabled}).`);
   }
   res.json({
     status: 'ok',
     supabaseConfig: state.supabaseConfig,
     serverProxyActive: hasSupabaseServiceRoleKey(),
+    autoSyncEnabled: state.supabaseConfig?.autoSyncEnabled !== false,
+    lastAutoPush: lastAutoSupabasePushMeta,
   });
 });
 
@@ -4754,6 +4834,8 @@ app.get('/api/supabase/proxy/status', requireAdmin, async (_req, res) => {
       url,
       hasServiceRoleKey: hasServiceKey,
       usingServerProxy: hasServiceKey,
+      autoSyncEnabled: state.supabaseConfig?.autoSyncEnabled !== false,
+      lastAutoPush: lastAutoSupabasePushMeta,
       tables,
       checkedAt: new Date().toISOString(),
     });
@@ -4766,23 +4848,38 @@ app.get('/api/supabase/proxy/status', requireAdmin, async (_req, res) => {
   }
 });
 
-app.post('/api/supabase/proxy/push', requireAdmin, async (_req, res) => {
+async function performFullSupabasePush(trigger: 'auto' | 'manual' = 'manual'): Promise<{
+  status: 'ok' | 'partial' | 'error';
+  results: Record<string, { ok: boolean; count: number; error?: string }>;
+  pushedAt: string;
+  okCount: number;
+  totalCount: number;
+  error?: string;
+}> {
   const url = getResolvedSupabaseUrl();
   const serviceKey = getSupabaseServiceRoleKey();
+  const nowIso = new Date().toISOString();
   if (!url) {
-    res.status(400).json({ status: 'error', error: 'رابط مشروع Supabase غير صالح أو غير مضبوط.' });
-    return;
+    return { status: 'error', results: {}, pushedAt: nowIso, okCount: 0, totalCount: 0, error: 'رابط مشروع Supabase غير صالح أو غير مضبوط.' };
   }
   if (!serviceKey) {
-    res.status(400).json({
+    return {
       status: 'error',
+      results: {},
+      pushedAt: nowIso,
+      okCount: 0,
+      totalCount: 0,
       error: 'أضف SUPABASE_SERVICE_ROLE_KEY في Settings > Secrets أولاً لتفعيل الرفع الآمن عبر الخادم.',
-    });
-    return;
+    };
   }
 
   unreachableSupabaseUrls.delete(url);
-  const nowIso = new Date().toISOString();
+  broadcast({
+    type: 'supabase:auto_pushing',
+    startedAt: nowIso,
+    trigger,
+    autoSyncEnabled: state.supabaseConfig?.autoSyncEnabled !== false,
+  });
   const results: Record<string, { ok: boolean; count: number; error?: string }> = {};
 
   try {
@@ -4984,6 +5081,10 @@ app.post('/api/supabase/proxy/push', requireAdmin, async (_req, res) => {
       { key: 'google_meet_rooms', data: state.meetRooms || [], updated_at: nowIso },
       { key: 'managed_issues', data: activeManaged, updated_at: nowIso },
       { key: 'saved_presentations', data: activePres, updated_at: nowIso },
+      { key: 'scheduled_reports', data: state.scheduledReports || [], updated_at: nowIso },
+      { key: 'shift_roster', data: state.shiftRoster || null, updated_at: nowIso },
+      { key: 'handover_logs', data: state.handoverLogs || [], updated_at: nowIso },
+      { key: 'handover_whatsapp_config', data: state.handoverWhatsAppConfig || null, updated_at: nowIso },
       { key: 'deleted_issue_ids', data: state.deletedIssueIds || [], updated_at: nowIso },
       { key: 'deleted_user_ids', data: state.deletedUserIds || [], updated_at: nowIso },
     ];
@@ -5003,19 +5104,89 @@ app.post('/api/supabase/proxy/push', requireAdmin, async (_req, res) => {
       'key'
     );
 
-    const allOk = Object.values(results).every((r) => r.ok);
-    res.json({
-      status: allOk ? 'ok' : 'partial',
+    const entries = Object.values(results);
+    const okCount = entries.filter((r) => r.ok).length;
+    const totalCount = entries.length;
+    const finalStatus: 'ok' | 'partial' = okCount === totalCount ? 'ok' : 'partial';
+
+    const lastSyncLabel = new Date(nowIso).toLocaleTimeString('ar-EG');
+    if (state.supabaseConfig) {
+      state.supabaseConfig.lastSync = lastSyncLabel;
+      state.supabaseConfig.connected = okCount > 0;
+    }
+    lastAutoSupabasePushMeta = {
+      pushedAt: nowIso,
+      status: finalStatus,
+      okCount,
+      totalCount,
+      trigger,
+    };
+    saveDatabase(true, { skipAutoPush: true });
+
+    broadcast({
+      type: 'supabase:auto_pushed',
+      status: finalStatus,
+      pushedAt: nowIso,
+      lastSync: lastSyncLabel,
+      okCount,
+      totalCount,
+      trigger,
+      autoSyncEnabled: state.supabaseConfig?.autoSyncEnabled !== false,
+    });
+
+    if (trigger === 'auto') {
+      console.log(`[Supabase-AutoPush] Synced automatically (${okCount}/${totalCount} tables).`);
+    }
+
+    return {
+      status: finalStatus,
       results,
       pushedAt: nowIso,
-    });
+      okCount,
+      totalCount,
+    };
   } catch (err: any) {
-    res.status(502).json({
+    const errMsg = err?.message || 'تعذر تنفيذ الرفع السحابي عبر الخادم.';
+    lastAutoSupabasePushMeta = {
+      pushedAt: nowIso,
       status: 'error',
-      error: err?.message || 'تعذر تنفيذ الرفع السحابي عبر الخادم.',
-      results,
+      okCount: Object.values(results).filter((r) => r.ok).length,
+      totalCount: Object.keys(results).length,
+      error: errMsg,
+      trigger,
+    };
+    broadcast({
+      type: 'supabase:auto_pushed',
+      status: 'error',
+      pushedAt: nowIso,
+      okCount: lastAutoSupabasePushMeta.okCount,
+      totalCount: lastAutoSupabasePushMeta.totalCount,
+      error: errMsg,
+      trigger,
+      autoSyncEnabled: state.supabaseConfig?.autoSyncEnabled !== false,
     });
+    return {
+      status: 'error',
+      results,
+      pushedAt: nowIso,
+      okCount: lastAutoSupabasePushMeta.okCount,
+      totalCount: lastAutoSupabasePushMeta.totalCount,
+      error: errMsg,
+    };
   }
+}
+
+app.post('/api/supabase/proxy/push', requireAdmin, async (_req, res) => {
+  const result = await performFullSupabasePush('manual');
+  if (result.status === 'error' && result.totalCount === 0) {
+    res.status(400).json(result);
+    return;
+  }
+  if (result.status === 'error') {
+    res.status(502).json(result);
+    return;
+  }
+  res.json(result);
 });
 
 app.post('/api/supabase/proxy/pull', requireAuth, async (req, res) => {
@@ -5224,6 +5395,96 @@ app.post('/api/supabase/proxy/delete', requireAuth, async (req, res) => {
     res.json({ status: 'ok', deleted: ids.length });
   } catch (err: any) {
     res.status(502).json({ status: 'error', error: err?.message || 'تعذر الحذف في Supabase.' });
+  }
+});
+
+app.get('/api/supabase/proxy/table/:table', requireAdmin, async (req, res) => {
+  const table = String(req.params.table || '').trim();
+  if (!Object.prototype.hasOwnProperty.call(SUPABASE_TABLE_PK, table)) {
+    res.status(400).json({ status: 'error', error: 'اسم الجدول غير مسموح به.' });
+    return;
+  }
+
+  const creds = getSupabaseCredentials();
+  if (!creds?.url || !creds?.key) {
+    res.status(400).json({
+      status: 'error',
+      code: 'missing_credentials',
+      error: 'بيانات الاتصال بـ Supabase غير متوفرة على الخادم.',
+    });
+    return;
+  }
+
+  const selectCols = table === 'app_users'
+    ? 'id,name,username,email,role,department,avatar,permissions'
+    : '*';
+
+  try {
+    const fetchUrl = `${creds.url}/rest/v1/${table}?select=${encodeURIComponent(selectCols)}&limit=200`;
+    const r = await fetch(fetchUrl, {
+      headers: {
+        apikey: creds.key,
+        Authorization: `Bearer ${creds.key}`,
+      },
+    });
+
+    if (!r.ok) {
+      const errText = await r.text().catch(() => '');
+      let parsedMsg = errText.slice(0, 220) || `HTTP ${r.status}`;
+      let pgCode = '';
+      try {
+        const parsed = JSON.parse(errText);
+        if (parsed?.message) parsedMsg = String(parsed.message);
+        if (parsed?.code) pgCode = String(parsed.code);
+      } catch {
+        // ignore JSON parse failure
+      }
+
+      const isPermissionDenied =
+        r.status === 401 ||
+        r.status === 403 ||
+        pgCode === '42501' ||
+        /permission denied|row-level security|insufficient privilege/i.test(parsedMsg);
+
+      const isMissingTable =
+        r.status === 404 ||
+        pgCode === '42P01' ||
+        /does not exist|could not find the table/i.test(parsedMsg);
+
+      res.status(isPermissionDenied ? 403 : isMissingTable ? 404 : 502).json({
+        status: 'error',
+        code: isPermissionDenied ? 'rls_denied' : isMissingTable ? 'missing_table' : 'query_failed',
+        hasServiceRoleKey: creds.isServiceRole,
+        error: parsedMsg,
+      });
+      return;
+    }
+
+    const rows = await r.json().catch(() => []);
+    const sanitized = Array.isArray(rows)
+      ? rows.map((row: any) => {
+          if (table === 'app_users' && row && typeof row === 'object') {
+            const copy = { ...row };
+            delete copy.password;
+            return copy;
+          }
+          return row;
+        })
+      : [];
+
+    res.json({
+      status: 'ok',
+      table,
+      rows: sanitized,
+      hasServiceRoleKey: creds.isServiceRole,
+    });
+  } catch (err: any) {
+    res.status(502).json({
+      status: 'error',
+      code: 'network_error',
+      hasServiceRoleKey: creds.isServiceRole,
+      error: err?.message || 'تعذر الاتصال بقاعدة بيانات Supabase من الخادم.',
+    });
   }
 });
 
@@ -6175,6 +6436,121 @@ app.post('/api/handover/logs/:id/send-whatsapp', requireAuth, async (req, res) =
     state.handoverLogs = [...existing];
     saveDatabase();
     res.status(400).json({ status: 'error', error: updated.whatsappError, record: updated, handoverLogs: state.handoverLogs });
+  }
+});
+
+app.post('/api/handover/send-digest-whatsapp', requireAuth, async (req, res) => {
+  const message = String(req.body?.message || '').trim();
+  if (!message || message.length > 8000) {
+    res.status(400).json({ status: 'error', error: 'نص الملخص غير صالح أو طويل جداً.' });
+    return;
+  }
+  const targetRecipientIds = Array.isArray(req.body?.targetRecipientIds)
+    ? req.body.targetRecipientIds
+    : undefined;
+  const targetGroupJids = Array.isArray(req.body?.targetGroupJids)
+    ? req.body.targetGroupJids
+    : undefined;
+  const extraPhones = Array.isArray(req.body?.extraPhones)
+    ? req.body.extraPhones
+    : undefined;
+
+  try {
+    const result = await dispatchHandoverWhatsApp(message, {
+      targetRecipientIds,
+      targetGroupJids,
+      extraPhones,
+    });
+    res.json({
+      status: 'ok',
+      sentCount: result.sentCount,
+      phonesSent: result.phonesSent,
+      groupsSent: result.groupsSent,
+      targetLabels: result.targetLabels.slice(0, 12),
+      errors: result.errors,
+    });
+  } catch (err: any) {
+    res.status(400).json({
+      status: 'error',
+      error: err?.message || 'تعذر إرسال ملخص الشفت عبر واتساب.',
+    });
+  }
+});
+
+app.post('/api/handover/send-digest-email', requireAuth, async (req, res) => {
+  if (!isSmtpConfigured()) {
+    res.json({
+      status: 'smtp_not_configured',
+      message: 'البريد الإلكتروني (SMTP) غير مضبوط بعد — يمكنك استخدام زر «فتح تطبيق البريد» أو «نسخ الرسالة».',
+    });
+    return;
+  }
+
+  const rawTo = req.body?.to;
+  const list = Array.isArray(rawTo)
+    ? rawTo
+    : typeof rawTo === 'string'
+    ? rawTo.split(/[,;\s]+/)
+    : [];
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const recipients = Array.from(
+    new Set(
+      list
+        .map((e: any) => String(e || '').trim())
+        .filter((e: string) => emailRegex.test(e))
+    )
+  ).slice(0, 20);
+
+  if (recipients.length === 0) {
+    res.status(400).json({
+      status: 'error',
+      error: 'يرجى إدخال بريد إلكتروني صحيح واحد على الأقل.',
+    });
+    return;
+  }
+
+  const subject = String(req.body?.subject || 'ملخص تسليم الشفت — AMAN Tool').trim().slice(0, 200);
+  const textBody = String(req.body?.textBody || '').trim().slice(0, 12000);
+  if (!textBody) {
+    res.status(400).json({ status: 'error', error: 'نص الملخص فارغ.' });
+    return;
+  }
+
+  const escapeHtml = (str: string) =>
+    str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const htmlBody = `<div dir="rtl" style="font-family: 'Segoe UI', Tahoma, Arial, sans-serif; max-width: 680px; margin: 0 auto; padding: 20px; background: #f8fafc; color: #0f172a; border-radius: 14px; border: 1px solid #e2e8f0;">
+    <div style="background: linear-gradient(135deg, #0077B6, #00A8C6); color: #ffffff; padding: 14px 18px; border-radius: 10px; font-size: 16px; font-weight: bold;">
+      ${escapeHtml(subject)}
+    </div>
+    <pre style="white-space: pre-wrap; word-wrap: break-word; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; font-size: 13px; line-height: 1.75; background: #ffffff; padding: 16px; border-radius: 10px; border: 1px solid #e2e8f0; margin: 14px 0 0 0;">${escapeHtml(textBody)}</pre>
+  </div>`;
+
+  try {
+    const smtp = getEffectiveSmtp();
+    const transporter = createSmtpTransporter();
+    await transporter.sendMail({
+      from: smtp.from || smtp.user,
+      to: recipients.join(', '),
+      subject,
+      text: textBody,
+      html: htmlBody,
+    });
+    res.json({
+      status: 'ok',
+      sentTo: recipients,
+      message: `تم إرسال ملخص الشفت عبر البريد إلى ${recipients.length} مستلم بنجاح.`,
+    });
+  } catch (err: any) {
+    res.status(502).json({
+      status: 'error',
+      error: err?.message || 'تعذر إرسال البريد الإلكتروني عبر SMTP.',
+    });
   }
 });
 
@@ -8506,6 +8882,91 @@ setInterval(async () => {
     isRunningReportScheduler = false;
   }
 }, 60000);
+
+// Automatic Stale Ticket Radar (alerts team once per day per ticket open 3+ days without comments)
+const runStaleTicketAlerts = (opts?: {
+  thresholdDays?: number;
+  ticketId?: string;
+  forceManualSingle?: boolean;
+  actor?: string;
+}) => {
+  const thresholdDays = Math.max(1, Math.min(30, Number(opts?.thresholdDays) || 2));
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const allStale = getStaleTickets(state.issues || [], thresholdDays);
+  const targets = opts?.ticketId
+    ? allStale.filter((s) => String(s.issue.id) === String(opts.ticketId))
+    : allStale;
+
+  const existingIds = new Set((state.notifications || []).map((n: any) => String(n?.id || '')));
+  let notifiedCount = 0;
+
+  for (const item of targets.slice(0, 10)) {
+    const alertId = opts?.forceManualSingle
+      ? `stale-${item.issue.id}-${todayKey}-${Date.now()}`
+      : `stale-${item.issue.id}-${todayKey}`;
+
+    if (!opts?.forceManualSingle && existingIds.has(alertId)) {
+      continue;
+    }
+
+    const ownerText = item.issue.owner ? ` | المسؤول: ${item.issue.owner}` : ' | غير مسندة';
+    processAndBroadcastTeamAlert(
+      {
+        id: alertId,
+        title: `متابعة مطلوبة: تذكرة #${item.issue.id} (${formatIdleDaysAr(item.idleDays)} بدون تعليق)`,
+        desc: `${item.issue.client} — ${item.labelAr}${ownerText}. يرجى إضافة تحديث أو مراجعة الحالة.`,
+        type: item.severity === 'danger' ? 'danger' : 'warning',
+        ticketId: item.issue.id,
+      },
+      opts?.actor || 'نظام المتابعة الذكي'
+    );
+    existingIds.add(alertId);
+    notifiedCount += 1;
+  }
+
+  return { totalStale: allStale.length, notifiedCount };
+};
+
+app.post('/api/stale-tickets/notify', requireAuth, (req, res) => {
+  const authUser = (req as any).authUser as AuthSessionPayload;
+  const thresholdDays = Number(req.body?.thresholdDays) || 2;
+  const ticketId = req.body?.ticketId ? String(req.body.ticketId).trim() : undefined;
+
+  const matchedUser = (state.users || []).find((u: any) => String(u.id) === String(authUser?.userId));
+  const actorName = matchedUser?.name || authUser?.username || 'فريق العمل';
+
+  const result = runStaleTicketAlerts({
+    thresholdDays,
+    ticketId,
+    forceManualSingle: Boolean(ticketId),
+    actor: actorName,
+  });
+
+  res.json({
+    status: 'ok',
+    ...result,
+  });
+});
+
+// Check stale tickets shortly after server boot, then every 15 minutes
+setTimeout(() => {
+  try {
+    const res = runStaleTicketAlerts({ thresholdDays: 2 });
+    if (res.notifiedCount > 0) {
+      console.log(`[StaleTickets] Sent ${res.notifiedCount} team reminder(s) for tickets idle 2+ days.`);
+    }
+  } catch (err: any) {
+    console.warn('[StaleTickets] Initial check warning:', err?.message || err);
+  }
+}, 15000);
+
+setInterval(() => {
+  try {
+    runStaleTicketAlerts({ thresholdDays: 2 });
+  } catch (err: any) {
+    console.warn('[StaleTickets] Periodic check warning:', err?.message || err);
+  }
+}, 15 * 60 * 1000);
 
 // Setup frontend serving (Vite in development, static in production)
 async function startServer() {

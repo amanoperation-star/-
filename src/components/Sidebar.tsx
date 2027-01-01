@@ -269,7 +269,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {
           id: 'issues',
           title: language === 'en' ? 'Direct Client Tickets' : 'بلاغات العملاء المباشرة',
-          subtitle: language === 'en' ? 'Direct client reports & live SLA timers' : 'استقبال ومتابعة بلاغات وتذاكر العملاء',
+          subtitle: language === 'en' ? 'Per-client tickets, live SLA & comments' : 'تذاكر عملاء فردية بعداد SLA وتعليقات',
           icon: Headset,
           color: 'sky',
           activeColorClass: 'bg-sky-600 dark:bg-blue-600 text-white shadow-md shadow-sky-600/30',
@@ -280,7 +280,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {
           id: 'issue-mgmt',
           title: language === 'en' ? 'Operational & Service Issues' : 'الأعطال التشغيلية والخدمات',
-          subtitle: language === 'en' ? 'Service outages, status & action history' : 'متابعة أعطال الخدمات وسجل الإجراءات',
+          subtitle: language === 'en' ? 'Service-level outages, actions & Excel' : 'مشاكل فنية عامة بالخدمة + خطوات العمل',
           icon: Wrench,
           color: 'emerald',
           activeColorClass: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',

@@ -217,75 +217,99 @@ export const IssueManagementView: React.FC<IssueManagementViewProps> = ({
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Section Header & Top Actions */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 p-6 rounded-3xl backdrop-blur-xl shadow-xl">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
-            <FolderKanban className="w-3.5 h-3.5" />
-            <span>قسم إدارة ومتابعة المشاكل الفنية والتشغيلية</span>
+      {/* Section Header & Top Actions — Emerald Identity (Operational & Service Issues) */}
+      <div className="bg-gradient-to-l from-emerald-950 via-slate-900 to-slate-900 border border-emerald-500/35 p-5 sm:p-6 rounded-3xl backdrop-blur-xl shadow-xl space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+              <FolderKanban className="w-3.5 h-3.5" />
+              <span>مخصص لخدمة أو نظام كامل • بدون عميل فردي</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              الأعطال التشغيلية والخدمات (Issue Management)
+            </h2>
+            <p className="text-xs text-emerald-100/80 leading-relaxed">
+              استخدم هذا القسم لتوثيق مشاكل الخدمات والأنظمة العامة ومتابعة الإجراءات والخطوة القادمة.
+            </p>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-            لوحة تحكم إدارة المشاكل (Issue Management)
-          </h2>
-          <p className="text-xs text-slate-400">
-            استيراد بيانات Excel، متابعة الحالات، الخطوات القادمة، وسجل التحديثات الزمني الكامل
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {onGeneratePresentation && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onGeneratePresentation && (
+              <button
+                type="button"
+                onClick={onGeneratePresentation}
+                className="px-4 py-2.5 bg-[#00AEC7] hover:bg-[#009cb3] text-slate-950 rounded-2xl text-xs font-black transition shadow-lg shadow-[#00AEC7]/25 flex items-center gap-2 cursor-pointer active:scale-95 whitespace-nowrap"
+              >
+                <Presentation className="w-4 h-4" />
+                <span>Generate Presentation</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => setIsImportModalOpen(true)}
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl text-xs font-bold transition shadow-lg shadow-emerald-600/30 flex items-center gap-2 cursor-pointer active:scale-95"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>رفع واستيراد ملف Excel</span>
+            </button>
+
+            <button
+              onClick={handleExportCSV}
+              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-2xl text-xs font-bold transition flex items-center gap-2 cursor-pointer active:scale-95 border border-slate-700/80"
+            >
+              <Download className="w-4 h-4 text-emerald-400" />
+              <span>تصدير التقرير (CSV)</span>
+            </button>
+
+            <button
+              onClick={() => setIsNewIssueModalOpen(true)}
+              className="px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-2xl text-xs font-bold transition shadow-lg shadow-emerald-600/30 flex items-center gap-2 cursor-pointer active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              <span>تسجيل عطل على خدمة</span>
+            </button>
+
             <button
               type="button"
-              onClick={onGeneratePresentation}
-              className="px-4 py-2.5 bg-[#00AEC7] hover:bg-[#009cb3] text-slate-950 rounded-2xl text-xs font-black transition shadow-lg shadow-[#00AEC7]/25 flex items-center gap-2 cursor-pointer active:scale-95 whitespace-nowrap"
+              onClick={() => {
+                setConfirmState({
+                  title: 'حذف جميع المشاكل',
+                  message: 'هل أنت متأكد من مسح وحذف جميع سجلات المشاكل نهائياً؟',
+                  confirmLabel: 'حذف الكل',
+                  onConfirm: () => {
+                    onClearAll();
+                    setSelectedIssueForDetail(null);
+                  },
+                });
+              }}
+              className="px-4 py-2.5 bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white rounded-2xl text-xs font-bold transition flex items-center gap-2 cursor-pointer active:scale-95 border border-rose-500/30"
             >
-              <Presentation className="w-4 h-4" />
-              <span>Generate Presentation</span>
+              <Trash2 className="w-4 h-4" />
+              <span>حذف الكل</span>
             </button>
-          )}
+          </div>
+        </div>
 
-          <button
-            onClick={() => setIsImportModalOpen(true)}
-            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl text-xs font-bold transition shadow-lg shadow-emerald-600/30 flex items-center gap-2 cursor-pointer active:scale-95"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>رفع واستيراد ملف Excel</span>
-          </button>
-
-          <button
-            onClick={handleExportCSV}
-            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-2xl text-xs font-bold transition flex items-center gap-2 cursor-pointer active:scale-95 border border-slate-700/80"
-          >
-            <Download className="w-4 h-4 text-cyan-400" />
-            <span>تصدير التقرير (CSV)</span>
-          </button>
-
-          <button
-            onClick={() => setIsNewIssueModalOpen(true)}
-            className="px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white rounded-2xl text-xs font-bold transition shadow-lg shadow-indigo-600/30 flex items-center gap-2 cursor-pointer active:scale-95"
-          >
-            <Plus className="w-4 h-4" />
-            <span>تسجيل مشكلة جديدة</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmState({
-                title: 'حذف جميع المشاكل',
-                message: 'هل أنت متأكد من مسح وحذف جميع سجلات المشاكل نهائياً؟',
-                confirmLabel: 'حذف الكل',
-                onConfirm: () => {
-                  onClearAll();
-                  setSelectedIssueForDetail(null);
-                },
-              });
-            }}
-            className="px-4 py-2.5 bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white rounded-2xl text-xs font-bold transition flex items-center gap-2 cursor-pointer active:scale-95 border border-rose-500/30"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span>حذف الكل</span>
-          </button>
+        {/* Content-Based Guide */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/25 px-3.5 py-2.5">
+            <div className="font-black text-emerald-200 mb-0.5">إيه اللي بيتسجل هنا؟</div>
+            <p className="text-slate-200/90 leading-snug">
+              عطل أو بطء على مستوى خدمة أو نظام كامل (مثال: بوابة الدفع، ربط بنك، Core API، خدمة الرسائل).
+            </p>
+          </div>
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/25 px-3.5 py-2.5">
+            <div className="font-black text-emerald-200 mb-0.5">البيانات المتابعة هنا</div>
+            <p className="text-slate-200/90 leading-snug">
+              اسم الخدمة/النظام المتأثر + آخر إجراء متخذ + المسؤول + الخطوة القادمة + رفع Excel وتقارير الإدارة.
+            </p>
+          </div>
+          <div className="rounded-xl bg-slate-950/45 border border-slate-700/70 px-3.5 py-2.5">
+            <div className="font-black text-amber-300 mb-0.5">مش مخصص لـ</div>
+            <p className="text-slate-300 leading-snug">
+              شكوى عميل فردي محتاج رد مباشر أو عداد SLA ← مكانها قسم «بلاغات العملاء المباشرة».
+            </p>
+          </div>
         </div>
       </div>
 
@@ -565,18 +589,18 @@ export const IssueManagementView: React.FC<IssueManagementViewProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
-              <h3 className="text-base font-bold text-white">تسجيل مشكلة فنية جديدة</h3>
+              <h3 className="text-base font-bold text-white">تسجيل عطل على خدمة أو نظام</h3>
               <button onClick={() => setIsNewIssueModalOpen(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleCreateNewIssue} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">الخدمة / النظام (Service Name)</label>
+                <label className="block text-xs font-bold text-slate-300 mb-1">الخدمة أو النظام المتأثر (وليس اسم عميل)</label>
                 <input
                   type="text"
                   required
-                  placeholder="مثال: Core Banking API"
+                  placeholder="مثال: Core Banking API / بوابة الدفع / ربط بنك"
                   value={newServiceName}
                   onChange={(e) => setNewServiceName(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs"
@@ -584,11 +608,11 @@ export const IssueManagementView: React.FC<IssueManagementViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">وصف المشكلة (Description)</label>
+                <label className="block text-xs font-bold text-slate-300 mb-1">وصف العطل وتأثيره على الخدمة</label>
                 <textarea
                   rows={3}
                   required
-                  placeholder="اكتب وصفاً تفصيلياً للمشكلة..."
+                  placeholder="اشرح العطل الفني العام وتأثيره على الخدمة..."
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white text-xs"

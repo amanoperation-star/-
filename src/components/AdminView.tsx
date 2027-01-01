@@ -80,6 +80,8 @@ import { CloudSyncImportModal } from './CloudSyncImportModal';
 import { TableEditorTab } from './TableEditorTab';
 import { PasswordResetRequestsPanel } from './PasswordResetRequestsPanel';
 import { SupabaseSecurityPanel } from './SupabaseSecurityPanel';
+import { CloudAutoSyncState } from './CloudAutoSyncBar';
+import { SystemHealthStack } from './SystemHealthStack';
 import { UserLoginHistoryModal } from './UserLoginHistoryModal';
 import { EmployeeLoginHistoryTab } from './EmployeeLoginHistoryTab';
 import { getDefaultPasswordForRole, hashPassword, maskPasswordDisplay, verifyPassword } from '../utils/password';
@@ -141,6 +143,7 @@ interface AdminViewProps {
   savedPresentations?: any[];
   slaSettings?: SlaSettings;
   onLogout?: () => void;
+  cloudAutoSyncState?: CloudAutoSyncState;
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -198,6 +201,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   slaSettings,
   onLogout,
   onImportCloudData,
+  cloudAutoSyncState,
 }) => {
   const [adminTab, setAdminTab] = useState<'general' | 'backup' | 'users' | 'login_history' | 'tags' | 'audio' | 'reports' | 'categories' | 'canned' | 'supabase' | 'csat' | 'audit' | 'vendors' | 'sla_page' | 'attachments' | 'analytics' | 'table_editor'>(
     initialTab || 'general'
@@ -1029,17 +1033,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </button>
             </div>
 
-            {/* Live Connection Quality Bar + Currently Online Team Members Strip */}
+            {/* Currently Online Team Members Strip */}
             <div className="mt-3 flex flex-col xl:flex-row xl:items-center gap-3 pt-3 border-t border-white/10">
-              {/* Segmented Connection Strength Bar */}
-              <div className="flex flex-wrap items-center gap-2.5 bg-slate-900/70 border border-slate-700/70 px-3.5 py-2 rounded-2xl">
-                <span className="text-[11px] font-bold text-slate-300 inline-flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-sky-400" />
-                  <span>قوة الاتصال:</span>
-                </span>
-                {renderSegmentedConnectionBar(true)}
-              </div>
-
               {/* Online Team Members Strip */}
               <div className="flex flex-wrap items-center gap-2 bg-slate-900/70 border border-slate-700/70 px-3.5 py-2 rounded-2xl flex-1 min-w-0">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-300 shrink-0">
@@ -2361,19 +2356,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </p>
             </div>
 
-            {/* Explanation & Live Connection Quality Bar */}
-            <div className="p-4 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/70 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100 font-black text-xs">
-                  <Activity className="w-4 h-4 text-sky-500" />
-                  <span>مؤشر جودة الاتصال اللحظي بالخادم والسحابة</span>
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  يتحدث تلقائياً وفق زمن الاستجابة الفعلي وحالة الاتصال السحابي ({totalConnections} اتصال نشط)
-                </p>
-              </div>
-              {renderSegmentedConnectionBar(false)}
-            </div>
+            {/* Unified Stacked System Health Monitor */}
+            <SystemHealthStack
+              realtimeStatus={realtimeStatus}
+              latencyMs={latencyMs}
+              totalConnections={totalConnections}
+              supabaseConnected={supabaseConfig.connected}
+              cloudAutoSyncState={cloudAutoSyncState}
+              onSyncSupabaseNow={() => onSyncSupabaseNow()}
+            />
 
             {/* Online Team Members Roster Across Branches */}
             <div className="space-y-3">
@@ -2656,6 +2647,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <SupabaseSecurityPanel
                 supabaseUrl={sbUrl || supabaseConfig.url}
                 supabaseKey={sbKey || supabaseConfig.key}
+                lastSyncLabel={supabaseConfig.lastSync}
+                autoSyncEnabledProp={supabaseConfig.autoSyncEnabled}
               />
 
               {/* Action Buttons */}

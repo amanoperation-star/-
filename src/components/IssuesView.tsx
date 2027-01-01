@@ -21,7 +21,9 @@ import {
   LayoutGrid,
   List,
   Upload,
-  Plus
+  Plus,
+  Headset,
+  Server
 } from 'lucide-react';
 import { Issue, AppUser, Priority, IssueStatus, CategoryRule } from '../types';
 import { isTicketSlaBreached, getRemainingTimeFormatted, formatSecondsToHMS, calculateEffectiveWorkTime } from '../utils/sla';
@@ -34,6 +36,10 @@ import { WhatsAppChatModal } from './WhatsAppChatModal';
 import { IssuesSheetImportModal, ImportedTicketDraft } from './IssuesSheetImportModal';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { useLanguage } from '../context/LanguageContext';
+import { StaleTicketsBanner } from './StaleTicketsBanner';
+import { getStaleTickets, formatIdleDaysAr } from '../utils/staleTickets';
+import { IssuesAnalyticsPanel } from './IssuesAnalyticsPanel';
+import { LivePlaybookPanel } from './LivePlaybookPanel';
 
 interface IssuesViewProps {
   issues: Issue[];
@@ -143,6 +149,8 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
   const [filterStatus, setFilterStatus] = useState(initialFilterStatus);
   const [filterPriority, setFilterPriority] = useState('ALL');
   const [filterOwner, setFilterOwner] = useState('ALL');
+  const [filterService, setFilterService] = useState('ALL');
+  const [filterCategory, setFilterCategory] = useState('ALL');
   const [ticketSourceFilter, setTicketSourceFilter] = useState<'ALL' | 'CLIENT' | 'INTERNAL'>('ALL');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -186,6 +194,25 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
       return false;
  }
 
+    // Service / System filter (from analytics chart)
+    if (filterService !== 'ALL') {
+      const directSrv = (item.serviceSystem || '').trim();
+      let resolvedSrv = directSrv && directSrv !== 'غير محدد' ? directSrv : '';
+      if (!resolvedSrv && Array.isArray(item.timeline)) {
+        for (let idx = 0; idx < item.timeline.length; idx += 1) {
+          const ev = item.timeline[idx];
+          if (ev?.title === 'تحديد الخدمة / النظام' && ev.details && ev.details !== 'غير محدد') {
+            resolvedSrv = ev.details.trim();
+            break;
+          }
+        }
+      }
+      if (resolvedSrv !== filterService) return false;
+    }
+
+    // Category filter (from analytics chart)
+    if (filterCategory !== 'ALL' && (item.type || '').trim() !== filterCategory) return false;
+
     // Search query
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -196,6 +223,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
         item.desc.toLowerCase().includes(q) ||
         item.owner.toLowerCase().includes(q) ||
         item.type.toLowerCase().includes(q) ||
+        (item.serviceSystem && item.serviceSystem.toLowerCase().includes(q)) ||
         (item.externalOwnerDetails?.company && item.externalOwnerDetails.company.toLowerCase().includes(q)) ||
         (item.externalOwnerDetails?.name && item.externalOwnerDetails.name.toLowerCase().includes(q)) ||
         (item.externalOwnerDetails?.externalTicketId && item.externalOwnerDetails.externalTicketId.toLowerCase().includes(q));
@@ -225,309 +253,379 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
 
   const getStatusBadge = (st: IssueStatus) => <StatusBadge status={st} />;
 
+  const staleById = React.useMemo(() => {
+    const map = new Map<string, { idleDays: number; severity: 'warning' | 'danger' }>();
+    getStaleTickets(issues, 2).forEach((s) => {
+      map.set(String(s.issue.id), { idleDays: s.idleDays, severity: s.severity });
+    });
+    return map;
+  }, [issues]);
+
   return (
     <div className="space-y-4">
-      {/* Top Filter and Controls Bar */}
-      <div className="bg-white dark:bg-slate-800/90 p-4 rounded-3xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-3">
-        {/* Ticket Source Filter Tab Bar (الفرق بين تذاكر العملاء والتذاكر الداخلية) */}
-        <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-700/60 text-xs font-bold overflow-x-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setTicketSourceFilter('ALL')}
-            className={`ticket-source-btn px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shrink-0 cursor-pointer ${
-              ticketSourceFilter === 'ALL'
-                ? 'is-active bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
- }`}
-          >
-            <span>كل التذاكر ({totalCount})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTicketSourceFilter('CLIENT')}
-            className={`ticket-source-btn px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shrink-0 cursor-pointer ${
-              ticketSourceFilter === 'CLIENT'
-                ? 'is-active bg-purple-600 text-white shadow-md shadow-purple-600/30'
-                : 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60'
- }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>بلاغات العملاء الواردة</span>
-            <span className={`px-1.5 py-0.5 rounded-md text-[10px] ${ticketSourceFilter === 'CLIENT' ? 'bg-purple-700 text-white' : 'bg-purple-200 dark:bg-purple-900 text-purple-800 dark:text-purple-200'}`}>
-              {clientTicketsCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTicketSourceFilter('INTERNAL')}
-            className={`ticket-source-btn px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shrink-0 cursor-pointer ${
-              ticketSourceFilter === 'INTERNAL'
-                ? 'is-active bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
- }`}
-          >
-            <span>التذاكر الداخلية (فريق العمل)</span>
-            <span className={`px-1.5 py-0.5 rounded-md text-[10px] ${ticketSourceFilter === 'INTERNAL' ? 'bg-blue-700 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'}`}>
-              {internalTicketsCount}
-            </span>
-          </button>
-        </div>
-
-        {/* Fast Status Switcher Bar (عرض فوري للتذاكر المفتوحة) */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs font-bold no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setFilterStatus('Open')}
-            className={`status-filter-btn px-3.5 py-2 rounded-xl flex items-center gap-2 transition shrink-0 cursor-pointer ${
-              filterStatus === 'Open'
-                ? 'is-active bg-rose-600 text-white shadow-md shadow-rose-600/30'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
- }`}
-          >
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
-            <span>التذاكر المفتوحة (Open)</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-md text-[10px] ${
-                filterStatus === 'Open'
-                  ? 'bg-rose-700 text-white'
-                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
- }`}
-            >
-              {openCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterStatus('In Progress')}
-            className={`status-filter-btn px-3.5 py-2 rounded-xl flex items-center gap-2 transition shrink-0 cursor-pointer ${
-              filterStatus === 'In Progress'
-                ? 'is-active bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
- }`}
-          >
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-400"></span>
-            <span>قيد العمل (In Progress)</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-md text-[10px] ${
-                filterStatus === 'In Progress'
-                  ? 'bg-blue-700 text-white'
-                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
- }`}
-            >
-              {inProgressCount}
-            </span>
-          </button>
-
-          {breachedCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setFilterStatus('Breached')}
-              className={`status-filter-btn px-3.5 py-2 rounded-xl flex items-center gap-2 transition shrink-0 cursor-pointer ${
-                filterStatus === 'Breached'
-                  ? 'is-active bg-amber-600 text-white shadow-md shadow-amber-600/30'
-                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40'
- }`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>متأخرة SLA</span>
-              <span className="px-1.5 py-0.5 rounded-md text-[10px] bg-amber-700 text-white">
-                {breachedCount}
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setFilterStatus('Resolved')}
-            className={`status-filter-btn px-3.5 py-2 rounded-xl flex items-center gap-2 transition shrink-0 cursor-pointer ${
-              filterStatus === 'Resolved'
-                ? 'is-active bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
- }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>تم الحل والإغلاق</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-md text-[10px] ${
-                filterStatus === 'Resolved'
-                  ? 'bg-emerald-700 text-white'
-                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
- }`}
-            >
-              {resolvedCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setFilterOwner('EXTERNAL_ALL');
-              setFilterStatus('ALL');
- }}
-            className={`status-filter-btn px-3.5 py-2 rounded-xl flex items-center gap-2 transition shrink-0 cursor-pointer ${
-              filterOwner === 'EXTERNAL_ALL'
-                ? 'is-active bg-purple-600 text-white shadow-md shadow-purple-600/30'
-                : 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800/60'
- }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>أطراف خارجية (External)</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-md text-[10px] ${
-                filterOwner === 'EXTERNAL_ALL'
-                  ? 'bg-purple-700 text-white'
-                  : 'bg-purple-200 dark:bg-purple-900 text-purple-800 dark:text-purple-200'
- }`}
-            >
-              {externalCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setFilterStatus('ALL');
-              setFilterOwner('ALL');
- }}
-            className={`status-filter-btn px-3.5 py-2 rounded-xl flex items-center gap-2 transition shrink-0 cursor-pointer ${
-              filterStatus === 'ALL' && filterOwner === 'ALL'
-                ? 'is-active bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
- }`}
-          >
-            <span>جميع التذاكر (الكل)</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-md text-[10px] ${
-                filterStatus === 'ALL' && filterOwner === 'ALL'
-                  ? 'bg-indigo-700 text-white'
-                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
- }`}
-            >
-              {totalCount}
-            </span>
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          {/* Main Toolbar Row */}
-          <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-            {/* Search Bar */}
-            <div className="flex-1 relative">
-              <Search className="w-4 h-4 absolute right-3.5 top-3 text-slate-400" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="بحث سريع باسم العميل، الكود (INC-..)، الوسم، أو المسؤول المختص..."
-                className="w-full pr-10 pl-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-              />
+      {/* Unified Section Header & Quick Guide — Direct Tickets & Technical Issues Log */}
+      <div className="rounded-2xl bg-gradient-to-l from-sky-600 to-blue-700 dark:from-sky-900/90 dark:to-blue-950/90 border border-sky-400/35 px-4 py-3.5 text-white shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <Headset className="w-5 h-5 text-white" />
             </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-base font-black text-white">
+                  {isEn ? 'Direct Client Tickets & Technical Issues' : 'بلاغات العملاء المباشرة'}
+                </h2>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/20 text-white border border-white/25">
+                  {isEn ? 'Unified Log' : 'سجل موحّد لكل البلاغات والمشاكل'}
+                </span>
+              </div>
+              <p className="text-[11px] text-sky-100/90 mt-0.5">
+                {isEn
+                  ? 'Central hub to log and track all client requests, technical issues, and affected systems with full SLA & history.'
+                  : 'المركز الرئيسي لتسجيل ومتابعة بلاغات العملاء والمشاكل الفنية والأنظمة مع عداد SLA وسجل الإجراءات الكامل.'}
+              </p>
+            </div>
+          </div>
+        </div>
 
-            {/* Actions & View Modes (Unified Align) */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* New Ticket Button */}
-              {onOpenNewTicketModal && hasPermission(currentUser, 'tickets.create') && (
-                <button
-                  type="button"
-                  onClick={onOpenNewTicketModal}
-                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 rounded-xl text-xs font-bold transition shadow-sm hover:scale-[1.02] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                  title={isEn ? 'Create a new ticket' : 'إضافة تذكرة جديدة'}
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{isEn ? 'New Ticket' : 'إضافة تذكرة جديدة'}</span>
-                </button>
-              )}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+          <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2">
+            <div className="font-black text-white mb-0.5">
+              {isEn ? 'What gets logged here' : 'إيه اللي بيتسجل هنا؟'}
+            </div>
+            <p className="text-sky-100/90 leading-snug">
+              {isEn
+                ? 'Everything in one place: client complaints & requests, technical incidents, affected systems/services, and vendor cases.'
+                : 'كل التذاكر في مكان واحد: شكاوى وطلبات العملاء، المشاكل الفنية، وأعطال الأنظمة والخدمات أو الجهات الخارجية.'}
+            </p>
+          </div>
+          <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2">
+            <div className="font-black text-white mb-0.5">
+              {isEn ? 'Tracked details' : 'البيانات المتابعة هنا'}
+            </div>
+            <p className="text-sky-100/90 leading-snug">
+              {isEn
+                ? 'Service/System, next step, last action & history timeline, ticket opener, live SLA & work timer, and 2-day alert.'
+                : 'الخدمة / النظام + الخطوة القادمة + آخر إجراء وسجل التحديثات + فاتح التذكرة + SLA وعداد العمل + تنبيه اليومين.'}
+            </p>
+          </div>
+          <div className="rounded-xl bg-sky-950/35 border border-white/15 px-3 py-2">
+            <div className="font-black text-cyan-200 mb-0.5">
+              {isEn ? 'Live analytics & table' : 'التحليلات والمتابعة الفورية'}
+            </div>
+            <p className="text-sky-100/90 leading-snug">
+              {isEn
+                ? 'Top affected systems and status distribution with click-to-filter synced directly to the Technical Issues Log Table.'
+                : 'عرض فوري لأبرز الأنظمة تأثراً وتوزيع الحالات مع تصفية مباشرة داخل «جدول سجل المشاكل الفنية».'}
+            </p>
+          </div>
+        </div>
+      </div>
 
-              {/* Toggle Filters Button */}
+      {/* Professional Stale Tickets Radar (2+ days open without any comment) */}
+      <StaleTicketsBanner
+        issues={issues}
+        onOpenDetails={onOpenDetails}
+        defaultThresholdDays={2}
+      />
+
+      {/* Modern Interactive Analytics: Top Affected Systems & Status Distribution */}
+      <IssuesAnalyticsPanel
+        issues={issues}
+        isEn={isEn}
+        activeStatus={filterStatus}
+        activeService={filterService}
+        activeCategory={filterCategory}
+        onSelectStatus={setFilterStatus}
+        onSelectService={setFilterService}
+        onSelectCategory={setFilterCategory}
+        onSelectExternalWaiting={() => {
+          setFilterOwner('EXTERNAL_ALL');
+          setFilterStatus('ALL');
+        }}
+      />
+
+      {/* Live Solution Playbook (Auto-built catalog & instant lookup from resolved tickets) */}
+      <LivePlaybookPanel
+        issues={issues}
+        onOpenDetails={onOpenDetails}
+        isEn={isEn}
+      />
+
+      {/* Top Filter and Controls Bar (Clean 2-Row Executive Toolbar) */}
+      <div className="bg-white dark:bg-slate-900/95 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+        {/* Row 1: Search Input + Primary Action + Secondary Utilities + View Switcher */}
+        <div className="flex flex-col xl:flex-row gap-2.5 xl:items-center justify-between">
+          {/* Search Input (generous breathing room) */}
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                isEn
+                  ? 'Search by client, code (INC-..), tag, system, or assignee...'
+                  : 'بحث سريع باسم العميل، الكود (INC-..)، الخدمة، الوسم، أو المسؤول...'
+              }
+              className="w-full pr-9 pl-3 py-2 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 transition-colors"
+            />
+          </div>
+
+          {/* Actions Group + View Mode Switcher */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Primary CTA: New Ticket */}
+            {onOpenNewTicketModal && hasPermission(currentUser, 'tickets.create') && (
+              <button
+                type="button"
+                onClick={onOpenNewTicketModal}
+                className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                title={isEn ? 'Create a new ticket' : 'إضافة تذكرة جديدة'}
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>{isEn ? 'New Ticket' : 'إضافة تذكرة جديدة'}</span>
+              </button>
+            )}
+
+            {/* Secondary Utility Actions (Subdued Outlined Style) */}
+            <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
+                className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 ${
                   showAdvancedFilters
-                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/20'
-                    : 'bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-750'
- }`}
+                    ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-700'
+                    : 'bg-white dark:bg-slate-950/60 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700/80'
+                }`}
                 title="تصفية وعرض متقدم للتذاكر"
               >
-                <span>التصفية المتقدمة</span>
+                <span>{isEn ? 'Filters' : 'التصفية المتقدمة'}</span>
                 {(filterTag !== 'ALL' || filterStatus !== 'ALL' || filterPriority !== 'ALL' || filterOwner !== 'ALL') && (
-                  <span className="w-2 h-2 rounded-full bg-rose-500"></span>
+                  <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">•</span>
                 )}
               </button>
 
-              {/* Bulk Upload Sheet Button */}
               {onBulkImportIssues && (
                 <button
                   type="button"
                   onClick={() => setIsSheetImportOpen(true)}
-                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 rounded-xl text-xs font-bold transition shadow-sm hover:scale-[1.02] flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-2 bg-white dark:bg-slate-950/60 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   title={isEn ? 'Upload Excel/CSV sheet to import multiple tickets at once' : 'رفع شيت إكسل أو CSV لاستيراد المشاكل مرة واحدة'}
                 >
-                  <Upload className="w-4 h-4" />
+                  <Upload className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                   <span>{isEn ? 'Upload Sheet' : 'رفع شيت مشاكل'}</span>
                 </button>
               )}
 
-              {/* Export CSV Button (Controlled by ui.export_tools or reports.export permission) */}
               {(hasPermission(currentUser, 'ui.export_tools') || hasPermission(currentUser, 'reports.export')) && (
                 <button
                   type="button"
                   onClick={() => exportTicketsToCSV(filteredIssues)}
-                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 hover:border-emerald-400 rounded-xl text-xs font-bold transition shadow-sm hover:scale-[1.02] flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-2 bg-white dark:bg-slate-950/60 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   title="تصدير تقرير إكسيل كامل يدعم اللغة العربية بـ UTF-8 BOM"
                 >
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span className="hidden sm:inline">تصدير CSV</span>
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="hidden sm:inline">{isEn ? 'Export CSV' : 'تصدير CSV'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Clean Segmented View Switcher */}
+            <div className="inline-flex items-center bg-slate-100 dark:bg-slate-950/80 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 gap-0.5 select-none shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+                title="عرض القائمة المدمجة وكثافة البيانات (Compact List View)"
+              >
+                <List className="w-3.5 h-3.5 shrink-0" />
+                <span>{isEn ? 'List' : 'القائمة المدمجة'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('kanban')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  viewMode === 'kanban'
+                    ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+                title="عرض لوحة كانبان التفاعلية"
+              >
+                <Trello className="w-3.5 h-3.5 shrink-0" />
+                <span>{isEn ? 'Kanban' : 'الكانبان'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('calendar')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  viewMode === 'calendar'
+                    ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+                title="عرض تقويم المهام الشهري ومواعيد الاستحقاق"
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>{isEn ? 'Calendar' : 'التقويم'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Calm Unified Filter Strip (Source | Status) */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-2.5">
+          {/* Group A: Source Segmented Control */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0 hidden sm:inline">
+              {isEn ? 'Source:' : 'المصدر:'}
+            </span>
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 dark:bg-slate-950/75 border border-slate-200/80 dark:border-slate-800 gap-0.5 text-[11px] shrink-0">
+              <button
+                type="button"
+                onClick={() => setTicketSourceFilter('ALL')}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  ticketSourceFilter === 'ALL'
+                    ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>كل التذاكر</span>
+                <span className="font-mono tabular-nums opacity-75">({totalCount})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTicketSourceFilter('CLIENT')}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  ticketSourceFilter === 'CLIENT'
+                    ? 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Globe className="w-3 h-3 shrink-0" />
+                <span>بلاغات العملاء الواردة</span>
+                <span className="font-mono tabular-nums opacity-75">({clientTicketsCount})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTicketSourceFilter('INTERNAL')}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  ticketSourceFilter === 'INTERNAL'
+                    ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>التذاكر الداخلية (فريق العمل)</span>
+                <span className="font-mono tabular-nums opacity-75">({internalTicketsCount})</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Group B: Status Segmented Control */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0 hidden sm:inline">
+              {isEn ? 'Status:' : 'الحالة:'}
+            </span>
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 dark:bg-slate-950/75 border border-slate-200/80 dark:border-slate-800 gap-0.5 text-[11px] shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterStatus('ALL');
+                  setFilterOwner('ALL');
+                  setFilterService('ALL');
+                  setFilterCategory('ALL');
+                }}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  filterStatus === 'ALL' && filterOwner === 'ALL' && filterService === 'ALL' && filterCategory === 'ALL'
+                    ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>جميع التذاكر (الكل)</span>
+                <span className="font-mono tabular-nums opacity-75">({totalCount})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterStatus('Open')}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  filterStatus === 'Open'
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>التذاكر المفتوحة (Open)</span>
+                <span className="font-mono tabular-nums opacity-75">({openCount})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterStatus('In Progress')}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  filterStatus === 'In Progress'
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>قيد العمل (In Progress)</span>
+                <span className="font-mono tabular-nums opacity-75">({inProgressCount})</span>
+              </button>
+
+              {breachedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilterStatus('Breached')}
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    filterStatus === 'Breached'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                  }`}
+                >
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span>متأخرة SLA</span>
+                  <span className="font-mono tabular-nums opacity-90">({breachedCount})</span>
                 </button>
               )}
 
-              {/* View Mode Switcher */}
-              <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-300 dark:border-slate-750 gap-1 select-none">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('table')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                    viewMode === 'table'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
- }`}
-                  title="عرض القائمة المدمجة وكثافة البيانات (Compact List View)"
-                >
-                  <List className="w-3.5 h-3.5" />
-                  <span>القائمة المدمجة</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('kanban')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                    viewMode === 'kanban'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
- }`}
-                  title="عرض لوحة كانبان التفاعلية"
-                >
-                  <Trello className="w-3.5 h-3.5" />
-                  <span>الكانبان</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('calendar')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                    viewMode === 'calendar'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
- }`}
-                  title="عرض تقويم المهام الشهري ومواعيد الاستحقاق"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>التقويم</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setFilterStatus('Resolved')}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  filterStatus === 'Resolved'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                <span>تم الحل والإغلاق</span>
+                <span className="font-mono tabular-nums opacity-75">({resolvedCount})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterOwner('EXTERNAL_ALL');
+                  setFilterStatus('ALL');
+                }}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  filterOwner === 'EXTERNAL_ALL'
+                    ? 'bg-purple-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Globe className="w-3 h-3 shrink-0" />
+                <span>أطراف خارجية (External)</span>
+                <span className="font-mono tabular-nums opacity-75">({externalCount})</span>
+              </button>
             </div>
           </div>
+        </div>
+
+        <div className="space-y-3">
 
           {/* Collapsible Advanced Filters Shelf */}
           {showAdvancedFilters && (
@@ -717,6 +815,34 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
           <>
             {viewMode === 'table' ? (
               <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden animate-fadeIn">
+                {/* Table Section Title Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Server className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                      {isEn ? 'Technical Issues Log Table' : 'جدول سجل المشاكل الفنية'}
+                    </h3>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                      {isEn ? `${filteredIssues.length} records` : `${filteredIssues.length} سجل`}
+                    </span>
+                  </div>
+                  {(filterService !== 'ALL' || filterCategory !== 'ALL') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterService('ALL');
+                        setFilterCategory('ALL');
+                      }}
+                      className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      {filterService !== 'ALL'
+                        ? (isEn ? `System: ${filterService} (Clear)` : `النظام: ${filterService} (إلغاء)`)
+                        : (isEn ? `Category: ${filterCategory} (Clear)` : `التصنيف: ${filterCategory} (إلغاء)`)}
+                    </button>
+                  )}
+                </div>
+
                 <div className="overflow-x-auto custom-scrollbar">
                   <table className="w-full text-right border-collapse">
                     <thead className="bg-slate-100/90 dark:bg-slate-950/90 border-b border-slate-200/90 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold text-[11px] select-none sticky top-0 z-10 backdrop-blur-xs">
@@ -733,7 +859,13 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                         </th>
                         <th className="py-2.5 px-2.5 w-24 font-mono">{isEn ? 'Code' : 'الكود'}</th>
                         <th className="py-2.5 px-2.5 min-w-[160px]">{isEn ? 'Client & Tag' : 'العميل والوسم'}</th>
-                        <th className="py-2.5 px-2.5 min-w-[200px]">{isEn ? 'Category & Title' : 'التصنيف والوصف'}</th>
+                        <th className="py-2.5 px-2.5 min-w-[190px]">{isEn ? 'Category & Title' : 'التصنيف والوصف'}</th>
+                        <th
+                          className="py-2.5 px-2.5 min-w-[160px] whitespace-nowrap"
+                          title="الخدمة / النظام (Issue Service / System)"
+                        >
+                          {isEn ? 'Service / System' : 'الخدمة / النظام'}
+                        </th>
                         <th className="py-2.5 px-2.5 w-36">{isEn ? 'Assignee' : 'المُسنَد إليه'}</th>
                         <th className="py-2.5 px-2.5 w-28 whitespace-nowrap">{isEn ? 'Work Timer' : 'عداد العمل'}</th>
                         <th className="py-2.5 px-2.5 w-20 text-center whitespace-nowrap">{isEn ? 'Priority' : 'الأولوية'}</th>
@@ -745,7 +877,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                     <tbody className="divide-y divide-slate-150 dark:divide-slate-800/70 text-xs">
                       {filteredIssues.length === 0 ? (
                         <tr>
-                          <td colSpan={10} className="text-center py-10 text-slate-500 dark:text-slate-400">
+                          <td colSpan={11} className="text-center py-10 text-slate-500 dark:text-slate-400">
                             <div className="max-w-md mx-auto space-y-2.5">
                               <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
                                 {filterStatus === 'Open'
@@ -835,16 +967,33 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
 
                               {/* Ticket ID */}
                               <td className="py-2 px-2.5 whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenDetails(item)}
-                                  className="font-mono font-black text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 dark:hover:text-indigo-300 hover:underline flex items-center gap-1 cursor-pointer"
-                                >
-                                  {item.isWorkingNow && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block shrink-0"></span>
-                                  )}
-                                  <span>{item.id}</span>
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenDetails(item)}
+                                    className="font-mono font-black text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 dark:hover:text-indigo-300 hover:underline flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {item.isWorkingNow && (
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block shrink-0"></span>
+                                    )}
+                                    <span>{item.id}</span>
+                                  </button>
+                                  {staleById.has(String(item.id)) && (() => {
+                                    const st = staleById.get(String(item.id))!;
+                                    return (
+                                      <span
+                                        title={`مفتوحة بدون أي تعليق منذ ${formatIdleDaysAr(st.idleDays)}`}
+                                        className={`px-1.5 py-0.5 rounded-md text-[9px] font-black border ${
+                                          st.severity === 'danger'
+                                            ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                                            : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                                        }`}
+                                      >
+                                        +{st.idleDays}ي
+                                      </span>
+                                    );
+                                  })()}
+                                </div>
                               </td>
 
                               {/* Client & Tag */}
@@ -923,6 +1072,34 @@ export const IssuesView: React.FC<IssuesViewProps> = ({
                                     {item.desc || 'لا يوجد وصف إضافي'}
                                   </p>
                                 </div>
+                              </td>
+
+                              {/* Issue Service / System */}
+                              <td className="py-2 px-2.5">
+                                {(() => {
+                                  const directSrv = (item.serviceSystem || '').trim();
+                                  let srv = directSrv && directSrv !== 'غير محدد' ? directSrv : '';
+                                  if (!srv && Array.isArray(item.timeline)) {
+                                    for (let idx = 0; idx < item.timeline.length; idx += 1) {
+                                      const ev = item.timeline[idx];
+                                      if (ev?.title === 'تحديد الخدمة / النظام' && ev.details && ev.details !== 'غير محدد') {
+                                        srv = ev.details.trim();
+                                        break;
+                                      }
+                                    }
+                                  }
+                                  return srv ? (
+                                    <span
+                                      dir="auto"
+                                      title={srv}
+                                      className="inline-block text-[11px] font-semibold text-sky-700 dark:text-sky-300 max-w-[170px] truncate align-middle"
+                                    >
+                                      {srv}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400 dark:text-slate-600">—</span>
+                                  );
+                                })()}
                               </td>
 
                               {/* Assignee & Team */}

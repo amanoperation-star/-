@@ -35,6 +35,9 @@ import {
   ShieldAlert,
   ArrowDown,
   Info,
+  Server,
+  Compass,
+  Plus,
 } from 'lucide-react';
 import { Issue, CategoryRule, Priority, IssueStatus, AppUser, ExternalVendor } from '../types';
 import { calculateDueDate, formatArabicDate, generateExternalTicketRef } from '../utils/sla';
@@ -53,7 +56,7 @@ export type ModalDesignType = 'cards' | 'executive' | 'wizard' | 'compact';
 interface IssueModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (issueData: Partial<Issue>) => void;
+  onSave: (issueData: Partial<Issue> & { initialActionNotes?: string }) => void;
   initialData?: Issue | null;
   categories: CategoryRule[];
   tags: string[];
@@ -130,6 +133,11 @@ export const IssueModal: React.FC<IssueModalProps> = ({
   const [priority, setPriority] = useState<Priority>('Medium');
   const [status, setStatus] = useState<IssueStatus>('Open');
   const [attachment, setAttachment] = useState<{ name: string; url: string; size?: string } | undefined>(undefined);
+  const [serviceSystem, setServiceSystem] = useState('');
+  const [nextStep, setNextStep] = useState('');
+  const [lastAction, setLastAction] = useState('');
+  const [actionNotes, setActionNotes] = useState('');
+  const [showActionUpdate, setShowActionUpdate] = useState(false);
 
   const isEditMode = Boolean(initialData && initialData.id);
   const customOwnerInputRef = useRef<HTMLInputElement | null>(null);
@@ -230,6 +238,21 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       setPriority(initialData.priority || 'Medium');
       setStatus(initialData.status || 'Open');
       setAttachment(initialData.attachment);
+      const tl = Array.isArray(initialData.timeline) ? initialData.timeline : [];
+      const findLatestMeta = (prefix: string) => {
+        for (let idx = 0; idx < tl.length; idx += 1) {
+          const ev = tl[idx];
+          if (ev?.title === prefix && ev.details) {
+            return ev.details === 'غير محدد' ? '' : ev.details;
+          }
+        }
+        return '';
+      };
+      setServiceSystem(initialData.serviceSystem || findLatestMeta('تحديد الخدمة / النظام') || '');
+      setNextStep(initialData.nextStep || findLatestMeta('تحديث الخطوة القادمة') || '');
+      setLastAction('');
+      setActionNotes('');
+      setShowActionUpdate(false);
  } else {
       setClient('');
       setClientEmail('');
@@ -257,6 +280,11 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       setPriority('Medium');
       setStatus('Open');
       setAttachment(undefined);
+      setServiceSystem('');
+      setNextStep('');
+      setLastAction('');
+      setActionNotes('');
+      setShowActionUpdate(false);
  }
     setWizardStep(1);
  }, [isOpen, initialData?.id, initialData?.client]);
@@ -386,6 +414,11 @@ export const IssueModal: React.FC<IssueModalProps> = ({
       priority,
       status,
       attachment,
+      serviceSystem: serviceSystem.trim() || undefined,
+      nextStep: nextStep.trim() || undefined,
+      lastAction: lastAction.trim() || undefined,
+      lastActionAt: lastAction.trim() ? new Date().toISOString() : undefined,
+      initialActionNotes: actionNotes.trim() || undefined,
  });
 
     if (meetingConfig.enabled) {
@@ -876,6 +909,117 @@ export const IssueModal: React.FC<IssueModalProps> = ({
     </div>
   );
 
+  // Reusable Professional Operational Tracking Fields (Service/System, Next Step, Last Action Update & Notes)
+  const renderTrackingSection = (compact = false) => (
+    <div
+      className={`rounded-2xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/40 dark:bg-slate-900/75 shadow-xs ${
+        compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-sky-200/70 dark:border-sky-500/20">
+        <div className="flex items-center gap-2">
+          <div className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+            <Server className="w-3.5 h-3.5" />
+          </div>
+          <div>
+            <h4 className="font-bold text-slate-900 dark:text-white text-xs">
+              تتبع الخدمة والإجراء الحالي
+            </h4>
+            {!compact && (
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                يُحفظ تلقائياً داخل سجل الإجراءات الكامل للتذكرة (History Timeline)
+              </p>
+            )}
+          </div>
+        </div>
+        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70 shrink-0">
+          اختياري
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200 text-[11px] mb-1">
+            <Server className="w-3 h-3 text-sky-600 dark:text-sky-400 shrink-0" />
+            <span>الخدمة / النظام (Issue Service / System)</span>
+          </label>
+          <input
+            type="text"
+            value={serviceSystem}
+            onChange={(e) => setServiceSystem(e.target.value)}
+            placeholder="مثال: Core Banking API Gateway"
+            dir="auto"
+            className="w-full bg-white dark:bg-slate-950/70 border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-medium text-xs placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+        </div>
+
+        <div>
+          <label className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200 text-[11px] mb-1">
+            <Compass className="w-3 h-3 text-cyan-600 dark:text-cyan-400 shrink-0" />
+            <span>الخطوة القادمة (Next Step)</span>
+          </label>
+          <input
+            type="text"
+            value={nextStep}
+            onChange={(e) => setNextStep(e.target.value)}
+            placeholder="مثال: متابعة خطأ الشبكة ومراجعة فريق البنية التحتية"
+            dir="auto"
+            className="w-full bg-white dark:bg-slate-950/70 border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-medium text-xs placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+          />
+        </div>
+      </div>
+
+      {/* Collapsible "+ إضافة تحديث جديد وتوثيق الإجراء الحالي" */}
+      <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-white/80 dark:bg-slate-950/50 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowActionUpdate((prev) => !prev)}
+          className="w-full px-3 py-2 flex items-center justify-between gap-2 text-right hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 transition cursor-pointer"
+        >
+          <span className="flex items-center gap-1.5 font-bold text-indigo-700 dark:text-indigo-300 text-xs">
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>إضافة تحديث جديد وتوثيق الإجراء الحالي</span>
+          </span>
+          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+            {showActionUpdate || lastAction || actionNotes ? 'إخفاء' : 'فتح الحقول'}
+          </span>
+        </button>
+
+        {(showActionUpdate || lastAction || actionNotes) && (
+          <div className="px-3 pb-3 pt-1.5 space-y-2.5 border-t border-indigo-100 dark:border-indigo-500/20">
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-200 text-[11px] mb-1">
+                آخر إجراء (Last Action Update):
+              </label>
+              <input
+                type="text"
+                value={lastAction}
+                onChange={(e) => setLastAction(e.target.value)}
+                placeholder="اكتب الإجراء الأخير الذي تم تنفيذه..."
+                dir="auto"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-sky-500/30 rounded-xl px-3 py-2 text-slate-900 dark:text-white text-xs placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-200 text-[11px] mb-1">
+                ملاحظات إضافية (Notes / Comments):
+              </label>
+              <textarea
+                rows={compact ? 2 : 3}
+                value={actionNotes}
+                onChange={(e) => setActionNotes(e.target.value)}
+                placeholder="ملاحظات تفصيلية أو مراجع للمتابعة..."
+                dir="auto"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-sky-500/30 rounded-xl p-2.5 text-slate-900 dark:text-white text-xs leading-relaxed placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-fadeIn"
@@ -918,6 +1062,26 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                 <p className="text-[11px] text-slate-300/90 mt-0.5">
                   حدد بيانات العميل والتصنيف وسيقوم النظام باحتساب المهلة وتعيين الفريق
                 </p>
+                {(() => {
+                  const tl = Array.isArray(initialData?.timeline) ? initialData!.timeline : [];
+                  const createEv = tl.find((ev) => ev?.type === 'create' && ev?.actor?.trim());
+                  const oldestActor = tl.length > 0 ? tl[tl.length - 1]?.actor?.trim() : '';
+                  const openerName = isEditMode
+                    ? createEv?.actor?.trim() ||
+                      (initialData?.submittedByClient ? initialData?.client : '') ||
+                      oldestActor ||
+                      currentUser?.name ||
+                      ''
+                    : currentUser?.name || '';
+                  if (!openerName) return null;
+                  return (
+                    <div className="flex items-center gap-1.5 mt-1 text-[11px] text-sky-200 font-medium">
+                      <User className="w-3 h-3 text-sky-300 shrink-0" />
+                      <span>{isEditMode ? 'فُتحت بواسطة:' : 'فاتح التذكرة:'}</span>
+                      <strong className="text-white font-bold">{openerName}</strong>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -1183,11 +1347,12 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                     </div>
                   )}
 
-                  {desc.trim().length >= 3 && (
+                  {(desc.trim().length >= 3 || serviceSystem.trim().length >= 3) && (
                     <div className="mt-2.5">
                       <SmartKbSuggestionsPanel
                         queryText={`${desc} ${tag}`}
                         category={type}
+                        serviceSystem={serviceSystem}
                         issues={issues}
                         cannedResponses={cannedResponses}
                         excludeIssueId={initialData?.id}
@@ -1201,6 +1366,9 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                   )}
                 </div>
               </div>
+
+              {/* Tracking Card: الخدمة / النظام، الخطوة القادمة، آخر إجراء وملاحظات */}
+              {renderTrackingSection(false)}
 
               {/* CARD 3: تصنيف المشكلة والتوجيه الآلي */}
               <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs relative overflow-hidden group hover:border-indigo-400/40 transition">
@@ -1503,11 +1671,12 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       </div>
                     )}
 
-                    {desc.trim().length >= 3 && (
+                    {(desc.trim().length >= 3 || serviceSystem.trim().length >= 3) && (
                       <div className="mt-2.5">
                         <SmartKbSuggestionsPanel
                           queryText={`${desc} ${tag}`}
                           category={type}
+                          serviceSystem={serviceSystem}
                           issues={issues}
                           cannedResponses={cannedResponses}
                           excludeIssueId={initialData?.id}
@@ -1520,6 +1689,9 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* Operational Tracking Fields */}
+                  {renderTrackingSection(true)}
 
                   {/* Attachments */}
                   <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3">
@@ -1824,11 +1996,12 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       </div>
                     )}
 
-                    {desc.trim().length >= 3 && (
+                    {(desc.trim().length >= 3 || serviceSystem.trim().length >= 3) && (
                       <div className="mt-2.5">
                         <SmartKbSuggestionsPanel
                           queryText={`${desc} ${tag}`}
                           category={type}
+                          serviceSystem={serviceSystem}
                           issues={issues}
                           cannedResponses={cannedResponses}
                           excludeIssueId={initialData?.id}
@@ -1841,6 +2014,9 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* Operational Tracking Fields */}
+                  {renderTrackingSection(true)}
 
                   <div>
                     <label className="block font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -2043,11 +2219,12 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                   placeholder="اكتب وصف العطل..."
                   className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-slate-900 dark:text-white text-xs"
                 />
-                {desc.trim().length >= 3 && (
+                {(desc.trim().length >= 3 || serviceSystem.trim().length >= 3) && (
                   <div className="mt-2">
                     <SmartKbSuggestionsPanel
                       queryText={`${desc} ${tag}`}
                       category={type}
+                      serviceSystem={serviceSystem}
                       issues={issues}
                       cannedResponses={cannedResponses}
                       excludeIssueId={initialData?.id}
@@ -2060,6 +2237,9 @@ export const IssueModal: React.FC<IssueModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Operational Tracking Fields */}
+              {renderTrackingSection(true)}
 
               <div className="grid grid-cols-2 gap-2">
                 <div>

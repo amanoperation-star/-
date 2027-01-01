@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { Issue } from '../types';
 import {
+  buildPlaybookInsight,
   findSimilarResolvedTickets,
+  formatResolutionTimeAr,
   rankCannedResponses,
   SimilarTicketSuggestion,
 } from '../utils/smartKb';
@@ -19,6 +21,7 @@ import { showToast } from '../utils/toast';
 interface SmartKbSuggestionsPanelProps {
   queryText: string;
   category?: string;
+  serviceSystem?: string;
   issues: Issue[];
   cannedResponses?: string[];
   excludeIssueId?: string;
@@ -31,6 +34,7 @@ interface SmartKbSuggestionsPanelProps {
 export const SmartKbSuggestionsPanel: React.FC<SmartKbSuggestionsPanelProps> = ({
   queryText,
   category,
+  serviceSystem,
   issues,
   cannedResponses = [],
   excludeIssueId,
@@ -42,14 +46,18 @@ export const SmartKbSuggestionsPanel: React.FC<SmartKbSuggestionsPanelProps> = (
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const similarTickets = useMemo(
+  const allMatches = useMemo(
     () =>
       findSimilarResolvedTickets(queryText, category, issues, {
         excludeIssueId,
-        limit: 3,
+        serviceSystem,
+        limit: 12,
       }),
-    [queryText, category, issues, excludeIssueId]
+    [queryText, category, serviceSystem, issues, excludeIssueId]
   );
+
+  const similarTickets = useMemo(() => allMatches.slice(0, 3), [allMatches]);
+  const insight = useMemo(() => buildPlaybookInsight(allMatches), [allMatches]);
 
   const suggestedCanned = useMemo(
     () => rankCannedResponses(queryText, cannedResponses, similarTickets, 3),
@@ -99,11 +107,12 @@ export const SmartKbSuggestionsPanel: React.FC<SmartKbSuggestionsPanelProps> = (
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-extrabold text-emerald-900 dark:text-emerald-200">
-                قاعدة المعرفة الذكية (Smart KB)
+                ذاكرة الحلول الذكية (Live Playbook)
               </span>
-              {similarTickets.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-emerald-600/15 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold tabular-nums">
-                  {similarTickets.length} حلول مشابهة
+              {insight && (
+                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  · {insight.repeatCount === 1 ? 'تكرر مرة واحدة' : `تكرر ${insight.repeatCount} مرات`}
+                  {insight.avgMinutes ? ` · متوسط الحل ${formatResolutionTimeAr(insight.avgMinutes)}` : ''}
                 </span>
               )}
             </div>
@@ -122,6 +131,30 @@ export const SmartKbSuggestionsPanel: React.FC<SmartKbSuggestionsPanelProps> = (
 
       {!isCollapsed && (
         <div className="space-y-2.5">
+          {/* Playbook Insight Summary Banner */}
+          {insight && (
+            <div className="rounded-xl bg-white dark:bg-slate-900/90 border border-emerald-300/70 dark:border-emerald-500/35 px-3 py-2 text-[11px] leading-relaxed text-slate-800 dark:text-slate-100">
+              <span>
+                العطل ده اتكرر{' '}
+                <strong className="text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {insight.repeatCount === 1 ? 'مرة واحدة' : `${insight.repeatCount} مرات`}
+                </strong>{' '}
+                قبل كده
+                {insight.avgMinutes
+                  ? (
+                    <>
+                      ، واتحل قبل كده خلال متوسط{' '}
+                      <strong className="text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        {formatResolutionTimeAr(insight.avgMinutes)}
+                      </strong>
+                    </>
+                  )
+                  : ''}
+                {insight.lastResolvedBy ? ` بواسطة ${insight.lastResolvedBy}` : ''}.
+              </span>
+            </div>
+          )}
+
           {/* Matched Resolved Tickets */}
           {similarTickets.length > 0 && (
             <div className="space-y-2">
@@ -149,10 +182,20 @@ export const SmartKbSuggestionsPanel: React.FC<SmartKbSuggestionsPanelProps> = (
                         {item.issue.client}
                       </span>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                        • {item.issue.type}
+                        · {item.issue.type}
                       </span>
+                      {item.serviceSystem && (
+                        <span dir="auto" className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                          · {item.serviceSystem}
+                        </span>
+                      )}
+                      {item.resolutionMinutes && (
+                        <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-medium tabular-nums">
+                          · حُل في {formatResolutionTimeAr(item.resolutionMinutes)}
+                        </span>
+                      )}
                     </div>
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 font-mono text-[10px] font-bold tabular-nums">
+                    <span className="font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">
                       تطابق {item.score}%
                     </span>
                   </div>

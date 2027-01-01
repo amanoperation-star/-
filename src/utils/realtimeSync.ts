@@ -35,6 +35,21 @@ export interface RealtimeEventHandlers {
   onExternalVendorsUpdated?: (vendors: ExternalVendor[]) => void;
   onSlaSettingsUpdated?: (slaSettings: any) => void;
   onSupabaseConfigUpdated?: (config: any) => void;
+  onSupabaseAutoPushing?: (info: {
+    startedAt?: string;
+    trigger?: 'auto' | 'manual';
+    autoSyncEnabled?: boolean;
+  }) => void;
+  onSupabaseAutoPushed?: (info: {
+    status: 'ok' | 'partial' | 'error';
+    pushedAt: string;
+    lastSync?: string;
+    okCount: number;
+    totalCount: number;
+    trigger?: 'auto' | 'manual';
+    autoSyncEnabled?: boolean;
+    error?: string;
+  }) => void;
   onPersonalTasksUpdated?: (personalTasks: any[]) => void;
 }
 
@@ -494,6 +509,14 @@ class RealtimeSyncManager {
         if (data.supabaseConfig) {
           this.handlers?.onSupabaseConfigUpdated?.(data.supabaseConfig);
         }
+        break;
+
+      case 'supabase:auto_pushing':
+        this.handlers?.onSupabaseAutoPushing?.(data);
+        break;
+
+      case 'supabase:auto_pushed':
+        this.handlers?.onSupabaseAutoPushed?.(data);
         break;
 
       case 'state:synced':

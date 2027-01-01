@@ -96,6 +96,7 @@ import { INITIAL_CRISIS_INCIDENTS } from './utils/crisisSeed';
 import { ImportedTicketDraft } from './components/IssuesSheetImportModal';
 import toolBgImage from './assets/tool-bg.jpg';
 import { recordCloudSyncEvent, isMissingTableError } from './utils/cloudSyncLog';
+import { CloudAutoSyncState } from './components/CloudAutoSyncBar';
 
 const STORAGE_KEY = 'ENTERPRISE_ISSUE_TRACKER_PRO_V9';
 
@@ -1631,6 +1632,11 @@ export default function App() {
   const supabaseConfigRef = useRef(supabaseConfig);
   supabaseConfigRef.current = supabaseConfig;
   const supabaseServerProxyActiveRef = useRef<boolean>(false);
+  const [cloudAutoSyncState, setCloudAutoSyncState] = useState<CloudAutoSyncState>({
+    phase: 'idle',
+    autoSyncEnabled: true,
+    serverProxyActive: false,
+  });
 
   const proxyUpsertSupabase = async (table: string, rows: any[]): Promise<{ ok: boolean; error?: string }> => {
     try {
@@ -1672,8 +1678,36 @@ export default function App() {
     authFetch('/api/supabase-config')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d && typeof d.serverProxyActive === 'boolean') {
-          supabaseServerProxyActiveRef.current = d.serverProxyActive;
+        if (!cancelled && d) {
+          const proxyActive = Boolean(d.serverProxyActive);
+          const autoEnabled = d.autoSyncEnabled !== false;
+          if (typeof d.serverProxyActive === 'boolean') {
+            supabaseServerProxyActiveRef.current = d.serverProxyActive;
+          }
+          const lastPush = d.lastAutoPush;
+          setCloudAutoSyncState((prev) => ({
+            ...prev,
+            serverProxyActive: proxyActive,
+            autoSyncEnabled: autoEnabled,
+            lastPushedAt: lastPush?.pushedAt || prev.lastPushedAt,
+            lastSyncLabel: lastPush?.pushedAt
+              ? new Date(lastPush.pushedAt).toLocaleTimeString('ar-EG')
+              : d.supabaseConfig?.lastSync || prev.lastSyncLabel,
+            okCount: typeof lastPush?.okCount === 'number' ? lastPush.okCount : prev.okCount,
+            totalCount: typeof lastPush?.totalCount === 'number' ? lastPush.totalCount : prev.totalCount,
+            error: lastPush?.error,
+            phase: !autoEnabled
+              ? 'paused'
+              : !proxyActive
+              ? 'local_only'
+              : lastPush?.status === 'ok'
+              ? 'synced'
+              : lastPush?.status === 'partial'
+              ? 'partial'
+              : lastPush?.status === 'error'
+              ? 'error'
+              : 'idle',
+          }));
         }
       })
       .catch(() => {});
@@ -1858,6 +1892,10 @@ export default function App() {
     }
 
     try {
+      setCloudAutoSyncState((prev) => ({
+        ...prev,
+        phase: prev.autoSyncEnabled ? 'saving' : prev.phase,
+      }));
       const res = await authFetch('/api/sync-all', {
         method: 'POST',
         keepalive: true,
@@ -1866,12 +1904,28 @@ export default function App() {
       });
       if (res.ok) {
         lastSyncedStateFingerprintRef.current = fingerprint;
+        const savedIso = new Date().toISOString();
+        setCloudAutoSyncState((prev) => ({
+          ...prev,
+          lastSavedAt: savedIso,
+          lastSyncLabel: new Date(savedIso).toLocaleTimeString('ar-EG'),
+          phase: !prev.autoSyncEnabled
+            ? 'paused'
+            : prev.serverProxyActive
+            ? 'pushing'
+            : 'local_only',
+        }));
         try {
           localStorage.removeItem(STORAGE_KEY + '_PENDING_SYNC');
         } catch {}
       }
     } catch {
       // Keep _PENDING_SYNC flag so next open/sync retries automatically
+      setCloudAutoSyncState((prev) => ({
+        ...prev,
+        phase: prev.autoSyncEnabled ? 'error' : 'paused',
+        error: 'تعذر الحفظ المؤقت على الخادم — ستتم إعادة المحاولة تلقائياً.',
+      }));
     }
   };
 
@@ -2260,6 +2314,10 @@ export default function App() {
     const supabaseTimer = setTimeout(async () => {
       pendingAutoSaveTimersRef.current.supabase = undefined;
       try {
+        if (supabaseConfigRef.current?.autoSyncEnabled === false) return;
+        // When server-side proxy is active, syncFullStateToServer() already triggers
+        // an automatic debounced full push to all Supabase tables on the server.
+        if (supabaseServerProxyActiveRef.current) return;
         if (
           !isRateLimitPaused() &&
           supabaseRef.current &&
@@ -3753,6 +3811,21 @@ export default function App() {
             const incomingKey = String(newConfig.key || '').trim();
             const normalizedCfg = { ...newConfig, url: incomingUrl, key: incomingKey };
             setSupabaseConfig(normalizedCfg);
+            setCloudAutoSyncState((prev) => ({
+              ...prev,
+              autoSyncEnabled:
+                typeof normalizedCfg.autoSyncEnabled === 'boolean'
+                  ? normalizedCfg.autoSyncEnabled
+                  : prev.autoSyncEnabled,
+              phase:
+                normalizedCfg.autoSyncEnabled === false
+                  ? 'paused'
+                  : prev.serverProxyActive
+                  ? prev.phase === 'paused'
+                    ? 'idle'
+                    : prev.phase
+                  : 'local_only',
+            }));
             try {
               localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(normalizedCfg));
             } catch {}
@@ -3762,6 +3835,71 @@ export default function App() {
               }, 500);
             }
           }
+        },
+
+        onSupabaseAutoPushing: (info) => {
+          setCloudAutoSyncState((prev) => ({
+            ...prev,
+            phase: 'pushing',
+            serverProxyActive: true,
+            autoSyncEnabled:
+              typeof info?.autoSyncEnabled === 'boolean'
+                ? info.autoSyncEnabled
+                : prev.autoSyncEnabled,
+            trigger: info?.trigger || 'auto',
+          }));
+        },
+
+        onSupabaseAutoPushed: (info) => {
+          if (!info) return;
+          const timeLabel = info.lastSync || new Date(info.pushedAt || Date.now()).toLocaleTimeString('ar-EG');
+          setSupabaseConfig((prev) => {
+            const next = {
+              ...prev,
+              connected: info.status !== 'error' || prev.connected,
+              lastSync: info.status !== 'error' ? timeLabel : prev.lastSync,
+              autoSyncEnabled:
+                typeof info.autoSyncEnabled === 'boolean'
+                  ? info.autoSyncEnabled
+                  : prev.autoSyncEnabled,
+            };
+            try {
+              localStorage.setItem(STORAGE_KEY + '_SUPABASE', JSON.stringify(next));
+            } catch {}
+            return next;
+          });
+          setCloudAutoSyncState((prev) => ({
+            ...prev,
+            serverProxyActive: true,
+            autoSyncEnabled:
+              typeof info.autoSyncEnabled === 'boolean'
+                ? info.autoSyncEnabled
+                : prev.autoSyncEnabled,
+            phase:
+              info.status === 'ok'
+                ? 'synced'
+                : info.status === 'partial'
+                ? 'partial'
+                : 'error',
+            lastPushedAt: info.pushedAt,
+            lastSyncLabel: timeLabel,
+            okCount: info.okCount,
+            totalCount: info.totalCount,
+            error: info.error,
+            trigger: info.trigger,
+          }));
+          if (info.status === 'ok') {
+            lastSupabaseSyncedFingerprintRef.current = computeSyncFingerprint(buildFullSyncPayload());
+          }
+          recordCloudSyncEvent({
+            target: 'Supabase (Auto)',
+            action: info.trigger === 'manual' ? 'رفع شامل محمي' : 'رفع شامل تلقائي بعد التعديل',
+            status: info.status === 'ok' ? 'ok' : 'error',
+            message:
+              info.status === 'ok'
+                ? `تمت المزامنة التلقائية بنجاح (${info.okCount}/${info.totalCount} جدول).`
+                : info.error || `اكتمل الرفع جزئياً (${info.okCount}/${info.totalCount} جدول).`,
+          });
         },
 
         onPersonalTasksUpdated: (incomingTasks: any[]) => {
@@ -4537,7 +4675,7 @@ export default function App() {
   }, [isAuthenticated, currentUser, personalTasks]);
 
   // Add or Update Ticket
-  const handleSaveIssue = async (data: Partial<Issue>) => {
+  const handleSaveIssue = async (data: Partial<Issue> & { initialActionNotes?: string }) => {
     if (!isAuthenticatedRef.current) {
       try {
         const res = await fetch('/api/public/customer-tickets', {
@@ -4599,9 +4737,77 @@ export default function App() {
         });
       }
 
+      const nowLabel = new Date().toLocaleString('ar-EG');
+      const findLatestMeta = (prefix: string) => {
+        for (let idx = 0; idx < editingIssue.timeline.length; idx += 1) {
+          const ev = editingIssue.timeline[idx];
+          if (ev?.title === prefix && ev.details) {
+            return ev.details === 'غير محدد' ? '' : ev.details;
+          }
+        }
+        return '';
+      };
+      const prevService = editingIssue.serviceSystem ?? findLatestMeta('تحديد الخدمة / النظام');
+      const prevNext = editingIssue.nextStep ?? findLatestMeta('تحديث الخطوة القادمة');
+      const nextService = (data.serviceSystem || '').trim();
+      const nextStepVal = (data.nextStep || '').trim();
+      const cleanLastAction = (data.lastAction || '').trim();
+      const cleanActionNotes = (data.initialActionNotes || '').trim();
+
+      if (nextService !== prevService) {
+        updatedTimeline.unshift({
+          id: `t-srv-${Date.now()}`,
+          time: nowLabel,
+          actor: currentUser.name,
+          title: 'تحديد الخدمة / النظام',
+          details: nextService || 'غير محدد',
+          type: 'status',
+        });
+      }
+      if (nextStepVal !== prevNext) {
+        updatedTimeline.unshift({
+          id: `t-nxt-${Date.now() + 1}`,
+          time: nowLabel,
+          actor: currentUser.name,
+          title: 'تحديث الخطوة القادمة',
+          details: nextStepVal || 'غير محدد',
+          type: 'status',
+        });
+      }
+
+      const updatedComments = Array.isArray(editingIssue.comments) ? [...editingIssue.comments] : [];
+      if (cleanLastAction || cleanActionNotes) {
+        const commentText =
+          cleanLastAction && cleanActionNotes
+            ? `📌 آخر إجراء: ${cleanLastAction}\n📝 ملاحظات: ${cleanActionNotes}`
+            : cleanLastAction
+            ? `📌 آخر إجراء: ${cleanLastAction}`
+            : cleanActionNotes;
+        updatedTimeline.unshift({
+          id: `t-act-${Date.now() + 2}`,
+          time: nowLabel,
+          actor: currentUser.name,
+          title: cleanLastAction ? `آخر إجراء: ${cleanLastAction}` : 'تحديث وملاحظات متابعة',
+          details: cleanActionNotes || cleanLastAction,
+          type: 'comment',
+        });
+        updatedComments.unshift({
+          id: `c-${Date.now()}`,
+          user: currentUser.name,
+          text: commentText,
+          time: nowIso,
+        });
+      }
+
+      const { initialActionNotes: _ignoredNotes, ...cleanIssueData } = data;
       const updatedIssue = {
         ...editingIssue,
-        ...data,
+        ...cleanIssueData,
+        serviceSystem: nextService || undefined,
+        nextStep: nextStepVal || undefined,
+        lastAction: cleanLastAction || editingIssue.lastAction,
+        lastActionAt: cleanLastAction ? nowIso : editingIssue.lastActionAt,
+        comments: updatedComments,
         timeline: updatedTimeline,
       } as Issue;
 
@@ -4668,19 +4874,80 @@ export default function App() {
         csat: 5,
         submittedByClient: isClientSubmission,
         attachment: data.attachment,
-        comments: [],
-        timeline: [
-          {
-            id: `t-${Date.now()}`,
-            time: 'الآن',
-            actor: currentUser.name,
-            title: data.isExternalOwner ? 'تكليف طرف خارجي بالبلاغ 🌐' : 'إنشاء التذكرة سحابياً 🌐',
-            details: data.isExternalOwner
-              ? `تم تسجيل البلاغ وإسناده للطرف الخارجي (${data.owner}) مع تفاصيل المتابعة.`
-              : `تم تسجيل البلاغ بحالة (${initialStatus}) ومزامنته سحابياً لجميع أعضاء الفريق بواسطة ${currentUser.name}.`,
-            type: 'create',
-          },
-        ],
+        serviceSystem: data.serviceSystem?.trim() || undefined,
+        nextStep: data.nextStep?.trim() || undefined,
+        lastAction: data.lastAction?.trim() || undefined,
+        lastActionAt: data.lastAction?.trim() ? nowIso : undefined,
+        comments: (() => {
+          const cleanAct = (data.lastAction || '').trim();
+          const cleanNotes = (data.initialActionNotes || '').trim();
+          if (!cleanAct && !cleanNotes) return [];
+          const commentText =
+            cleanAct && cleanNotes
+              ? `📌 آخر إجراء: ${cleanAct}\n📝 ملاحظات: ${cleanNotes}`
+              : cleanAct
+              ? `📌 آخر إجراء: ${cleanAct}`
+              : cleanNotes;
+          return [
+            {
+              id: `c-${Date.now()}`,
+              user: currentUser.name,
+              text: commentText,
+              time: nowIso,
+            },
+          ];
+        })(),
+        timeline: (() => {
+          const nowLabel = new Date().toLocaleString('ar-EG');
+          const entries: Issue['timeline'] = [
+            {
+              id: `t-${Date.now()}`,
+              time: 'الآن',
+              actor: currentUser.name,
+              title: data.isExternalOwner ? 'تكليف طرف خارجي بالبلاغ 🌐' : 'إنشاء التذكرة سحابياً 🌐',
+              details: data.isExternalOwner
+                ? `تم تسجيل البلاغ وإسناده للطرف الخارجي (${data.owner}) مع تفاصيل المتابعة.`
+                : `تم تسجيل البلاغ بحالة (${initialStatus}) ومزامنته سحابياً لجميع أعضاء الفريق بواسطة ${currentUser.name}.`,
+              type: 'create',
+            },
+          ];
+          const cleanSrv = (data.serviceSystem || '').trim();
+          const cleanNxt = (data.nextStep || '').trim();
+          const cleanAct = (data.lastAction || '').trim();
+          const cleanNotes = (data.initialActionNotes || '').trim();
+
+          if (cleanSrv) {
+            entries.unshift({
+              id: `t-srv-${Date.now() + 1}`,
+              time: nowLabel,
+              actor: currentUser.name,
+              title: 'تحديد الخدمة / النظام',
+              details: cleanSrv,
+              type: 'status',
+            });
+          }
+          if (cleanNxt) {
+            entries.unshift({
+              id: `t-nxt-${Date.now() + 2}`,
+              time: nowLabel,
+              actor: currentUser.name,
+              title: 'تحديث الخطوة القادمة',
+              details: cleanNxt,
+              type: 'status',
+            });
+          }
+          if (cleanAct || cleanNotes) {
+            entries.unshift({
+              id: `t-act-${Date.now() + 3}`,
+              time: nowLabel,
+              actor: currentUser.name,
+              title: cleanAct ? `آخر إجراء: ${cleanAct}` : 'تحديث وملاحظات متابعة',
+              details: cleanNotes || cleanAct,
+              type: 'comment',
+            });
+          }
+          return entries;
+        })(),
       };
 
       const nextIssues = [
@@ -8307,6 +8574,7 @@ export default function App() {
               addNotification('تحديث إعدادات الصوت 🔊', 'تم حفظ إعدادات الصوت والتنبيهات بنجاح', undefined, 'info');
             }}
             supabaseConfig={supabaseConfig}
+            cloudAutoSyncState={cloudAutoSyncState}
             onSaveSupabaseConfig={handleSaveSupabase}
             onSyncSupabaseNow={handleSyncSupabaseNow}
             onPullSupabaseNow={handlePullSupabaseNow}
